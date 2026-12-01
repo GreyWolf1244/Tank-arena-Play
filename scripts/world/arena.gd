@@ -11,6 +11,13 @@ const WALL_HEIGHT := 6.0
 const WALL_THICK := 2.0
 const ZONE_RADIUS := 12.0
 
+# Height features (see _build_terrain).
+const PLATEAU_HALF := 13.0 ## centre platform the zone sits on
+const PLATEAU_H := 1.6
+const DECK_X := 71.0 ## raised side decks
+const DECK_HALF := Vector2(11.0, 14.0)
+const DECK_H := 3.5
+
 const BLUE := Color(0.12, 0.32, 0.78)
 const RED := Color(0.78, 0.13, 0.12)
 const WHITE := Color(0.88, 0.88, 0.86)
@@ -38,6 +45,7 @@ var _rng := RandomNumberGenerator.new()
 var _concrete_mats: Dictionary = {}
 var _container_mats: Dictionary = {}
 var _steel_mat: StandardMaterial3D
+var _ground_mat: ShaderMaterial
 var _roof_mat: StandardMaterial3D
 var _crate_mats: Array[StandardMaterial3D] = []
 var _strap_mat: StandardMaterial3D
@@ -54,6 +62,7 @@ func _ready() -> void:
 	_build_environment()
 	_build_floor()
 	_build_walls()
+	_build_terrain()
 	_build_cover()
 	_build_planters()
 	_build_stands()
@@ -134,6 +143,7 @@ func _build_floor() -> void:
 	mat.set_shader_parameter("half_size", SIZE * 0.5)
 	mat.set_shader_parameter("zone_radius", ZONE_RADIUS)
 	mi.material_override = mat
+	_ground_mat = mat
 	body.add_child(mi)
 	add_child(body)
 
@@ -204,13 +214,16 @@ func _build_cover() -> void:
 	# [position, size, kind]. Mirrored across Z so both teams get the same map.
 	# kinds: barrier, containers, crates, bunker
 	var half_map: Array = [
-		[Vector3(16, 0, 6), Vector3(2, 2.2, 8), "barrier"],
-		[Vector3(-16, 0, 6), Vector3(2, 2.2, 8), "barrier"],
-		[Vector3(0, 0, 18), Vector3(12, 2.2, 2), "barrier"],
+		[Vector3(19, 0, 7), Vector3(2, 2.2, 8), "barrier"],
+		[Vector3(-19, 0, 7), Vector3(2, 2.2, 8), "barrier"],
+		[Vector3(12, 0, 21), Vector3(6, 2.2, 2), "barrier"],
+		[Vector3(-12, 0, 21), Vector3(6, 2.2, 2), "barrier"],
 		[Vector3(36, 0, 22), Vector3(10, 7, 14), "containers"],
 		[Vector3(-36, 0, 22), Vector3(10, 7, 14), "containers"],
-		[Vector3(62, 0, 32), Vector3(8, 4, 8), "crates"],
-		[Vector3(-62, 0, 32), Vector3(8, 4, 8), "crates"],
+		[Vector3(54, 0, 36), Vector3(8, 4, 8), "crates"],
+		[Vector3(-54, 0, 36), Vector3(8, 4, 8), "crates"],
+		[Vector3(61.4, DECK_H, 6), Vector3(1.6, 1.6, 6), "barrier"],
+		[Vector3(-61.4, DECK_H, 6), Vector3(1.6, 1.6, 6), "barrier"],
 		[Vector3(24, 0, 46), Vector3(14, 2.5, 3), "barrier"],
 		[Vector3(-24, 0, 46), Vector3(14, 2.5, 3), "barrier"],
 		[Vector3(0, 0, 42), Vector3(6, 5, 6), "bunker"],
@@ -261,7 +274,7 @@ func _barrier(pos: Vector3, size: Vector3) -> void:
 	shape.points = full.get_faces()
 	col.shape = shape
 	body.add_child(col)
-	var mat := _concrete(CONCRETE, team_color_at(pos.z), hgt * 0.42, hgt * 0.62)
+	var mat := _concrete(CONCRETE, team_color_at(pos.z), pos.y + hgt * 0.42, pos.y + hgt * 0.62)
 	var segs := maxi(1, roundi(length / 3.0))
 	var seg_len := length / segs
 	var seg_mesh := MeshUtil.extrude_profile(profile, seg_len - 0.1)
@@ -387,8 +400,7 @@ func _build_planters() -> void:
 	var grass := MeshUtil.material(Color(0.28, 0.42, 0.18), 0.0, 0.95, 0.0)
 	var bush := MeshUtil.material(Color(0.2, 0.34, 0.14), 0.0, 0.95, 0.0)
 	var curb := _concrete(CONCRETE, WHITE, -10, -10)
-	for p: Vector3 in [Vector3(10, 0, 30), Vector3(-10, 0, -30), Vector3(-10, 0, 30), Vector3(10, 0, -30),
-			Vector3(80, 0, 12), Vector3(-80, 0, -12)]:
+	for p: Vector3 in [Vector3(22, 0, 30), Vector3(-22, 0, -30), Vector3(-22, 0, 30), Vector3(22, 0, -30)]:
 		_visual_box(p + Vector3(0, 0.15, 0), Vector3(5, 0.3, 5), curb)
 		_visual_box(p + Vector3(0, 0.32, 0), Vector3(4.4, 0.06, 4.4), grass)
 		for i in 3:
@@ -566,6 +578,137 @@ func _build_skyline() -> void:
 		var p := Vector3(cos(ang) * r, hgt * 0.5, sin(ang) * r)
 		var mi := _visual_box(p, Vector3(w, hgt, w), mat)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+# --- Terrain: platforms, ramps and berms ---------------------------------------
+# Like the reference: a raised centre platform holding the zone with ramps up from each
+# base, a raised deck down each side for snipers, and low berms for hull-down fights.
+
+func _build_terrain() -> void:
+	var side_mat := _concrete(CONCRETE * 0.92, WHITE, PLATEAU_H * 0.45, PLATEAU_H * 0.7)
+	_platform(Vector3.ZERO, Vector2(PLATEAU_HALF, PLATEAU_HALF), PLATEAU_H, side_mat)
+	for sz: float in [1.0, -1.0]:
+		_ramp(Vector3(0, 0, sz * PLATEAU_HALF), Vector3(0, 0, sz), 12.0, 10.0, PLATEAU_H, team_color_at(sz))
+		# Cliff edges the bots must not try to drive up.
+		_cliff(Rect2(-PLATEAU_HALF, sz * PLATEAU_HALF - 0.5, PLATEAU_HALF - 6.0, 1.0))
+		_cliff(Rect2(6.0, sz * PLATEAU_HALF - 0.5, PLATEAU_HALF - 6.0, 1.0))
+		for sx: float in [-1.0, 1.0]:
+			_cliff(Rect2(sx * 6.0 - 0.5, minf(sz * PLATEAU_HALF, sz * (PLATEAU_HALF + 10.0)), 1.0, 10.0))
+	for sx: float in [-1.0, 1.0]:
+		_cliff(Rect2(sx * PLATEAU_HALF - 0.5, -PLATEAU_HALF, 1.0, PLATEAU_HALF * 2.0))
+
+	# Side decks.
+	for sx: float in [-1.0, 1.0]:
+		var c := Vector3(sx * DECK_X, 0, 0)
+		var deck_mat := _concrete(CONCRETE * 0.9, WHITE, DECK_H * 0.55, DECK_H * 0.72)
+		_platform(c, DECK_HALF, DECK_H, deck_mat)
+		var inner := sx * (DECK_X - DECK_HALF.x)
+		var outer := sx * (DECK_X + DECK_HALF.x)
+		_cliff(Rect2(inner - 0.5, -DECK_HALF.y, 1.0, DECK_HALF.y * 2.0))
+		_cliff(Rect2(outer - 0.5, -DECK_HALF.y, 1.0, DECK_HALF.y * 2.0))
+		for sz: float in [1.0, -1.0]:
+			_ramp(Vector3(c.x, 0, sz * DECK_HALF.y), Vector3(0, 0, sz), 12.0, 16.0, DECK_H, team_color_at(sz))
+			var ez := sz * DECK_HALF.y - 0.5
+			_cliff(Rect2(c.x - DECK_HALF.x, ez, DECK_HALF.x - 6.0, 1.0))
+			_cliff(Rect2(c.x + 6.0, ez, DECK_HALF.x - 6.0, 1.0))
+			for rx: float in [-6.0, 6.0]:
+				_cliff(Rect2(c.x + rx - 0.5, minf(sz * DECK_HALF.y, sz * (DECK_HALF.y + 16.0)), 1.0, 16.0))
+
+	# Low berms: drive over them, or park behind the crest so only the turret shows.
+	for sz: float in [1.0, -1.0]:
+		_berm(Vector3(0, 0, sz * 32.0), 18.0, 10.0, 1.3)
+		for sx: float in [-1.0, 1.0]:
+			_berm(Vector3(sx * 46.0, 0, sz * 50.0), 12.0, 9.0, 1.2)
+
+
+## A raised slab with walkable top; its top reuses the floor shader so markings carry over.
+func _platform(center: Vector3, half: Vector2, h: float, mat: Material) -> void:
+	var size := Vector3(half.x * 2.0, h, half.y * 2.0)
+	var body := StaticBody3D.new()
+	body.collision_layer = Tank.LAYER_WORLD
+	body.position = center + Vector3(0, h * 0.5, 0)
+	var col := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	col.shape = box
+	body.add_child(col)
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size - Vector3(0, 0.02, 0)
+	mi.mesh = bm
+	mi.material_override = mat
+	body.add_child(mi)
+	var top := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(size.x, size.z)
+	top.mesh = pm
+	top.material_override = _ground_mat
+	top.position = Vector3(0, h * 0.5 + 0.005, 0)
+	body.add_child(top)
+	# Steel edge trim.
+	for sz: float in [-1.0, 1.0]:
+		var e := MeshInstance3D.new()
+		var em := BoxMesh.new()
+		em.size = Vector3(size.x + 0.1, 0.12, 0.12)
+		e.mesh = em
+		e.material_override = _steel_mat
+		e.position = Vector3(0, h * 0.5, sz * half.y)
+		body.add_child(e)
+	add_child(body)
+
+
+## A wedge ramp. top_edge is the high edge (on the ground plane); down is the way down.
+func _ramp(top_edge: Vector3, down: Vector3, width: float, length: float, h: float, stripe: Color) -> void:
+	var profile := PackedVector2Array([Vector2(0, 0), Vector2(length, 0), Vector2(0, h)])
+	var body := StaticBody3D.new()
+	body.collision_layer = Tank.LAYER_WORLD
+	body.position = top_edge
+	body.rotation.y = atan2(down.x, down.z)
+	var mesh := MeshUtil.extrude_profile(profile, width)
+	var col := CollisionShape3D.new()
+	var shape := ConvexPolygonShape3D.new()
+	shape.points = mesh.get_faces()
+	col.shape = shape
+	body.add_child(col)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = _concrete(CONCRETE * 0.85, stripe, -10, -10)
+	body.add_child(mi)
+	# Painted side rails in the team colour.
+	for sx: float in [-1.0, 1.0]:
+		var rail := MeshInstance3D.new()
+		rail.mesh = MeshUtil.extrude_profile(PackedVector2Array([Vector2(0, 0.02), Vector2(length, 0.02), Vector2(0, h + 0.02)]), 0.5)
+		rail.material_override = MeshUtil.material(stripe, 0.0, 0.7, 0.0)
+		rail.position.x = sx * (width * 0.5 - 0.25)
+		rail.position.y = 0.01
+		body.add_child(rail)
+	add_child(body)
+
+
+## A low earth-and-concrete mound running along X.
+func _berm(center: Vector3, width: float, depth: float, h: float) -> void:
+	var d := depth * 0.5
+	var t := 1.5
+	var profile := PackedVector2Array([Vector2(-d, 0), Vector2(d, 0), Vector2(t, h), Vector2(-t, h)])
+	var body := StaticBody3D.new()
+	body.collision_layer = Tank.LAYER_WORLD
+	body.position = center
+	var mesh := MeshUtil.extrude_profile(profile, width)
+	var col := CollisionShape3D.new()
+	var shape := ConvexPolygonShape3D.new()
+	shape.points = mesh.get_faces()
+	col.shape = shape
+	body.add_child(col)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = _concrete(Color(0.5, 0.48, 0.42), WHITE, -10, -10)
+	body.add_child(mi)
+	add_child(body)
+
+
+## Marks a strip the bots' path grid treats as solid (a drop they can't climb).
+func _cliff(r: Rect2) -> void:
+	obstacles.append(r.abs())
 
 
 # --- Navigation for bots --------------------------------------------------------

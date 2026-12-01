@@ -13,11 +13,11 @@ var targets: Array[Tank] = []
 func _ready() -> void:
 	arena = Arena.new()
 	add_child(arena)
-	shooter = _tank("res://data/tanks/lancer.tres", 0, Vector3(0, 0.2, 60), 0.0)
+	shooter = _tank("res://data/tanks/lancer.tres", 0, Vector3(0, 0.2, 84), 0.0)
 	# Front-on, angled, side-on, rear-facing targets in a line 40 m ahead.
 	var yaws := [180.0, 150.0, 90.0, 0.0]
 	for i in yaws.size():
-		targets.append(_tank("res://data/tanks/bastion.tres", 1, Vector3(-30 + i * 20, 0.2, 20), yaws[i]))
+		targets.append(_tank("res://data/tanks/bastion.tres", 1, Vector3(-30 + i * 20, 0.2, 58), yaws[i]))
 	Events.shell_hit.connect(func(info): results.append(info))
 	print("ArmorMath: 100mm @0deg eff=", ArmorMath.effective_armor(100, 0), " @60deg eff=", ArmorMath.effective_armor(100, 60))
 	print("Ricochet test 75deg: ", ArmorMath.evaluate(Vector3(0, 0, -1), Vector3(sin(deg_to_rad(75)), 0, cos(deg_to_rad(75))), 100, 300, 90, false))

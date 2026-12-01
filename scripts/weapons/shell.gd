@@ -81,6 +81,11 @@ func _handle_hit(hit: Dictionary) -> void:
 		_exclude.append(zone.get_rid())
 		global_position = pos + dir * 0.05
 		return
+	if zone == null and hit.collider is Node and hit.collider.has_meta("shield_team") and hit.collider.get_meta("shield_team") == shooter.team:
+		# Your own team's shield wall lets your shots through.
+		_exclude.append(hit.collider.get_rid())
+		global_position = pos + dir * 0.05
+		return
 	if zone == null or zone.tank == null or not zone.tank.alive:
 		# Terrain, cover, or a wreck.
 		Effects.flash(get_parent(), pos, Color(1.0, 0.75, 0.4), 1.4, 0.2)

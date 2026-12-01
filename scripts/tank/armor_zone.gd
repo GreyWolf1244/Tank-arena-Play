@@ -6,3 +6,4 @@ extends Area3D
 var tank: Node = null
 var thickness := 50.0
 var zone_name := ""
+var base_thickness := -1.0 ## set the first time an ability scales the armor

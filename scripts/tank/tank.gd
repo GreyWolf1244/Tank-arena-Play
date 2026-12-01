@@ -33,7 +33,7 @@ const GRAVITY := 30.0
 
 @export var data: TankData
 @export var team := 0
-@export var respawn_delay := 6.0
+@export var respawn_delay := 4.0
 @export var is_player := false
 
 var intent := TankIntent.new()
@@ -43,6 +43,14 @@ var current_speed := 0.0
 var reload_left := 0.0
 var dispersion := 0.0 ## current accuracy cone in radians
 var armor_rids: Array[RID] = []
+var armor_zones: Array[ArmorZone] = []
+var kit: AbilityKit
+
+# Ability modifiers (set every frame by the AbilityKit).
+var speed_mult := 1.0
+var dispersion_mult := 1.0
+var aim_mult := 1.0
+var shot_mult := 1.0 ## damage and penetration of the next shot
 
 var turret: Node3D
 var gun: Node3D
@@ -51,6 +59,8 @@ var visual: Node3D
 
 var _visual_meshes: Array[MeshInstance3D] = []
 var _spawn_transform: Transform3D
+var _yaw := 0.0
+var _up := Vector3.UP
 var _gun_turn_rate := 0.0
 var _prev_gun_dir := Vector3.FORWARD
 var _body_mat: StandardMaterial3D
@@ -64,13 +74,20 @@ func _ready() -> void:
 		data = TankData.new()
 	collision_layer = LAYER_TANK
 	collision_mask = LAYER_WORLD | LAYER_TANK
-	floor_snap_length = 0.6
+	floor_snap_length = 0.9
+	floor_constant_speed = true
+	floor_max_angle = deg_to_rad(40.0)
 	_build()
 	hp = data.max_hp
 	dispersion = deg_to_rad(data.base_dispersion)
 	_spawn_transform = global_transform
 	_prev_gun_dir = -gun.global_basis.z
+	_yaw = global_basis.get_euler().y
 	add_to_group("tanks")
+	kit = AbilityKit.new()
+	kit.name = "AbilityKit"
+	kit.tank = self
+	add_child(kit)
 
 
 # ---------------------------------------------------------------- per frame
@@ -94,10 +111,10 @@ func _physics_process(delta: float) -> void:
 func _drive(delta: float) -> void:
 	var target := 0.0
 	if intent.throttle > 0.0:
-		target = intent.throttle * data.forward_speed
+		target = intent.throttle * data.forward_speed * speed_mult
 	elif intent.throttle < 0.0:
-		target = intent.throttle * data.reverse_speed
-	var rate := data.acceleration
+		target = intent.throttle * data.reverse_speed * speed_mult
+	var rate := data.acceleration * maxf(speed_mult, 1.0)
 	if is_zero_approx(target):
 		rate *= 1.4 # coasting to a stop
 	elif signf(target) != signf(current_speed) and not is_zero_approx(current_speed):
@@ -106,19 +123,30 @@ func _drive(delta: float) -> void:
 
 	# Turning slows a little at top speed so heavy tanks feel heavy.
 	var turn_scale := 1.0 - 0.3 * absf(current_speed) / maxf(data.forward_speed, 0.01)
-	rotate_y(-intent.steer * deg_to_rad(data.hull_turn_rate) * turn_scale * delta)
+	_yaw -= intent.steer * deg_to_rad(data.hull_turn_rate) * turn_scale * delta
 
-	var fwd := -global_basis.z
+	var fwd := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
 	velocity.x = fwd.x * current_speed
 	velocity.z = fwd.z * current_speed
 	_apply_gravity(delta)
 	move_and_slide()
+	_tilt_to_ground(delta)
 
 	# Bumping into something bleeds off speed instead of grinding at full throttle.
 	if get_slide_collision_count() > 0:
 		var real := get_real_velocity().dot(fwd)
 		if absf(real) < absf(current_speed):
 			current_speed = lerpf(current_speed, real, 0.5)
+
+
+## Lean the hull with ramps and slopes; yaw stays under the driver's control.
+func _tilt_to_ground(delta: float) -> void:
+	var target_up := get_floor_normal() if is_on_floor() else Vector3.UP
+	_up = _up.lerp(target_up, 1.0 - exp(-10.0 * delta)).normalized()
+	var back := Vector3(sin(_yaw), 0.0, cos(_yaw))
+	var right := _up.cross(back).normalized()
+	back = right.cross(_up).normalized()
+	global_basis = Basis(right, _up, back)
 
 
 func _apply_gravity(delta: float) -> void:
@@ -153,12 +181,12 @@ func _update_dispersion(delta: float) -> void:
 	var speed_ratio := absf(current_speed) / maxf(data.forward_speed, 0.01)
 	var turn_ratio := clampf(_gun_turn_rate / maxf(deg_to_rad(data.turret_traverse), 0.01), 0.0, 2.0)
 	var target := base * (1.0 + data.move_bloom * speed_ratio + data.traverse_bloom * turn_ratio)
-	target = minf(target, base * 6.0)
+	target = minf(target, base * 6.0) * dispersion_mult
 	if target > dispersion:
 		dispersion = lerpf(dispersion, target, 1.0 - exp(-12.0 * delta))
 	else:
 		# Closes to ~95% of fully aimed in aim_time seconds.
-		dispersion = lerpf(dispersion, target, 1.0 - exp(-delta * 3.0 / maxf(data.aim_time, 0.1)))
+		dispersion = lerpf(dispersion, target, 1.0 - exp(-delta * 3.0 * aim_mult / maxf(data.aim_time, 0.1)))
 
 
 func _fire() -> void:
@@ -166,6 +194,10 @@ func _fire() -> void:
 	var dir := random_in_cone(-gun.global_basis.z, dispersion)
 	var shell := Shell.new()
 	shell.setup(self, dir * data.shell_speed, data)
+	if shot_mult != 1.0:
+		shell.damage = int(shell.damage * shot_mult)
+		shell.penetration *= shot_mult
+		shot_mult = 1.0
 	get_parent().add_child(shell)
 	shell.global_position = muzzle.global_position
 	dispersion = maxf(dispersion, deg_to_rad(data.base_dispersion) * 3.0)
@@ -195,6 +227,13 @@ func apply_hit(damage: int, attacker: Node) -> void:
 		_die(attacker)
 
 
+func heal(amount: int) -> void:
+	if not alive:
+		return
+	hp = mini(hp + amount, data.max_hp)
+	hp_changed.emit(hp, data.max_hp)
+
+
 func _die(killer: Node) -> void:
 	alive = false
 	intent.clear()
@@ -213,6 +252,8 @@ func _die(killer: Node) -> void:
 
 func _respawn() -> void:
 	global_transform = _spawn_transform
+	_yaw = _spawn_transform.basis.get_euler().y
+	_up = Vector3.UP
 	velocity = Vector3.ZERO
 	current_speed = 0.0
 	turret.rotation = Vector3.ZERO
@@ -248,6 +289,14 @@ func get_gun_direction() -> Vector3:
 
 func get_center() -> Vector3:
 	return global_position + Vector3(0, GROUND_CLEARANCE + data.hull_size.y * 0.5, 0)
+
+
+## Phase effect: shells pass through and the tank turns see-through.
+func set_ghost(on: bool) -> void:
+	for z in armor_zones:
+		z.collision_layer = 0 if on else LAYER_ARMOR
+	for mi in _visual_meshes:
+		mi.transparency = 0.65 if on else 0.0
 
 
 ## Hides this tank from the first-person sight camera (used for the player's own tank).
@@ -431,6 +480,7 @@ func _add_plate(parent: Node3D, zone_name: String, shape: Shape3D, pos: Vector3,
 	a.add_child(c)
 	parent.add_child(a)
 	armor_rids.append(a.get_rid())
+	armor_zones.append(a)
 
 
 func _add_box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:

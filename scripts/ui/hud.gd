@@ -266,14 +266,40 @@ func _draw_status(size: Vector2) -> void:
 	var bc := Vector2(size.x * 0.5, size.y - 60)
 	var reload_text := "READY" if tank.reload_left <= 0.0 else "RELOAD %.1f s" % tank.reload_left
 	_text_centered(bc, reload_text, 22, GREEN if tank.reload_left <= 0.0 else Color.WHITE)
-	var slot := Rect2(Vector2(size.x * 0.5 + 120, size.y - 92), Vector2(56, 56))
-	_canvas.draw_rect(slot, Color(0, 0.02, 0.06, 0.55))
-	_canvas.draw_rect(slot, Color(CYAN, 0.4), false, 2.0)
-	_text_centered(slot.get_center() + Vector2(0, 8), "F", 24, Color(1, 1, 1, 0.35))
+	_draw_ability(Vector2(size.x * 0.5 + 170, size.y - 66))
 
 	# Top banner.
 	if game == null:
 		_text_centered(Vector2(size.x * 0.5, 34), "PRACTICE RANGE", 16, Color(1, 1, 1, 0.6))
+
+
+## Ability charge ring: fills clockwise as the active charges, glows when ready.
+func _draw_ability(c: Vector2) -> void:
+	var kit := tank.kit
+	if kit == null:
+		return
+	var r := 34.0
+	var ready := kit.is_ready()
+	var t := Time.get_ticks_msec() / 1000.0
+	_canvas.draw_circle(c, r + 6.0, Color(0, 0.02, 0.06, 0.6))
+	_canvas.draw_arc(c, r, 0.0, TAU, 48, Color(1, 1, 1, 0.12), 6.0, true)
+	var fill_col := GREEN if ready else CYAN
+	if kit.active_left > 0.0:
+		fill_col = YELLOW
+	if kit.charge > 0.001:
+		_canvas.draw_arc(c, r, -PI * 0.5, -PI * 0.5 + TAU * kit.charge, 64, fill_col, 6.0, true)
+	if ready:
+		var pulse := 0.5 + 0.5 * sin(t * 6.0)
+		_canvas.draw_arc(c, r + 5.0, 0.0, TAU, 48, Color(GREEN, 0.35 + 0.4 * pulse), 3.0, true)
+	_text_centered(c + Vector2(0, 2), "F", 26, Color.WHITE if ready else Color(1, 1, 1, 0.55))
+	var sub := "READY" if ready else "%d%%" % int(kit.charge * 100.0)
+	if kit.active_left > 0.0:
+		sub = "%.1f s" % kit.active_left
+	_text_centered(c + Vector2(0, 20), sub, 13, fill_col)
+	_text(c + Vector2(r + 16, -8), kit.active_name.to_upper(), 16, fill_col)
+	var ps := kit.get_passive_status()
+	var pc := YELLOW if ps == "ACTIVE" else Color(1, 1, 1, 0.65)
+	_text(c + Vector2(r + 16, 14), "PASSIVE  %s  -  %s" % [kit.passive_name, ps], 13, pc)
 
 
 func _team_ui(team: int) -> Color:
@@ -389,7 +415,7 @@ func _draw_start_overlay(size: Vector2, c: Vector2) -> void:
 		"W / S  -  forward / reverse        A / D  -  turn hull",
 		"Mouse  -  aim (the turret takes a moment to catch up)",
 		"LMB  -  fire        RMB (hold)  -  gunner sight        Wheel  -  zoom",
-		"F  -  ability (coming soon)        Esc  -  release mouse",
+		"F  -  ability (charges over time and from damage you deal)        Esc  -  release mouse",
 		"",
 		"5v5: hold the center zone to score. First to 100 or most points at 5:00 wins.",
 		"Gun marker: green = will penetrate, yellow = maybe, red = won't, cyan = ricochet",

@@ -3,11 +3,12 @@ extends Node
 ## are doing every 10 simulated seconds (states, kills, score, zone, stuck tanks).
 ##   godot --headless --path . res://tests/bot_sim.tscn
 
-const SIM_SECONDS := 120
+const SIM_SECONDS := 90
 var main: Node
 var frame := 0
 var shots := 0
 var hits := 0
+var abilities := {}
 var last_pos := {}
 var still := {}
 
@@ -17,6 +18,7 @@ func _ready() -> void:
 	add_child(main)
 	Events.shot_fired.connect(func(_t): shots += 1)
 	Events.shell_hit.connect(func(i): if i.target != null: hits += 1)
+	Events.ability_used.connect(func(_t, n): abilities[n] = abilities.get(n, 0) + 1)
 
 
 func _physics_process(_delta: float) -> void:
@@ -43,5 +45,5 @@ func _physics_process(_delta: float) -> void:
 		print("t=%ds score=%d-%d kills=%d-%d capture=%.2f owner=%d shots=%d hits=%d states=%s stuck=%s" % [
 			frame / 60, g.score[0], g.score[1], g.kills[0], g.kills[1], g.capture, g.zone_owner, shots, hits, states, stuck])
 	if frame >= SIM_SECONDS * 60 or g.over:
-		print("SIM DONE over=", g.over, " winner=", g.winner)
+		print("SIM DONE over=", g.over, " winner=", g.winner, " abilities=", abilities)
 		get_tree().quit()

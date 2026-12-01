@@ -7,7 +7,7 @@ signal match_ended(winner: int) ## 0 blue, 1 red, -1 draw
 
 const DURATION := 300.0
 const WIN_SCORE := 100.0
-const CAPTURE_TIME := 8.0 ## seconds for one tank to swing the zone from neutral to owned
+const CAPTURE_TIME := 6.0 ## seconds for one tank to swing the zone from neutral to owned
 const HOLD_RATE := 1.0 ## points per second while owning the zone
 const KILL_POINTS := 3.0
 const RESTART_DELAY := 9.0

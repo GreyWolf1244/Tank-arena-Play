@@ -14,7 +14,7 @@ High-action shooter meets tank game, with World of Tanks Blitz style armor.
 | LMB | Fire |
 | RMB (hold) | First-person gunner sight with sci-fi reticle. Mouse wheel changes zoom |
 | Mouse wheel | Camera distance (third person) |
-| F | Ability (Milestone 5) |
+| F | Ability (when the charge ring is full) |
 | Esc | Release mouse |
 
 The **gun marker** circle shows where the barrel really points. Its size is your current accuracy
@@ -56,7 +56,7 @@ Headless bot match: `godot --headless --path . res://tests/bot_sim.tscn`
 2. ~~Prototype: driving, third-person camera, turret lag, firing, gunner sight~~ (plus first cut of 3)
 3. ~~Armor and damage: zones, angles, pen, ricochet, overmatch, death, respawn~~
 4. ~~Bots: full 5v5 (Capture, Roam, Support, Fight, Retreat states; grid pathfinding around cover)~~ plus a first cut of zone control from 6
-5. Abilities: one active (F) + one passive per tank
+5. ~~Abilities: one active (F, charges over time and from damage) + one passive per tank~~
 6. Match mode, HUD, garage / tank select, end screen
 7. Art and audio pass
 8. Polish and publish

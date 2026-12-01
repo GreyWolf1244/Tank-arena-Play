@@ -84,6 +84,8 @@ func _physics_process(delta: float) -> void:
 		_decide()
 	_move(delta)
 	_aim_and_fire(delta)
+	it.zoom = state == State.FIGHT and absf(tank.current_speed) < 0.6
+	it.ability = tank.kit != null and tank.kit.is_ready() and _want_ability()
 
 
 # ---------------------------------------------------------------- decisions
@@ -335,6 +337,32 @@ func _can_fire() -> bool:
 		return false
 	var zone := hit.collider as ArmorZone
 	return zone != null and zone.tank != null and zone.tank.alive and zone.tank.team != tank.team
+
+
+## When each tank's active is worth spending.
+func _want_ability() -> bool:
+	var hp_frac := float(tank.hp) / float(tank.data.max_hp)
+	var d := INF
+	if target != null:
+		d = tank.global_position.distance_to(target.global_position)
+	match tank.kit.id:
+		"volt":
+			return target != null and (d > 30.0 or hp_frac < 0.4)
+		"bastion":
+			return target != null and hp_frac < 0.8
+		"lancer":
+			return target != null and tank.reload_left > 0.5
+		"medic-x":
+			if hp_frac < 0.6:
+				return true
+			for n in get_tree().get_nodes_in_group("tanks"):
+				var t := n as Tank
+				if t.alive and t.team == tank.team and t.hp < t.data.max_hp * 0.6 and t.global_position.distance_to(tank.global_position) < 22.0:
+					return true
+			return false
+		"inferno":
+			return target != null and d < 17.0
+	return false
 
 
 func get_state_name() -> String:

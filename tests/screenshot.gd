@@ -18,6 +18,7 @@ func _process(_delta: float) -> void:
 	if frame == 5:
 		cam.yaw = deg_to_rad(10)
 		cam.pitch = -0.12
+		main.player.kit.charge = 0.65
 	if frame == 60:
 		_shot("user://shot_third_person.png")
 		Input.action_press("fire")
