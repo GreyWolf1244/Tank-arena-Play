@@ -37,6 +37,8 @@ scripts/controllers/        PlayerController (bots will plug in the same way)
 scripts/camera/             third-person + gunner sight camera
 scripts/weapons/shell.gd    ray-cast shells with armor rules
 scripts/ui/hud.gd           reticles, gun marker, HP, reload, callouts
+scripts/controllers/bot_controller.gd  bot AI (fills the same TankIntent as the player)
+scripts/game/match_state.gd zone control, score, timer, kill feed, restart
 scripts/world/arena.gd      daylight stadium: concrete field, cover, grandstands, partial roof
 shaders/                    ground, concrete, container and crowd shaders (procedural, no textures)
 data/tanks/                 one .tres per tank: every stat lives here
@@ -47,12 +49,13 @@ audio/SOURCES.md            every sound's source and license
 ## Running locally
 Open the folder in Godot 4.7 and press Play. Headless armor test:
 `godot --headless --path . res://tests/smoke_test.tscn`
+Headless bot match: `godot --headless --path . res://tests/bot_sim.tscn`
 
 ## Milestones
 1. ~~Setup: project, repo, web build~~
 2. ~~Prototype: driving, third-person camera, turret lag, firing, gunner sight~~ (plus first cut of 3)
-3. Armor and damage: zones, angles, pen, ricochet, overmatch, death, respawn (first cut in)
-4. Bots: full 5v5
+3. ~~Armor and damage: zones, angles, pen, ricochet, overmatch, death, respawn~~
+4. ~~Bots: full 5v5 (Capture, Roam, Support, Fight, Retreat states; grid pathfinding around cover)~~ plus a first cut of zone control from 6
 5. Abilities: one active (F) + one passive per tank
 6. Match mode, HUD, garage / tank select, end screen
 7. Art and audio pass

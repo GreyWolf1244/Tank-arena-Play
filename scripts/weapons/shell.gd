@@ -76,6 +76,11 @@ func _handle_hit(hit: Dictionary) -> void:
 		"shooter": shooter, "target": null, "zone": "", "position": pos,
 		"result": -1, "damage": 0, "effective": 0.0, "angle": 0.0, "overmatch": false,
 	}
+	if zone != null and zone.tank != null and zone.tank.alive and zone.tank.team == shooter.team:
+		# No friendly fire: the shell passes through teammates.
+		_exclude.append(zone.get_rid())
+		global_position = pos + dir * 0.05
+		return
 	if zone == null or zone.tank == null or not zone.tank.alive:
 		# Terrain, cover, or a wreck.
 		Effects.flash(get_parent(), pos, Color(1.0, 0.75, 0.4), 1.4, 0.2)

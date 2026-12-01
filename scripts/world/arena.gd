@@ -27,6 +27,13 @@ const ROOF_INNER := STAND_INNER + 9.0
 const ROOF_BACK_H := 31.0
 const ROOF_FRONT_H := 29.0
 
+## Field footprints (x/z rects) of solid cover, used to build the bots' path grid.
+var obstacles: Array[Rect2] = []
+var nav: AStarGrid2D
+
+const NAV_CELL := 2.0
+const NAV_INFLATE := 2.6 ## tank half-width plus a margin
+
 var _rng := RandomNumberGenerator.new()
 var _concrete_mats: Dictionary = {}
 var _container_mats: Dictionary = {}
@@ -54,6 +61,7 @@ func _ready() -> void:
 	_build_floodlights()
 	_build_scoreboard()
 	_build_skyline()
+	_build_nav()
 
 
 ## Spawn transform for a team slot, facing the center. Team 0 spawns at +Z, team 1 at -Z.
@@ -241,6 +249,7 @@ func _barrier(pos: Vector3, size: Vector3) -> void:
 		Vector2(-w * 0.5, 0), Vector2(w * 0.5, 0), Vector2(w * 0.5, hgt * 0.15),
 		Vector2(w * 0.2, hgt), Vector2(-w * 0.2, hgt), Vector2(-w * 0.5, hgt * 0.15),
 	])
+	_register(pos, size)
 	var body := StaticBody3D.new()
 	body.collision_layer = Tank.LAYER_WORLD
 	body.position = pos
@@ -559,6 +568,73 @@ func _build_skyline() -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
+# --- Navigation for bots --------------------------------------------------------
+
+func _register(pos: Vector3, size: Vector3) -> void:
+	if absf(pos.x) > SIZE * 0.5 or absf(pos.z) > SIZE * 0.5:
+		return # perimeter wall; the grid's edge handles it
+	obstacles.append(Rect2(pos.x - size.x * 0.5, pos.z - size.z * 0.5, size.x, size.z))
+
+
+func _build_nav() -> void:
+	nav = AStarGrid2D.new()
+	var n := int(SIZE / NAV_CELL)
+	nav.region = Rect2i(0, 0, n, n)
+	nav.cell_size = Vector2(NAV_CELL, NAV_CELL)
+	nav.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	nav.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	nav.update()
+	for x in n:
+		for y in n:
+			var c := _cell_center(Vector2i(x, y))
+			var blocked := SIZE * 0.5 - maxf(absf(c.x), absf(c.y)) < 3.0
+			if not blocked:
+				for r in obstacles:
+					if r.grow(NAV_INFLATE).has_point(c):
+						blocked = true
+						break
+			nav.set_point_solid(Vector2i(x, y), blocked)
+
+
+func _cell_center(cell: Vector2i) -> Vector2:
+	return Vector2((cell.x + 0.5) * NAV_CELL - SIZE * 0.5, (cell.y + 0.5) * NAV_CELL - SIZE * 0.5)
+
+
+func _world_cell(p: Vector3) -> Vector2i:
+	var n := int(SIZE / NAV_CELL) - 1
+	return Vector2i(clampi(int((p.x + SIZE * 0.5) / NAV_CELL), 0, n), clampi(int((p.z + SIZE * 0.5) / NAV_CELL), 0, n))
+
+
+## Nearest walkable cell to a point (searches outward in rings).
+func _free_cell(p: Vector3) -> Vector2i:
+	var c := _world_cell(p)
+	if not nav.is_point_solid(c):
+		return c
+	for r in range(1, 8):
+		for dx in range(-r, r + 1):
+			for dy in range(-r, r + 1):
+				var t := c + Vector2i(dx, dy)
+				if nav.is_in_boundsv(t) and not nav.is_point_solid(t):
+					return t
+	return c
+
+
+## Path across the field, as ground points, avoiding cover.
+func find_path(from: Vector3, to: Vector3) -> PackedVector3Array:
+	var ids := nav.get_id_path(_free_cell(from), _free_cell(to), true)
+	var out := PackedVector3Array()
+	# Keep every other point; the bot steers smoothly between them.
+	for i in ids.size():
+		if i == ids.size() - 1 or i % 2 == 1:
+			var c := _cell_center(ids[i])
+			out.append(Vector3(c.x, 0.0, c.y))
+	return out
+
+
+func is_walkable(p: Vector3) -> bool:
+	return not nav.is_point_solid(_world_cell(p))
+
+
 # --- Helpers -----------------------------------------------------------------------
 
 func _concrete(base: Color, stripe: Color, smin: float, smax: float) -> ShaderMaterial:
@@ -589,6 +665,7 @@ func _container(color: Color, axis: Vector3) -> ShaderMaterial:
 
 ## A static body with a box collider sitting on the floor at pos (bottom centre).
 func _solid(pos: Vector3, size: Vector3) -> StaticBody3D:
+	_register(pos, size)
 	var body := StaticBody3D.new()
 	body.collision_layer = Tank.LAYER_WORLD
 	body.position = pos + Vector3(0, size.y * 0.5, 0)

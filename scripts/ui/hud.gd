@@ -11,6 +11,10 @@ const GREY := Color(0.8, 0.85, 0.9)
 
 var tank: Tank
 var cam: TankCamera
+var game: MatchState
+
+const BLUE_UI := Color(0.35, 0.6, 1.0)
+const RED_UI := Color(1.0, 0.35, 0.3)
 
 var _canvas: Control
 var _font: Font
@@ -114,6 +118,7 @@ func _on_draw() -> void:
 	elif tank.alive:
 		_draw_aim_cross(center, 7.0, Color(1, 1, 1, 0.85))
 
+	_draw_tank_markers(camera)
 	if tank.alive:
 		_draw_gun_marker(camera)
 
@@ -128,6 +133,13 @@ func _on_draw() -> void:
 		var left := maxf(_respawn_at - Time.get_ticks_msec() / 1000.0, 0.0)
 		_text_centered(center + Vector2(0, -40), "DESTROYED", 54, RED)
 		_text_centered(center + Vector2(0, 10), "Respawning in %.1f s" % left, 24, Color.WHITE)
+
+	if game != null:
+		_draw_match_bar(size)
+		_draw_kill_feed(size)
+		if game.over:
+			_draw_end_overlay(size, center)
+			return
 
 	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		_draw_start_overlay(size, center)
@@ -260,23 +272,130 @@ func _draw_status(size: Vector2) -> void:
 	_text_centered(slot.get_center() + Vector2(0, 8), "F", 24, Color(1, 1, 1, 0.35))
 
 	# Top banner.
-	_text_centered(Vector2(size.x * 0.5, 34), "PRACTICE RANGE  -  MILESTONE 2 PROTOTYPE", 16, Color(1, 1, 1, 0.6))
+	if game == null:
+		_text_centered(Vector2(size.x * 0.5, 34), "PRACTICE RANGE", 16, Color(1, 1, 1, 0.6))
+
+
+func _team_ui(team: int) -> Color:
+	return BLUE_UI if team == 0 else RED_UI
+
+
+## Score, clock and zone status, top center.
+func _draw_match_bar(size: Vector2) -> void:
+	var cx := size.x * 0.5
+	var panel := Rect2(Vector2(cx - 230, 12), Vector2(460, 74))
+	_canvas.draw_rect(panel, Color(0, 0.02, 0.06, 0.6))
+	var t := int(ceil(game.time_left))
+	_text_centered(Vector2(cx, 44), "%d:%02d" % [t / 60, t % 60], 28, Color.WHITE)
+	# Score bars fill toward the clock.
+	var w := 160.0
+	var f0 := clampf(game.score[0] / MatchState.WIN_SCORE, 0.0, 1.0)
+	var f1 := clampf(game.score[1] / MatchState.WIN_SCORE, 0.0, 1.0)
+	_canvas.draw_rect(Rect2(Vector2(cx - 60 - w, 24), Vector2(w, 18)), Color(1, 1, 1, 0.1))
+	_canvas.draw_rect(Rect2(Vector2(cx - 60 - w * f0, 24), Vector2(w * f0, 18)), BLUE_UI)
+	_canvas.draw_rect(Rect2(Vector2(cx + 60, 24), Vector2(w, 18)), Color(1, 1, 1, 0.1))
+	_canvas.draw_rect(Rect2(Vector2(cx + 60, 24), Vector2(w * f1, 18)), RED_UI)
+	_text(Vector2(cx - 60 - w, 62), "BLUE  %d" % int(game.score[0]), 16, BLUE_UI)
+	var rs := "%d  RED" % int(game.score[1])
+	var rw := _font.get_string_size(rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	_text(Vector2(cx + 60 + w - rw, 62), rs, 16, RED_UI)
+	# Zone capture meter: centre is neutral, fills left for blue, right for red.
+	var zr := Rect2(Vector2(cx - 50, 56), Vector2(100, 8))
+	_canvas.draw_rect(zr, Color(1, 1, 1, 0.15))
+	var c := game.capture
+	if c > 0.0:
+		_canvas.draw_rect(Rect2(Vector2(cx - 50 * c, 56), Vector2(50 * c, 8)), BLUE_UI)
+	elif c < 0.0:
+		_canvas.draw_rect(Rect2(Vector2(cx, 56), Vector2(-50 * c, 8)), RED_UI)
+	var label := "ZONE NEUTRAL"
+	var lc := Color(1, 1, 1, 0.8)
+	if game.contested:
+		label = "ZONE CONTESTED"
+		lc = YELLOW
+	elif game.zone_owner == 0:
+		label = "BLUE HOLDS ZONE"
+		lc = BLUE_UI
+	elif game.zone_owner == 1:
+		label = "RED HOLDS ZONE"
+		lc = RED_UI
+	_text_centered(Vector2(cx, 80), label, 13, lc)
+	if game.is_in_zone(tank.global_position) and tank.alive:
+		_text_centered(Vector2(cx, 108), "IN ZONE - CAPTURING" if not game.contested else "IN ZONE - CONTESTED", 16, YELLOW)
+
+
+## Name and HP over teammates, and over enemies you can actually see.
+func _draw_tank_markers(camera: Camera3D) -> void:
+	var space := tank.get_world_3d().direct_space_state
+	var eye := camera.global_position
+	for n in tank.get_tree().get_nodes_in_group("tanks"):
+		var t := n as Tank
+		if t == tank or not t.alive:
+			continue
+		var head := t.global_position + Vector3(0, t.get_camera_height() + 0.6, 0)
+		if camera.is_position_behind(head):
+			continue
+		var d := eye.distance_to(head)
+		if d > 260.0:
+			continue
+		var enemy := t.team != tank.team
+		if enemy:
+			var q := PhysicsRayQueryParameters3D.create(eye, t.get_center() + Vector3(0, 0.5, 0), Tank.LAYER_WORLD)
+			if not space.intersect_ray(q).is_empty():
+				continue
+		var p := camera.unproject_position(head)
+		var col := _team_ui(t.team)
+		var bw := clampf(70.0 - d * 0.15, 36.0, 70.0)
+		var frac := float(t.hp) / float(t.data.max_hp)
+		_canvas.draw_rect(Rect2(p - Vector2(bw * 0.5, 0), Vector2(bw, 5)), Color(0, 0, 0, 0.55))
+		_canvas.draw_rect(Rect2(p - Vector2(bw * 0.5, 0), Vector2(bw * frac, 5)), col)
+		if d < 120.0:
+			_text_centered(p - Vector2(0, 6), t.data.display_name, 12, Color(col, 0.9))
+
+
+func _draw_kill_feed(size: Vector2) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	var y := 30.0
+	for k in game.kill_feed:
+		if now - float(k.time) > 8.0:
+			continue
+		var line: String = ("%s  >  %s" % [k.killer, k.victim]) if k.killer != "" else ("%s destroyed" % k.victim)
+		var w := _font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		var col := _team_ui(k.killer_team) if k.killer_team >= 0 else Color.WHITE
+		_text(Vector2(size.x - 24 - w, y), line, 15, col)
+		y += 22.0
+
+
+func _draw_end_overlay(size: Vector2, c: Vector2) -> void:
+	_canvas.draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0.02, 0.06, 0.6))
+	var title := "DRAW"
+	var col := Color.WHITE
+	if game.winner == tank.team:
+		title = "VICTORY"
+		col = GREEN
+	elif game.winner >= 0:
+		title = "DEFEAT"
+		col = RED
+	_text_centered(c + Vector2(0, -40), title, 72, col)
+	_text_centered(c + Vector2(0, 20), "BLUE %d  -  %d RED" % [int(game.score[0]), int(game.score[1])], 28, Color.WHITE)
+	_text_centered(c + Vector2(0, 60), "Kills  %d  -  %d" % [game.kills[0], game.kills[1]], 20, Color(1, 1, 1, 0.8))
+	_text_centered(c + Vector2(0, 110), "Next match starting...", 18, Color(1, 1, 1, 0.7))
 
 
 func _draw_start_overlay(size: Vector2, c: Vector2) -> void:
 	_canvas.draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0.02, 0.06, 0.7))
-	_text_centered(c + Vector2(0, -120), "TANK ARENA", 64, CYAN)
-	_text_centered(c + Vector2(0, -60), "CLICK TO DEPLOY", 28, Color.WHITE)
+	_text_centered(c + Vector2(0, -150), "TANK ARENA", 64, CYAN)
+	_text_centered(c + Vector2(0, -90), "CLICK TO DEPLOY", 28, Color.WHITE)
 	var lines := [
 		"W / S  -  forward / reverse        A / D  -  turn hull",
 		"Mouse  -  aim (the turret takes a moment to catch up)",
 		"LMB  -  fire        RMB (hold)  -  gunner sight        Wheel  -  zoom",
 		"F  -  ability (coming soon)        Esc  -  release mouse",
 		"",
+		"5v5: hold the center zone to score. First to 100 or most points at 5:00 wins.",
 		"Gun marker: green = will penetrate, yellow = maybe, red = won't, cyan = ricochet",
 	]
 	for i in lines.size():
-		_text_centered(c + Vector2(0, 10 + i * 30), lines[i], 18, Color(1, 1, 1, 0.85))
+		_text_centered(c + Vector2(0, -20 + i * 30), lines[i], 18, Color(1, 1, 1, 0.85))
 
 
 func _text(pos: Vector2, text: String, font_size: int, col: Color) -> void:

@@ -1,0 +1,47 @@
+extends Node
+## Headless check for bots: runs the 5v5 match with an idle player and prints how the bots
+## are doing every 10 simulated seconds (states, kills, score, zone, stuck tanks).
+##   godot --headless --path . res://tests/bot_sim.tscn
+
+const SIM_SECONDS := 120
+var main: Node
+var frame := 0
+var shots := 0
+var hits := 0
+var last_pos := {}
+var still := {}
+
+
+func _ready() -> void:
+	main = load("res://scenes/main.tscn").instantiate()
+	add_child(main)
+	Events.shot_fired.connect(func(_t): shots += 1)
+	Events.shell_hit.connect(func(i): if i.target != null: hits += 1)
+
+
+func _physics_process(_delta: float) -> void:
+	frame += 1
+	var g: MatchState = main.game
+	if frame % 60 == 0:
+		for t in get_tree().get_nodes_in_group("tanks"):
+			var p: Vector3 = t.global_position
+			if last_pos.has(t) and t.alive and p.distance_to(last_pos[t]) < 0.3:
+				still[t] = still.get(t, 0) + 1
+			else:
+				still[t] = 0
+			last_pos[t] = p
+	if frame % 600 == 0:
+		var states := {}
+		var stuck := []
+		for t in get_tree().get_nodes_in_group("tanks"):
+			var bot := t.get_node_or_null("Bot") as BotController
+			if bot:
+				var s := bot.get_state_name() if t.alive else "DEAD"
+				states[s] = states.get(s, 0) + 1
+				if still.get(t, 0) >= 6 and bot.state != BotController.State.CAPTURE and bot.state != BotController.State.FIGHT:
+					stuck.append("%s@%s" % [t.name, Vector3i(t.global_position)])
+		print("t=%ds score=%d-%d kills=%d-%d capture=%.2f owner=%d shots=%d hits=%d states=%s stuck=%s" % [
+			frame / 60, g.score[0], g.score[1], g.kills[0], g.kills[1], g.capture, g.zone_owner, shots, hits, states, stuck])
+	if frame >= SIM_SECONDS * 60 or g.over:
+		print("SIM DONE over=", g.over, " winner=", g.winner)
+		get_tree().quit()

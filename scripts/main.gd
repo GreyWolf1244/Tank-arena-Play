@@ -1,19 +1,26 @@
 extends Node3D
-## Practice range for Milestone 2: the player tank plus target tanks set at different angles
-## (front-on, angled, side-on, rear-facing, and one driving in a loop) to test the armor model.
-## Becomes the 5v5 match setup once bots land in Milestone 4.
+## 5v5 zone control: the player plus four bot teammates (blue, +Z) against five bots (red, -Z).
+## Bots use the same tank code as the player through TankIntent.
 
 const PLAYER_TANK := "res://data/tanks/bastion.tres"
-const TARGETS: Array = [
-	# [tank file, position, yaw degrees (0 = facing -Z), drives?]
-	["res://data/tanks/bastion.tres", Vector3(-22, 0.2, 28), 180.0, false],
-	["res://data/tanks/lancer.tres", Vector3(-10, 0.2, 14), 145.0, false],
-	["res://data/tanks/medic_x.tres", Vector3(22, 0.2, 28), 90.0, false],
-	["res://data/tanks/inferno.tres", Vector3(32, 0.2, 4), 0.0, false],
-	["res://data/tanks/volt.tres", Vector3(45, 0.2, 62), 0.0, true],
+## [tank file, personality] per bot slot. The player takes blue slot 2.
+const BLUE_BOTS: Array = [
+	["res://data/tanks/volt.tres", "flank"],
+	["res://data/tanks/lancer.tres", "capture"],
+	["res://data/tanks/medic_x.tres", "support"],
+	["res://data/tanks/inferno.tres", "capture"],
 ]
+const RED_BOTS: Array = [
+	["res://data/tanks/volt.tres", "flank"],
+	["res://data/tanks/lancer.tres", "capture"],
+	["res://data/tanks/bastion.tres", "capture"],
+	["res://data/tanks/medic_x.tres", "support"],
+	["res://data/tanks/inferno.tres", "capture"],
+]
+const TEAM_NAMES := ["Blue", "Red"]
 
 var arena: Arena
+var game: MatchState
 var player: Tank
 var camera: TankCamera
 var hud: Hud
@@ -24,8 +31,13 @@ func _ready() -> void:
 	arena.name = "Arena"
 	add_child(arena)
 
+	game = MatchState.new()
+	game.name = "Match"
+	game.arena = arena
+	add_child(game)
+
 	player = _spawn_tank(load(PLAYER_TANK), 0, arena.get_spawn(0, 2))
-	player.name = "Player"
+	player.name = "You"
 	player.is_player = true
 
 	camera = TankCamera.new()
@@ -39,18 +51,17 @@ func _ready() -> void:
 	pc.camera = camera
 	player.add_child(pc)
 
+	var blue_slots := [0, 1, 3, 4]
+	for i in BLUE_BOTS.size():
+		_spawn_bot(BLUE_BOTS[i], 0, blue_slots[i])
+	for i in RED_BOTS.size():
+		_spawn_bot(RED_BOTS[i], 1, i)
+
 	hud = Hud.new()
 	hud.setup(player, camera)
+	hud.game = game
+	hud.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(hud)
-
-	for t in TARGETS:
-		var basis := Basis(Vector3.UP, deg_to_rad(t[2]))
-		var target := _spawn_tank(load(t[0]), 1, Transform3D(basis, t[1]))
-		target.respawn_delay = 5.0
-		if t[3]:
-			var drive := TargetDriveController.new()
-			drive.tank = target
-			target.add_child(drive)
 
 	Events.shell_hit.connect(_on_shell_hit)
 
@@ -64,9 +75,24 @@ func _spawn_tank(data: TankData, team: int, xform: Transform3D) -> Tank:
 	return t
 
 
-## Floating combat text over the tank that was hit.
+func _spawn_bot(entry: Array, team: int, slot: int) -> void:
+	var data: TankData = load(entry[0])
+	var t := _spawn_tank(data, team, arena.get_spawn(team, slot))
+	t.name = "%s %s" % [TEAM_NAMES[team], data.display_name]
+	var bot := BotController.new()
+	bot.name = "Bot"
+	bot.tank = t
+	bot.arena = arena
+	bot.game = game
+	bot.personality = entry[1]
+	t.add_child(bot)
+
+
+## Floating combat text for hits the player lands or takes.
 func _on_shell_hit(info: Dictionary) -> void:
 	if info.target == null:
+		return
+	if info.shooter != player and info.target != player:
 		return
 	var pos: Vector3 = info.position
 	match info.result:
