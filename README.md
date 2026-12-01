@@ -37,7 +37,8 @@ scripts/controllers/        PlayerController (bots will plug in the same way)
 scripts/camera/             third-person + gunner sight camera
 scripts/weapons/shell.gd    ray-cast shells with armor rules
 scripts/ui/hud.gd           reticles, gun marker, HP, reload, callouts
-scripts/world/arena.gd      grey-box arena
+scripts/world/arena.gd      daylight stadium: concrete field, cover, grandstands, partial roof
+shaders/                    ground, concrete, container and crowd shaders (procedural, no textures)
 data/tanks/                 one .tres per tank: every stat lives here
 tests/                      headless smoke test and a screenshot tool
 audio/SOURCES.md            every sound's source and license

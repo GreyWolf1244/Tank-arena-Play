@@ -32,9 +32,18 @@ func _process(_delta: float) -> void:
 		_shot("user://shot_sight.png")
 	if frame == 145:
 		Input.action_release("zoom")
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if frame == 150:
-		_shot("user://shot_menu.png")
+		var over := Camera3D.new()
+		over.far = 1500.0
+		over.fov = 70.0
+		add_child(over)
+		over.look_at_from_position(Vector3(70, 48, 118), Vector3(0, 0, -15), Vector3.UP)
+		over.make_current()
+		cam.process_mode = Node.PROCESS_MODE_DISABLED
+		main.hud.visible = false
+	if frame == 158:
+		_shot("user://shot_overview.png")
+	if frame == 160:
 		get_tree().quit()
 
 
