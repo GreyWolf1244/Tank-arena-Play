@@ -1,0 +1,40 @@
+[gd_resource type="Resource" script_class="TankData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/tank/tank_data.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+display_name = "Volt"
+role = "Flanker"
+hull_size = Vector3(2.6, 0.8, 4.2)
+turret_size = Vector3(1.4, 0.6, 1.6)
+turret_offset_z = 0.35
+barrel_length = 2.6
+barrel_radius = 0.1
+body_color = Color(1.0, 0.85, 0.1, 1)
+max_hp = 1100
+forward_speed = 16.0
+reverse_speed = 8.0
+acceleration = 14.0
+hull_turn_rate = 70.0
+turret_traverse = 60.0
+gun_elevation = 20.0
+gun_depression = 10.0
+reload_time = 3.0
+shell_damage = 160
+shell_penetration = 150.0
+shell_caliber = 76.0
+shell_speed = 250.0
+base_dispersion = 0.45
+aim_time = 2.0
+move_bloom = 1.2
+traverse_bloom = 0.8
+armor_hull_front = 70.0
+armor_hull_lower = 60.0
+armor_hull_side = 40.0
+armor_hull_rear = 30.0
+armor_hull_roof = 20.0
+armor_turret_front = 90.0
+armor_turret_side = 50.0
+armor_turret_rear = 35.0
+armor_turret_roof = 20.0

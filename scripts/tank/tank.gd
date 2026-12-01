@@ -1,0 +1,450 @@
+class_name Tank
+extends CharacterBody3D
+## A tank. Reads its TankIntent every physics frame (filled by a PlayerController or a bot)
+## and handles driving, the lagging turret, accuracy bloom, firing, HP, death and respawn.
+##
+## Node layout (built in code from TankData):
+##   Tank (CharacterBody3D)
+##     CollisionShape3D        - body collision for driving
+##     Visual                  - placeholder hull meshes (swap for a real model later)
+##     Armor_*                 - hull armor plates (ArmorZone)
+##     Turret                  - yaw pivot, rotates toward the aim at turret_traverse
+##       TurretVisual
+##       Armor_turret_*
+##       Gun                   - pitch pivot
+##         GunVisual
+##         Muzzle
+
+signal hp_changed(hp: int, max_hp: int)
+signal fired
+signal destroyed
+signal respawned
+
+const LAYER_WORLD := 1
+const LAYER_TANK := 2
+const LAYER_ARMOR := 4
+const VIS_LAYER_WORLD := 1
+const VIS_LAYER_OWN := 2
+
+const TEAM_COLORS: Array[Color] = [Color(0.1, 0.9, 1.0), Color(1.0, 0.2, 0.75)]
+const GROUND_CLEARANCE := 0.4
+const PLATE_T := 0.1
+const GRAVITY := 30.0
+
+@export var data: TankData
+@export var team := 0
+@export var respawn_delay := 6.0
+@export var is_player := false
+
+var intent := TankIntent.new()
+var hp := 0
+var alive := true
+var current_speed := 0.0
+var reload_left := 0.0
+var dispersion := 0.0 ## current accuracy cone in radians
+var armor_rids: Array[RID] = []
+
+var turret: Node3D
+var gun: Node3D
+var muzzle: Marker3D
+var visual: Node3D
+
+var _visual_meshes: Array[MeshInstance3D] = []
+var _spawn_transform: Transform3D
+var _gun_turn_rate := 0.0
+var _prev_gun_dir := Vector3.FORWARD
+var _body_mat: StandardMaterial3D
+var _dark_mat: StandardMaterial3D
+var _trim_mat: StandardMaterial3D
+var _accent_mat: StandardMaterial3D
+
+
+func _ready() -> void:
+	if data == null:
+		data = TankData.new()
+	collision_layer = LAYER_TANK
+	collision_mask = LAYER_WORLD | LAYER_TANK
+	floor_snap_length = 0.6
+	_build()
+	hp = data.max_hp
+	dispersion = deg_to_rad(data.base_dispersion)
+	_spawn_transform = global_transform
+	_prev_gun_dir = -gun.global_basis.z
+	add_to_group("tanks")
+
+
+# ---------------------------------------------------------------- per frame
+
+func _physics_process(delta: float) -> void:
+	if alive:
+		_drive(delta)
+		_aim_turret(delta)
+		_update_dispersion(delta)
+		reload_left = maxf(reload_left - delta, 0.0)
+		if intent.fire and reload_left <= 0.0:
+			_fire()
+	else:
+		current_speed = move_toward(current_speed, 0.0, 20.0 * delta)
+		velocity.x = 0.0
+		velocity.z = 0.0
+		_apply_gravity(delta)
+		move_and_slide()
+
+
+func _drive(delta: float) -> void:
+	var target := 0.0
+	if intent.throttle > 0.0:
+		target = intent.throttle * data.forward_speed
+	elif intent.throttle < 0.0:
+		target = intent.throttle * data.reverse_speed
+	var rate := data.acceleration
+	if is_zero_approx(target):
+		rate *= 1.4 # coasting to a stop
+	elif signf(target) != signf(current_speed) and not is_zero_approx(current_speed):
+		rate *= 2.0 # braking into reverse
+	current_speed = move_toward(current_speed, target, rate * delta)
+
+	# Turning slows a little at top speed so heavy tanks feel heavy.
+	var turn_scale := 1.0 - 0.3 * absf(current_speed) / maxf(data.forward_speed, 0.01)
+	rotate_y(-intent.steer * deg_to_rad(data.hull_turn_rate) * turn_scale * delta)
+
+	var fwd := -global_basis.z
+	velocity.x = fwd.x * current_speed
+	velocity.z = fwd.z * current_speed
+	_apply_gravity(delta)
+	move_and_slide()
+
+	# Bumping into something bleeds off speed instead of grinding at full throttle.
+	if get_slide_collision_count() > 0:
+		var real := get_real_velocity().dot(fwd)
+		if absf(real) < absf(current_speed):
+			current_speed = lerpf(current_speed, real, 0.5)
+
+
+func _apply_gravity(delta: float) -> void:
+	if is_on_floor():
+		velocity.y = 0.0
+	else:
+		velocity.y -= GRAVITY * delta
+
+
+func _aim_turret(delta: float) -> void:
+	var traverse := deg_to_rad(data.turret_traverse)
+	if intent.has_aim:
+		# Yaw: turret swings toward the aim point at its traverse speed (this is the "lag").
+		var local := to_local(intent.aim_point) - turret.position
+		if Vector2(local.x, local.z).length() > 0.5:
+			var target_yaw := atan2(-local.x, -local.z)
+			var diff := angle_difference(turret.rotation.y, target_yaw)
+			turret.rotation.y += clampf(diff, -traverse * delta, traverse * delta)
+		# Pitch: gun elevates within its limits.
+		var gl := turret.to_local(intent.aim_point) - gun.position
+		var pitch := atan2(gl.y, Vector2(gl.x, gl.z).length())
+		pitch = clampf(pitch, -deg_to_rad(data.gun_depression), deg_to_rad(data.gun_elevation))
+		gun.rotation.x = move_toward(gun.rotation.x, pitch, traverse * 0.8 * delta)
+	# How fast the barrel is swinging in the world (hull turning counts too) drives accuracy bloom.
+	var gun_dir := -gun.global_basis.z
+	_gun_turn_rate = _prev_gun_dir.angle_to(gun_dir) / maxf(delta, 0.0001)
+	_prev_gun_dir = gun_dir
+
+
+func _update_dispersion(delta: float) -> void:
+	var base := deg_to_rad(data.base_dispersion)
+	var speed_ratio := absf(current_speed) / maxf(data.forward_speed, 0.01)
+	var turn_ratio := clampf(_gun_turn_rate / maxf(deg_to_rad(data.turret_traverse), 0.01), 0.0, 2.0)
+	var target := base * (1.0 + data.move_bloom * speed_ratio + data.traverse_bloom * turn_ratio)
+	target = minf(target, base * 6.0)
+	if target > dispersion:
+		dispersion = lerpf(dispersion, target, 1.0 - exp(-12.0 * delta))
+	else:
+		# Closes to ~95% of fully aimed in aim_time seconds.
+		dispersion = lerpf(dispersion, target, 1.0 - exp(-delta * 3.0 / maxf(data.aim_time, 0.1)))
+
+
+func _fire() -> void:
+	reload_left = data.reload_time
+	var dir := random_in_cone(-gun.global_basis.z, dispersion)
+	var shell := Shell.new()
+	shell.setup(self, dir * data.shell_speed, data)
+	get_parent().add_child(shell)
+	shell.global_position = muzzle.global_position
+	dispersion = maxf(dispersion, deg_to_rad(data.base_dispersion) * 3.0)
+	Effects.flash(get_parent(), muzzle.global_position, Color(1.0, 0.85, 0.5), 1.2, 0.12)
+	_kick_gun()
+	fired.emit()
+	Events.shot_fired.emit(self)
+
+
+func _kick_gun() -> void:
+	var gv := gun.get_node_or_null("GunVisual") as Node3D
+	if gv == null:
+		return
+	var tw := create_tween()
+	tw.tween_property(gv, "position:z", 0.35, 0.05)
+	tw.tween_property(gv, "position:z", 0.0, 0.35).set_ease(Tween.EASE_OUT)
+
+
+# ---------------------------------------------------------------- damage, death, respawn
+
+func apply_hit(damage: int, attacker: Node) -> void:
+	if not alive:
+		return
+	hp = maxi(hp - damage, 0)
+	hp_changed.emit(hp, data.max_hp)
+	if hp <= 0:
+		_die(attacker)
+
+
+func _die(killer: Node) -> void:
+	alive = false
+	intent.clear()
+	_body_mat.albedo_color = Color(0.1, 0.1, 0.12)
+	_trim_mat.emission_enabled = false
+	_trim_mat.albedo_color = Color(0.15, 0.15, 0.18)
+	_accent_mat.emission_enabled = false
+	var center := global_position + Vector3(0, data.hull_size.y, 0)
+	Effects.flash(get_parent(), center, Color(1.0, 0.55, 0.15), 7.0, 0.6)
+	Effects.flash(get_parent(), center, Color(1.0, 0.9, 0.6), 3.5, 0.3)
+	destroyed.emit()
+	Events.tank_destroyed.emit(self, killer)
+	if respawn_delay > 0.0:
+		get_tree().create_timer(respawn_delay).timeout.connect(_respawn)
+
+
+func _respawn() -> void:
+	global_transform = _spawn_transform
+	velocity = Vector3.ZERO
+	current_speed = 0.0
+	turret.rotation = Vector3.ZERO
+	gun.rotation = Vector3.ZERO
+	reload_left = 0.0
+	hp = data.max_hp
+	alive = true
+	_apply_colors()
+	dispersion = deg_to_rad(data.base_dispersion) * 2.0
+	hp_changed.emit(hp, data.max_hp)
+	respawned.emit()
+	Events.tank_respawned.emit(self)
+
+
+# ---------------------------------------------------------------- queries for camera / HUD / AI
+
+func get_camera_height() -> float:
+	return GROUND_CLEARANCE + data.hull_size.y + data.turret_size.y + 1.0
+
+
+## Where the first-person gunner sight sits (front of the turret roof).
+func get_sight_position() -> Vector3:
+	return turret.to_global(Vector3(0.0, data.turret_size.y + 0.35, gun.position.z + 0.2))
+
+
+func get_muzzle_position() -> Vector3:
+	return muzzle.global_position
+
+
+func get_gun_direction() -> Vector3:
+	return -gun.global_basis.z
+
+
+func get_center() -> Vector3:
+	return global_position + Vector3(0, GROUND_CLEARANCE + data.hull_size.y * 0.5, 0)
+
+
+## Hides this tank from the first-person sight camera (used for the player's own tank).
+func set_own_view_layers() -> void:
+	for mi in _visual_meshes:
+		mi.layers = VIS_LAYER_OWN
+
+
+static func random_in_cone(dir: Vector3, angle: float) -> Vector3:
+	var d := dir.normalized()
+	if angle <= 0.0:
+		return d
+	var r := angle * sqrt(randf())
+	var theta := randf() * TAU
+	var up := Vector3.UP if absf(d.y) < 0.99 else Vector3.RIGHT
+	var b := Basis.looking_at(d, up)
+	var local := Vector3(sin(r) * cos(theta), sin(r) * sin(theta), -cos(r))
+	return (b * local).normalized()
+
+
+# ---------------------------------------------------------------- building the placeholder model + armor
+
+func _build() -> void:
+	var s := data.hull_size
+	var ts := data.turret_size
+	var y0 := GROUND_CLEARANCE
+	var y1 := y0 + s.y
+	var hz := s.z * 0.5
+
+	var col := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(s.x, y1, s.z)
+	col.shape = box
+	col.position = Vector3(0, y1 * 0.5, 0)
+	add_child(col)
+
+	_body_mat = MeshUtil.material(data.body_color, 0.0, 0.35, 0.35)
+	_dark_mat = MeshUtil.material(Color(0.07, 0.08, 0.11), 0.0, 0.7, 0.2)
+	_trim_mat = MeshUtil.material(TEAM_COLORS[team], 3.0)
+	_accent_mat = MeshUtil.material(Color(1.0, 1.0, 0.95), 4.0)
+	_apply_colors()
+
+	visual = Node3D.new()
+	visual.name = "Visual"
+	add_child(visual)
+
+	# Hull side profile (z, y): low nose, sloped glacis, flat deck, vertical rear.
+	var run := s.y * 0.7
+	var ym := y0 + s.y * 0.5
+	var hull_profile := PackedVector2Array([
+		Vector2(-hz, y0), Vector2(-hz, ym), Vector2(-hz + run, y1),
+		Vector2(hz, y1), Vector2(hz, y0),
+	])
+	_add_mesh(visual, MeshUtil.extrude_profile(hull_profile, s.x * 0.96), Vector3.ZERO, _body_mat)
+
+	# Tracks / hover skids with glowing team strips.
+	var tw := 0.55
+	var th := y0 + s.y * 0.3
+	for side: float in [-1.0, 1.0]:
+		var tx := side * (s.x * 0.5 - tw * 0.5)
+		_add_box(visual, Vector3(tw, th, s.z * 1.02), Vector3(tx, th * 0.5, 0), _dark_mat)
+		_add_box(visual, Vector3(0.05, 0.1, s.z * 0.9), Vector3(side * (s.x * 0.5 + 0.01), th * 0.55, 0), _trim_mat)
+		# Trim along the deck edge.
+		_add_box(visual, Vector3(0.08, 0.06, s.z - run - 0.2), Vector3(side * s.x * 0.47, y1 + 0.02, run * 0.5 + 0.1), _trim_mat)
+	# Headlights and rear engine vents.
+	for side: float in [-1.0, 1.0]:
+		_add_box(visual, Vector3(0.35, 0.12, 0.06), Vector3(side * s.x * 0.3, ym - 0.12, -hz - 0.02), _accent_mat)
+	_add_box(visual, Vector3(s.x * 0.5, 0.08, s.z * 0.22), Vector3(0, y1 + 0.03, hz - s.z * 0.15), _dark_mat)
+	_add_box(visual, Vector3(s.x * 0.5, 0.15, 0.06), Vector3(0, y1 - 0.2, hz + 0.02), _trim_mat)
+
+	# Hull armor. Profile edges: 0 lower front, 1 glacis, 2 roof, 3 rear, 4 bottom (none).
+	var armor_profile := PackedVector2Array([
+		Vector2(-hz, 0.05), Vector2(-hz, ym), Vector2(-hz + run, y1),
+		Vector2(hz, y1), Vector2(hz, 0.05),
+	])
+	_armor_from_profile(self, armor_profile, s.x, [
+		["hull_lower", data.armor_hull_lower], ["hull_front", data.armor_hull_front],
+		["hull_roof", data.armor_hull_roof], ["hull_rear", data.armor_hull_rear], ["", 0.0],
+	], data.armor_hull_side, "hull_side")
+
+	# Turret.
+	turret = Node3D.new()
+	turret.name = "Turret"
+	turret.position = Vector3(0, y1, data.turret_offset_z)
+	add_child(turret)
+	var tvis := Node3D.new()
+	tvis.name = "TurretVisual"
+	turret.add_child(tvis)
+	var thz := ts.z * 0.5
+	var slope := ts.y * 0.45
+	var turret_profile := PackedVector2Array([
+		Vector2(-thz, 0.0), Vector2(-thz + slope, ts.y), Vector2(thz - 0.15, ts.y),
+		Vector2(thz, ts.y * 0.45), Vector2(thz, 0.0),
+	])
+	_add_mesh(tvis, MeshUtil.extrude_profile(turret_profile, ts.x), Vector3.ZERO, _body_mat)
+	for side: float in [-1.0, 1.0]:
+		_add_box(tvis, Vector3(0.05, 0.08, ts.z * 0.7), Vector3(side * (ts.x * 0.5 + 0.01), ts.y * 0.6, 0.1), _trim_mat)
+	_add_box(tvis, Vector3(ts.x * 0.35, 0.18, 0.35), Vector3(ts.x * 0.18, ts.y + 0.09, 0.15), _dark_mat) # commander sight
+	_add_box(tvis, Vector3(0.12, 0.08, 0.12), Vector3(ts.x * 0.18, ts.y + 0.22, 0.0), _accent_mat)
+	_armor_from_profile(turret, turret_profile, ts.x, [
+		["turret_front", data.armor_turret_front], ["turret_roof", data.armor_turret_roof],
+		["turret_rear", data.armor_turret_rear], ["turret_rear", data.armor_turret_rear], ["", 0.0],
+	], data.armor_turret_side, "turret_side")
+
+	# Gun.
+	gun = Node3D.new()
+	gun.name = "Gun"
+	gun.position = Vector3(0, ts.y * 0.45, -thz + slope * 0.4)
+	turret.add_child(gun)
+	var gvis := Node3D.new()
+	gvis.name = "GunVisual"
+	gun.add_child(gvis)
+	_add_box(gvis, Vector3(ts.x * 0.4, ts.y * 0.55, 0.5), Vector3(0, 0, -0.15), _dark_mat) # mantlet
+	var barrel := CylinderMesh.new()
+	barrel.top_radius = data.barrel_radius
+	barrel.bottom_radius = data.barrel_radius * 1.15
+	barrel.height = data.barrel_length
+	barrel.radial_segments = 10
+	barrel.rings = 1
+	_add_mesh(gvis, barrel, Vector3(0, 0, -data.barrel_length * 0.5), _dark_mat, Vector3(-PI * 0.5, 0, 0))
+	var ring := CylinderMesh.new()
+	ring.top_radius = data.barrel_radius * 1.6
+	ring.bottom_radius = data.barrel_radius * 1.6
+	ring.height = 0.3
+	ring.radial_segments = 10
+	ring.rings = 1
+	_add_mesh(gvis, ring, Vector3(0, 0, -data.barrel_length + 0.15), _trim_mat, Vector3(-PI * 0.5, 0, 0))
+	muzzle = Marker3D.new()
+	muzzle.name = "Muzzle"
+	muzzle.position = Vector3(0, 0, -data.barrel_length - 0.2)
+	gun.add_child(muzzle)
+
+
+func _apply_colors() -> void:
+	_body_mat.albedo_color = data.body_color
+	_trim_mat.albedo_color = TEAM_COLORS[team]
+	_trim_mat.emission_enabled = true
+	_trim_mat.emission = TEAM_COLORS[team]
+	_accent_mat.emission_enabled = true
+
+
+## Builds one armor plate per profile edge, plus two side plates shaped like the profile.
+## zones[i] = [zone_name, thickness_mm] for the edge from point i to point i+1.
+func _armor_from_profile(parent: Node3D, profile: PackedVector2Array, width: float, zones: Array, side_thickness: float, side_name: String) -> void:
+	var n := profile.size()
+	for i in n:
+		var zone_name: String = zones[i][0]
+		var thickness: float = zones[i][1]
+		if zone_name == "" or thickness <= 0.0:
+			continue
+		var p := profile[i]
+		var q := profile[(i + 1) % n]
+		var d := q - p
+		var shape := BoxShape3D.new()
+		shape.size = Vector3(width, PLATE_T, d.length())
+		var mid := (p + q) * 0.5
+		_add_plate(parent, zone_name, shape, Vector3(0, mid.y, mid.x), Vector3(-atan2(d.y, d.x), 0, 0), thickness)
+	for side: float in [-1.0, 1.0]:
+		var pts := PackedVector3Array()
+		for p in profile:
+			pts.append(Vector3(side * (width * 0.5 - PLATE_T * 0.5), p.y, p.x))
+			pts.append(Vector3(side * (width * 0.5 + PLATE_T * 0.5), p.y, p.x))
+		var cs := ConvexPolygonShape3D.new()
+		cs.points = pts
+		_add_plate(parent, side_name, cs, Vector3.ZERO, Vector3.ZERO, side_thickness)
+
+
+func _add_plate(parent: Node3D, zone_name: String, shape: Shape3D, pos: Vector3, rot: Vector3, thickness: float) -> void:
+	var a := ArmorZone.new()
+	a.name = "Armor_" + zone_name
+	a.zone_name = zone_name
+	a.thickness = thickness
+	a.tank = self
+	a.collision_layer = LAYER_ARMOR
+	a.collision_mask = 0
+	a.monitoring = false
+	a.position = pos
+	a.rotation = rot
+	var c := CollisionShape3D.new()
+	c.shape = shape
+	a.add_child(c)
+	parent.add_child(a)
+	armor_rids.append(a.get_rid())
+
+
+func _add_box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var bm := BoxMesh.new()
+	bm.size = size
+	return _add_mesh(parent, bm, pos, mat)
+
+
+func _add_mesh(parent: Node3D, mesh: Mesh, pos: Vector3, mat: Material, rot := Vector3.ZERO) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation = rot
+	parent.add_child(mi)
+	_visual_meshes.append(mi)
+	return mi

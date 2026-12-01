@@ -1,0 +1,127 @@
+class_name TankCamera
+extends Node3D
+## Third-person orbit camera. The mouse moves the camera, and whatever is under the screen
+## center becomes the aim point the turret swings toward. Holding RMB switches to a
+## first-person gunner sight on the turret (own tank hidden), with mouse-wheel zoom levels.
+
+const SENSITIVITY := 0.0025
+const TP_FOV := 70.0
+const SCOPE_FOVS: Array[float] = [22.0, 11.0, 5.5]
+const TP_PITCH_MIN := -0.85
+const TP_PITCH_MAX := 0.3
+const SCOPE_PITCH_MIN := -0.4
+const SCOPE_PITCH_MAX := 0.35
+const AIM_RANGE := 1000.0
+
+var target: Tank
+var zoomed := false
+var yaw := 0.0
+var pitch := -0.22
+var distance := 11.0
+
+## Results of the aim ray, read by the turret, HUD and pen indicator.
+var aim_point := Vector3.ZERO
+var aim_zone: ArmorZone = null
+var aim_normal := Vector3.UP
+
+var scope_zoom := 0
+var _tp_cam: Camera3D
+var _scope_cam: Camera3D
+var _arm: SpringArm3D
+var _captured_at := -10.0
+
+
+func _ready() -> void:
+	_arm = SpringArm3D.new()
+	_arm.collision_mask = Tank.LAYER_WORLD
+	_arm.margin = 0.3
+	var probe := SphereShape3D.new()
+	probe.radius = 0.3
+	_arm.shape = probe
+	add_child(_arm)
+	_tp_cam = Camera3D.new()
+	_tp_cam.fov = TP_FOV
+	_tp_cam.far = 900.0
+	_arm.add_child(_tp_cam)
+	_tp_cam.current = true
+	_scope_cam = Camera3D.new()
+	_scope_cam.near = 0.1
+	_scope_cam.far = 1500.0
+	_scope_cam.cull_mask = Tank.VIS_LAYER_WORLD # own tank lives on layer 2, hidden in the sight
+	add_child(_scope_cam)
+	if target:
+		yaw = target.global_rotation.y
+
+
+func get_active_camera() -> Camera3D:
+	return _scope_cam if zoomed else _tp_cam
+
+
+## True once the mouse is locked to the game (ignores the click that locked it).
+func is_input_active() -> bool:
+	return Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Time.get_ticks_msec() / 1000.0 - _captured_at > 0.2
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+			_captured_at = Time.get_ticks_msec() / 1000.0
+			get_viewport().set_input_as_handled()
+			return
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			if zoomed:
+				scope_zoom = mini(scope_zoom + 1, SCOPE_FOVS.size() - 1)
+			else:
+				distance = maxf(distance - 1.0, 6.0)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			if zoomed:
+				scope_zoom = maxi(scope_zoom - 1, 0)
+			else:
+				distance = minf(distance + 1.0, 18.0)
+	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var s := SENSITIVITY
+		if zoomed:
+			s *= SCOPE_FOVS[scope_zoom] / TP_FOV * 1.4
+		yaw -= event.relative.x * s
+		pitch -= event.relative.y * s
+	elif event.is_action_pressed("pause"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _process(_delta: float) -> void:
+	if target == null:
+		return
+	if zoomed:
+		pitch = clampf(pitch, SCOPE_PITCH_MIN, SCOPE_PITCH_MAX)
+	else:
+		pitch = clampf(pitch, TP_PITCH_MIN, TP_PITCH_MAX)
+	global_position = target.global_position + Vector3(0, target.get_camera_height(), 0)
+	_arm.rotation = Vector3(pitch, yaw, 0)
+	_arm.spring_length = distance
+	if zoomed:
+		_scope_cam.global_position = target.get_sight_position()
+		_scope_cam.global_rotation = Vector3(pitch, yaw, 0)
+		_scope_cam.fov = SCOPE_FOVS[scope_zoom]
+		_scope_cam.current = true
+	else:
+		_tp_cam.current = true
+	_update_aim()
+
+
+func _update_aim() -> void:
+	var cam := get_active_camera()
+	var origin := cam.global_position
+	var dir := -cam.global_basis.z
+	var exclude := target.armor_rids.duplicate()
+	exclude.append(target.get_rid())
+	var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * AIM_RANGE, Tank.LAYER_WORLD | Tank.LAYER_ARMOR, exclude)
+	q.collide_with_areas = true
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit.is_empty():
+		aim_point = origin + dir * AIM_RANGE
+		aim_zone = null
+	else:
+		aim_point = hit.position
+		aim_normal = hit.normal
+		aim_zone = hit.collider as ArmorZone

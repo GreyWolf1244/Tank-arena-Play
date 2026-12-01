@@ -1,0 +1,289 @@
+class_name Hud
+extends CanvasLayer
+## Everything 2D: aim reticle, gun marker (where the barrel really points, sized by accuracy,
+## colored by penetration chance), reload, HP, speed, hit callouts, and the sci-fi gunner sight.
+
+const CYAN := Color(0.3, 0.95, 1.0)
+const GREEN := Color(0.35, 1.0, 0.45)
+const YELLOW := Color(1.0, 0.85, 0.2)
+const RED := Color(1.0, 0.3, 0.3)
+const GREY := Color(0.8, 0.85, 0.9)
+
+var tank: Tank
+var cam: TankCamera
+
+var _canvas: Control
+var _font: Font
+var _gun_point := Vector3.ZERO
+var _gun_zone: ArmorZone = null
+var _gun_normal := Vector3.UP
+var _callout := ""
+var _callout_color := Color.WHITE
+var _callout_time := 0.0
+var _hit_flash := 0.0
+var _respawn_at := 0.0
+
+
+func setup(p_tank: Tank, p_cam: TankCamera) -> void:
+	tank = p_tank
+	cam = p_cam
+
+
+func _ready() -> void:
+	_font = ThemeDB.fallback_font
+	_canvas = Control.new()
+	_canvas.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_canvas.draw.connect(_on_draw)
+	add_child(_canvas)
+	Events.shell_hit.connect(_on_shell_hit)
+	Events.tank_destroyed.connect(_on_tank_destroyed)
+
+
+func _process(delta: float) -> void:
+	_callout_time = maxf(_callout_time - delta, 0.0)
+	_hit_flash = maxf(_hit_flash - delta * 2.5, 0.0)
+	if tank:
+		_gun_point = _trace_gun()
+	_canvas.queue_redraw()
+
+
+func _trace_gun() -> Vector3:
+	var origin := tank.get_muzzle_position()
+	var dir := tank.get_gun_direction()
+	var exclude := tank.armor_rids.duplicate()
+	exclude.append(tank.get_rid())
+	var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * TankCamera.AIM_RANGE, Tank.LAYER_WORLD | Tank.LAYER_ARMOR, exclude)
+	q.collide_with_areas = true
+	var hit := tank.get_world_3d().direct_space_state.intersect_ray(q)
+	if hit.is_empty():
+		_gun_zone = null
+		return origin + dir * TankCamera.AIM_RANGE
+	_gun_zone = hit.collider as ArmorZone
+	_gun_normal = hit.normal
+	return hit.position
+
+
+func _on_shell_hit(info: Dictionary) -> void:
+	if tank == null:
+		return
+	if info.shooter == tank and info.target != null:
+		match info.result:
+			ArmorMath.Result.PENETRATION:
+				_set_callout("PENETRATED  -%d" % info.damage, YELLOW if info.target.alive else RED)
+			ArmorMath.Result.RICOCHET:
+				_set_callout("RICOCHET", CYAN)
+			ArmorMath.Result.NO_PENETRATION:
+				_set_callout("NO PENETRATION  (%d mm)" % int(info.effective), GREY)
+	elif info.target == tank:
+		if info.result == ArmorMath.Result.PENETRATION:
+			_hit_flash = 1.0
+		elif info.result == ArmorMath.Result.RICOCHET:
+			_set_callout("ARMOR HELD - RICOCHET", CYAN)
+		elif info.result == ArmorMath.Result.NO_PENETRATION:
+			_set_callout("ARMOR HELD", CYAN)
+
+
+func _on_tank_destroyed(t: Node, killer: Node) -> void:
+	if t == tank:
+		_respawn_at = Time.get_ticks_msec() / 1000.0 + tank.respawn_delay
+	elif killer == tank:
+		_set_callout("TARGET DESTROYED", RED)
+
+
+func _set_callout(text: String, color: Color) -> void:
+	_callout = text
+	_callout_color = color
+	_callout_time = 1.6
+
+
+# ---------------------------------------------------------------- drawing
+
+func _on_draw() -> void:
+	if tank == null or cam == null:
+		return
+	var size := _canvas.size
+	var center := size * 0.5
+	var camera := cam.get_active_camera()
+
+	if _hit_flash > 0.0:
+		_canvas.draw_rect(Rect2(Vector2.ZERO, size), Color(1, 0.1, 0.1, 0.25 * _hit_flash))
+
+	if cam.zoomed and tank.alive:
+		_draw_sight(size, center)
+	elif tank.alive:
+		_draw_aim_cross(center, 7.0, Color(1, 1, 1, 0.85))
+
+	if tank.alive:
+		_draw_gun_marker(camera)
+
+	_draw_status(size)
+
+	if _callout_time > 0.0:
+		var c := _callout_color
+		c.a = clampf(_callout_time / 0.5, 0.0, 1.0)
+		_text_centered(Vector2(center.x, center.y + 90), _callout, 26, c)
+
+	if not tank.alive:
+		var left := maxf(_respawn_at - Time.get_ticks_msec() / 1000.0, 0.0)
+		_text_centered(center + Vector2(0, -40), "DESTROYED", 54, RED)
+		_text_centered(center + Vector2(0, 10), "Respawning in %.1f s" % left, 24, Color.WHITE)
+
+	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		_draw_start_overlay(size, center)
+
+
+func _draw_aim_cross(c: Vector2, r: float, col: Color) -> void:
+	_canvas.draw_line(c + Vector2(-r * 2.2, 0), c + Vector2(-r * 0.6, 0), col, 2.0)
+	_canvas.draw_line(c + Vector2(r * 0.6, 0), c + Vector2(r * 2.2, 0), col, 2.0)
+	_canvas.draw_line(c + Vector2(0, -r * 2.2), c + Vector2(0, -r * 0.6), col, 2.0)
+	_canvas.draw_line(c + Vector2(0, r * 0.6), c + Vector2(0, r * 2.2), col, 2.0)
+
+
+## Circle at the barrel's real impact point. Size = current dispersion, color = pen chance,
+## outer arc = reload progress.
+func _draw_gun_marker(camera: Camera3D) -> void:
+	if camera.is_position_behind(_gun_point):
+		return
+	var p := camera.unproject_position(_gun_point)
+	var dist := tank.get_muzzle_position().distance_to(_gun_point)
+	var right := camera.global_basis.x
+	var edge := camera.unproject_position(_gun_point + right * dist * tan(tank.dispersion))
+	var radius := clampf(p.distance_to(edge), 6.0, 260.0)
+	var col := _pen_color()
+	_canvas.draw_arc(p, radius, 0.0, TAU, 48, col, 2.0, true)
+	_canvas.draw_circle(p, 2.0, col)
+	var reload := 1.0 - tank.reload_left / maxf(tank.data.reload_time, 0.01)
+	if reload < 1.0:
+		_canvas.draw_arc(p, radius + 6.0, -PI * 0.5, -PI * 0.5 + TAU * reload, 48, Color(1, 1, 1, 0.6), 3.0, true)
+
+
+## Judged where the barrel actually points (the gun marker), not where you are looking.
+## Green = will penetrate, yellow = coin flip, red = won't, cyan = ricochet angle, white = no tank under the aim.
+func _pen_color() -> Color:
+	var z := _gun_zone
+	if z == null or z.tank == tank or z.tank == null or not z.tank.alive:
+		return Color(1, 1, 1, 0.9)
+	var dir := tank.get_gun_direction()
+	var ev := ArmorMath.evaluate(dir, _gun_normal, z.thickness, tank.data.shell_penetration, tank.data.shell_caliber, false)
+	if ev.result == ArmorMath.Result.RICOCHET:
+		return CYAN
+	var ratio: float = tank.data.shell_penetration / ev.effective
+	if ratio >= 1.05:
+		return GREEN
+	if ratio >= 0.95:
+		return YELLOW
+	return RED
+
+
+func _draw_sight(size: Vector2, c: Vector2) -> void:
+	var r := minf(size.x, size.y) * 0.44
+	# Dark mask outside the lens.
+	var thick := size.length()
+	_canvas.draw_arc(c, r + thick * 0.5, 0.0, TAU, 96, Color(0.0, 0.02, 0.05, 0.92), thick)
+	# Lens tint.
+	_canvas.draw_circle(c, r, Color(0.1, 0.6, 0.8, 0.06))
+	# Rings.
+	_canvas.draw_arc(c, r, 0.0, TAU, 128, CYAN, 3.0, true)
+	_canvas.draw_arc(c, r - 10.0, 0.0, TAU, 128, Color(CYAN, 0.35), 1.0, true)
+	_canvas.draw_arc(c, r * 0.18, 0.0, TAU, 64, Color(CYAN, 0.5), 1.0, true)
+	# Tick marks around the lens.
+	for i in 72:
+		var a := TAU * i / 72.0
+		var inner := r - (18.0 if i % 6 == 0 else 9.0)
+		var d := Vector2(cos(a), sin(a))
+		_canvas.draw_line(c + d * inner, c + d * (r - 2.0), Color(CYAN, 0.7), 1.5 if i % 6 == 0 else 1.0)
+	# Crosshair with a center gap.
+	var gap := 22.0
+	var col := Color(CYAN, 0.85)
+	_canvas.draw_line(c + Vector2(-r + 20, 0), c + Vector2(-gap, 0), col, 1.5)
+	_canvas.draw_line(c + Vector2(gap, 0), c + Vector2(r - 20, 0), col, 1.5)
+	_canvas.draw_line(c + Vector2(0, gap), c + Vector2(0, r - 20), col, 1.5)
+	_canvas.draw_line(c + Vector2(0, -r + 20), c + Vector2(0, -gap * 2.5), Color(CYAN, 0.4), 1.0)
+	# Range stadia below center.
+	for i in range(1, 5):
+		var y := c.y + gap + i * 22.0
+		var w := 14.0 - i * 2.0
+		_canvas.draw_line(Vector2(c.x - w, y), Vector2(c.x + w, y), Color(CYAN, 0.6), 1.0)
+	# Center chevron.
+	_canvas.draw_line(c + Vector2(-8, 8), c, CYAN, 2.0)
+	_canvas.draw_line(c + Vector2(8, 8), c, CYAN, 2.0)
+	# Corner brackets.
+	var b := r * 0.72
+	for sx: float in [-1.0, 1.0]:
+		for sy: float in [-1.0, 1.0]:
+			var corner := c + Vector2(sx * b, sy * b)
+			_canvas.draw_line(corner, corner - Vector2(sx * 30, 0), Color(CYAN, 0.5), 2.0)
+			_canvas.draw_line(corner, corner - Vector2(0, sy * 30), Color(CYAN, 0.5), 2.0)
+	# Readouts.
+	var rng := tank.get_muzzle_position().distance_to(cam.aim_point)
+	var zoom_x := TankCamera.TP_FOV / TankCamera.SCOPE_FOVS[cam.scope_zoom]
+	_text(c + Vector2(r * 0.42, -r * 0.62), "RNG  %4d m" % int(rng), 18, CYAN)
+	_text(c + Vector2(r * 0.42, -r * 0.62 + 24), "ZOOM %.1fx" % zoom_x, 18, CYAN)
+	_text(c + Vector2(-r * 0.78, -r * 0.62), "PEN  %d mm" % int(tank.data.shell_penetration), 18, CYAN)
+	var z := _gun_zone
+	if z and z.tank != tank and z.tank and z.tank.alive:
+		var dir := tank.get_gun_direction()
+		var ev := ArmorMath.evaluate(dir, _gun_normal, z.thickness, tank.data.shell_penetration, tank.data.shell_caliber, false)
+		var label := "RICOCHET ANGLE" if ev.result == ArmorMath.Result.RICOCHET else "EFF  %d mm" % int(ev.effective)
+		_text(c + Vector2(-r * 0.78, -r * 0.62 + 24), label, 18, _pen_color())
+		_text(c + Vector2(-r * 0.78, -r * 0.62 + 48), "%s  %d deg" % [z.zone_name.to_upper().replace("_", " "), int(ev.angle)], 14, Color(CYAN, 0.7))
+	# Aim lock bar: fills as dispersion closes to fully aimed.
+	var base := deg_to_rad(tank.data.base_dispersion)
+	var aimed := clampf(base / maxf(tank.dispersion, 0.0001), 0.0, 1.0)
+	var bar := Rect2(c + Vector2(-80, r * 0.62), Vector2(160, 6))
+	_canvas.draw_rect(bar, Color(CYAN, 0.2))
+	_canvas.draw_rect(Rect2(bar.position, Vector2(160 * aimed, 6)), GREEN if aimed > 0.95 else CYAN)
+	_text_centered(c + Vector2(0, r * 0.62 + 26), "LOCK" if aimed > 0.95 else "STABILIZING", 14, Color(CYAN, 0.8))
+
+
+func _draw_status(size: Vector2) -> void:
+	var d := tank.data
+	# HP panel, bottom left.
+	var origin := Vector2(30, size.y - 110)
+	_canvas.draw_rect(Rect2(origin - Vector2(12, 34), Vector2(340, 104)), Color(0, 0.02, 0.06, 0.55))
+	_text(origin, "%s  -  %s" % [d.display_name.to_upper(), d.role.to_upper()], 18, Tank.TEAM_COLORS[tank.team])
+	var frac := float(tank.hp) / float(d.max_hp)
+	var hp_rect := Rect2(origin + Vector2(0, 14), Vector2(310, 16))
+	_canvas.draw_rect(hp_rect, Color(1, 1, 1, 0.12))
+	var hp_col := GREEN if frac > 0.5 else (YELLOW if frac > 0.25 else RED)
+	_canvas.draw_rect(Rect2(hp_rect.position, Vector2(310 * frac, 16)), hp_col)
+	_text(origin + Vector2(4, 56), "HP %d / %d     %d km/h" % [tank.hp, d.max_hp, int(absf(tank.current_speed) * 3.6)], 16, Color.WHITE)
+
+	# Reload + ability, bottom center.
+	var bc := Vector2(size.x * 0.5, size.y - 60)
+	var reload_text := "READY" if tank.reload_left <= 0.0 else "RELOAD %.1f s" % tank.reload_left
+	_text_centered(bc, reload_text, 22, GREEN if tank.reload_left <= 0.0 else Color.WHITE)
+	var slot := Rect2(Vector2(size.x * 0.5 + 120, size.y - 92), Vector2(56, 56))
+	_canvas.draw_rect(slot, Color(0, 0.02, 0.06, 0.55))
+	_canvas.draw_rect(slot, Color(CYAN, 0.4), false, 2.0)
+	_text_centered(slot.get_center() + Vector2(0, 8), "F", 24, Color(1, 1, 1, 0.35))
+
+	# Top banner.
+	_text_centered(Vector2(size.x * 0.5, 34), "PRACTICE RANGE  -  MILESTONE 2 PROTOTYPE", 16, Color(1, 1, 1, 0.6))
+
+
+func _draw_start_overlay(size: Vector2, c: Vector2) -> void:
+	_canvas.draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0.02, 0.06, 0.7))
+	_text_centered(c + Vector2(0, -120), "TANK ARENA", 64, CYAN)
+	_text_centered(c + Vector2(0, -60), "CLICK TO DEPLOY", 28, Color.WHITE)
+	var lines := [
+		"W / S  -  forward / reverse        A / D  -  turn hull",
+		"Mouse  -  aim (the turret takes a moment to catch up)",
+		"LMB  -  fire        RMB (hold)  -  gunner sight        Wheel  -  zoom",
+		"F  -  ability (coming soon)        Esc  -  release mouse",
+		"",
+		"Gun marker: green = will penetrate, yellow = maybe, red = won't, cyan = ricochet",
+	]
+	for i in lines.size():
+		_text_centered(c + Vector2(0, 10 + i * 30), lines[i], 18, Color(1, 1, 1, 0.85))
+
+
+func _text(pos: Vector2, text: String, font_size: int, col: Color) -> void:
+	_canvas.draw_string_outline(_font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 4, Color(0, 0, 0, col.a * 0.8))
+	_canvas.draw_string(_font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, col)
+
+
+func _text_centered(pos: Vector2, text: String, font_size: int, col: Color) -> void:
+	var w := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	_text(pos - Vector2(w * 0.5, 0), text, font_size, col)

@@ -1,0 +1,40 @@
+[gd_resource type="Resource" script_class="TankData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/tank/tank_data.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+display_name = "Lancer"
+role = "Sniper"
+hull_size = Vector3(2.9, 0.85, 5.0)
+turret_size = Vector3(1.6, 0.7, 2.0)
+turret_offset_z = 0.5
+barrel_length = 4.6
+barrel_radius = 0.11
+body_color = Color(0.6, 0.35, 1.0, 1)
+max_hp = 1300
+forward_speed = 11.0
+reverse_speed = 5.5
+acceleration = 9.0
+hull_turn_rate = 45.0
+turret_traverse = 40.0
+gun_elevation = 18.0
+gun_depression = 9.0
+reload_time = 8.5
+shell_damage = 440
+shell_penetration = 280.0
+shell_caliber = 105.0
+shell_speed = 400.0
+base_dispersion = 0.18
+aim_time = 2.4
+move_bloom = 2.4
+traverse_bloom = 1.6
+armor_hull_front = 90.0
+armor_hull_lower = 70.0
+armor_hull_side = 50.0
+armor_hull_rear = 35.0
+armor_hull_roof = 25.0
+armor_turret_front = 120.0
+armor_turret_side = 60.0
+armor_turret_rear = 40.0
+armor_turret_roof = 25.0

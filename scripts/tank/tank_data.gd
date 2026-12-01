@@ -1,0 +1,47 @@
+class_name TankData
+extends Resource
+## Every stat for one tank. Edit the .tres files in data/tanks/ to rebalance without touching code.
+## Distances are meters, speeds m/s, angles degrees, armor and penetration millimeters.
+
+@export var display_name := "Tank"
+@export var role := ""
+
+@export_group("Body")
+@export var hull_size := Vector3(3.0, 0.9, 4.8) ## width, height, length (tracks included in width)
+@export var turret_size := Vector3(1.8, 0.75, 2.0)
+@export var turret_offset_z := 0.3 ## + is toward the rear
+@export var barrel_length := 3.0
+@export var barrel_radius := 0.12
+@export var body_color := Color(1.0, 0.5, 0.1)
+
+@export_group("Mobility")
+@export var max_hp := 1500
+@export var forward_speed := 12.0
+@export var reverse_speed := 6.0
+@export var acceleration := 10.0
+@export var hull_turn_rate := 50.0 ## deg/s
+
+@export_group("Gun")
+@export var turret_traverse := 45.0 ## deg/s, how fast the turret catches up to your aim
+@export var gun_elevation := 18.0
+@export var gun_depression := 8.0
+@export var reload_time := 5.0
+@export var shell_damage := 240
+@export var shell_penetration := 180.0
+@export var shell_caliber := 90.0
+@export var shell_speed := 260.0
+@export var base_dispersion := 0.35 ## deg, fully aimed accuracy cone
+@export var aim_time := 2.2 ## seconds for the reticle to close after moving
+@export var move_bloom := 1.6 ## extra dispersion at full speed (multiplier of base)
+@export var traverse_bloom := 1.0 ## extra dispersion at full turret traverse
+
+@export_group("Armor (mm)")
+@export var armor_hull_front := 110.0 ## upper glacis, sloped
+@export var armor_hull_lower := 90.0
+@export var armor_hull_side := 60.0
+@export var armor_hull_rear := 40.0
+@export var armor_hull_roof := 30.0
+@export var armor_turret_front := 140.0
+@export var armor_turret_side := 80.0
+@export var armor_turret_rear := 50.0
+@export var armor_turret_roof := 30.0

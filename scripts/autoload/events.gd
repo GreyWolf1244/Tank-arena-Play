@@ -1,0 +1,8 @@
+extends Node
+## Global signal bus. Systems talk through these signals instead of holding references to each other.
+
+## info keys: shooter, target, zone, position, result (ArmorMath.Result or -1 for world), damage, effective, angle, overmatch
+signal shell_hit(info: Dictionary)
+signal shot_fired(tank: Node)
+signal tank_destroyed(tank: Node, killer: Node)
+signal tank_respawned(tank: Node)
