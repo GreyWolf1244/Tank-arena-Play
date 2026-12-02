@@ -1,7 +1,8 @@
 class_name MatchState
 extends Node
-## 5v5 zone control. Hold the center zone to earn points; kills add a few more. First team to
-## WIN_SCORE wins, or the higher score when the clock runs out. Tanks respawn at their base.
+## 5v5 match rules. Zone control: hold the center zone to earn points, kills add a few more,
+## first to WIN_SCORE or the higher score at the bell. Team deathmatch: one point per kill,
+## first to TDM_KILLS. Tanks respawn at their base in both.
 
 signal match_ended(winner: int) ## 0 blue, 1 red, -1 draw
 
@@ -10,9 +11,11 @@ const WIN_SCORE := 100.0
 const CAPTURE_TIME := 6.0 ## seconds for one tank to swing the zone from neutral to owned
 const HOLD_RATE := 1.0 ## points per second while owning the zone
 const KILL_POINTS := 3.0
+const TDM_KILLS := 12
 const RESTART_DELAY := 9.0
 
 var arena: Arena
+var mode := GameConfig.MODE_ZONE
 var time_left := DURATION
 var score: Array[float] = [0.0, 0.0]
 var kills: Array[int] = [0, 0]
@@ -34,6 +37,10 @@ func _physics_process(delta: float) -> void:
 	if over:
 		return
 	time_left = maxf(time_left - delta, 0.0)
+	if mode == GameConfig.MODE_TDM:
+		if kills[0] >= TDM_KILLS or kills[1] >= TDM_KILLS or time_left <= 0.0:
+			_end()
+		return
 	in_zone = [0, 0]
 	for t in get_tree().get_nodes_in_group("tanks"):
 		var tank := t as Tank
@@ -58,6 +65,8 @@ func _physics_process(delta: float) -> void:
 
 
 func is_in_zone(p: Vector3) -> bool:
+	if mode == GameConfig.MODE_TDM:
+		return false
 	return Vector2(p.x, p.z).length() < Arena.ZONE_RADIUS
 
 
@@ -70,7 +79,7 @@ func _on_destroyed(victim: Node, killer: Node) -> void:
 		kt = killer.team
 	if kt >= 0 and kt != vt:
 		kills[kt] += 1
-		score[kt] += KILL_POINTS
+		score[kt] += 1.0 if mode == GameConfig.MODE_TDM else KILL_POINTS
 	kill_feed.append({
 		"killer": killer.name if kt >= 0 else "", "victim": victim.name,
 		"killer_team": kt, "victim_team": vt, "time": Time.get_ticks_msec() / 1000.0,
@@ -92,4 +101,14 @@ func _end() -> void:
 
 func _restart() -> void:
 	get_tree().paused = false
-	get_tree().reload_current_scene()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().change_scene_to_file("res://scenes/menu.tscn")
+
+
+func is_tdm() -> bool:
+	return mode == GameConfig.MODE_TDM
+
+
+## Score needed to win in this mode.
+func target_score() -> float:
+	return float(TDM_KILLS) if is_tdm() else WIN_SCORE

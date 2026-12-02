@@ -135,7 +135,7 @@ func _build_environment() -> void:
 	sun.rotation_degrees = Vector3(-48, -32, 0)
 	sun.light_color = Color(1.0, 0.95, 0.86)
 	sun.light_energy = 1.35
-	sun.shadow_enabled = true
+	sun.shadow_enabled = false ## shadows off for low-end PCs
 	sun.directional_shadow_max_distance = 120.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	add_child(sun)

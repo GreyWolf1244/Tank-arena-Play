@@ -5,6 +5,10 @@ High-action shooter meets tank game, with World of Tanks Blitz style armor.
 
 **Play:** https://greywolf1244.github.io/Tank-arena-Play/ (built automatically from `main` by GitHub Actions)
 
+## Main menu
+
+Pick one of the five tanks and a mode: **Zone Control** (hold the center, first to 100) or **Team Deathmatch** (first team to 12 kills). Both are 5v5 with bots; your four teammates drive the other tanks.
+
 ## Controls
 | Input | Action |
 |---|---|
@@ -16,6 +20,7 @@ High-action shooter meets tank game, with World of Tanks Blitz style armor.
 | Mouse wheel | Camera distance (third person) |
 | F | Ability (when the charge ring is full) |
 | Esc | Release mouse |
+| Q | Back to the main menu (while the mouse is released) |
 
 The **gun marker** circle shows where the barrel really points. Its size is your current accuracy
 (it closes while you hold still) and its color is your penetration chance on the armor under it:

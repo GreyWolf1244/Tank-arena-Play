@@ -2,21 +2,8 @@ extends Node3D
 ## 5v5 zone control: the player plus four bot teammates (blue, +Z) against five bots (red, -Z).
 ## Bots use the same tank code as the player through TankIntent.
 
-const PLAYER_TANK := "res://data/tanks/bastion.tres"
-## [tank file, personality] per bot slot. The player takes blue slot 2.
-const BLUE_BOTS: Array = [
-	["res://data/tanks/volt.tres", "flank"],
-	["res://data/tanks/lancer.tres", "capture"],
-	["res://data/tanks/medic_x.tres", "support"],
-	["res://data/tanks/inferno.tres", "capture"],
-]
-const RED_BOTS: Array = [
-	["res://data/tanks/volt.tres", "flank"],
-	["res://data/tanks/lancer.tres", "capture"],
-	["res://data/tanks/bastion.tres", "capture"],
-	["res://data/tanks/medic_x.tres", "support"],
-	["res://data/tanks/inferno.tres", "capture"],
-]
+## 5v5: the player plus four bot teammates (blue, +Z) against five bots (red, -Z). The player's
+## tank and the mode come from the main menu (GameConfig). Blue bots drive the other four tanks.
 const TEAM_NAMES := ["Blue", "Red"]
 
 var arena: Arena
@@ -34,9 +21,10 @@ func _ready() -> void:
 	game = MatchState.new()
 	game.name = "Match"
 	game.arena = arena
+	game.mode = GameConfig.mode
 	add_child(game)
 
-	player = _spawn_tank(load(PLAYER_TANK), 0, arena.get_spawn(0, 2))
+	player = _spawn_tank(load(GameConfig.tank_path), 0, arena.get_spawn(0, 2))
 	player.name = "You"
 	player.is_player = true
 
@@ -52,10 +40,11 @@ func _ready() -> void:
 	player.add_child(pc)
 
 	var blue_slots := [0, 1, 3, 4]
-	for i in BLUE_BOTS.size():
-		_spawn_bot(BLUE_BOTS[i], 0, blue_slots[i])
-	for i in RED_BOTS.size():
-		_spawn_bot(RED_BOTS[i], 1, i)
+	var blue_bots := GameConfig.TANKS.filter(func(e: Array) -> bool: return e[0] != GameConfig.tank_path)
+	for i in mini(blue_bots.size(), 4):
+		_spawn_bot(blue_bots[i], 0, blue_slots[i])
+	for i in GameConfig.TANKS.size():
+		_spawn_bot(GameConfig.TANKS[i], 1, i)
 
 	hud = Hud.new()
 	hud.setup(player, camera)
@@ -86,6 +75,19 @@ func _spawn_bot(entry: Array, team: int, slot: int) -> void:
 	bot.game = game
 	bot.personality = entry[1]
 	t.add_child(bot)
+
+
+## Q while the mouse is released goes back to the main menu.
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_Q:
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED or game.over:
+			back_to_menu()
+
+
+func back_to_menu() -> void:
+	get_tree().paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().change_scene_to_file("res://scenes/menu.tscn")
 
 
 ## Floating combat text for hits the player lands or takes.

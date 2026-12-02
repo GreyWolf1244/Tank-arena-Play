@@ -176,6 +176,11 @@ func _move(delta: float) -> void:
 		return
 	match state:
 		State.CAPTURE:
+			if game != null and game.is_tdm():
+				# No zone: go hunting. Head for the nearest enemy (or mid field).
+				_go(_hunt_spot(), 1.0)
+				_check_stuck(delta)
+				return
 			var zp := _zone_spot()
 			if game != null and game.is_in_zone(tank.global_position) and tank.global_position.distance_to(zp) < Arena.ZONE_RADIUS * 0.8:
 				_hold(_enemy_home())
@@ -284,6 +289,20 @@ func _zone_spot() -> Vector3:
 	var a := id * 2.39996
 	var r := Arena.ZONE_RADIUS * (0.25 + 0.4 * fmod(id * 0.618, 1.0))
 	return Vector3(cos(a) * r, 0, sin(a) * r)
+
+
+## Team deathmatch target: the nearest living enemy, or mid field when none is up.
+func _hunt_spot() -> Vector3:
+	var best := Vector3.ZERO
+	var best_d := INF
+	for n in tank.get_tree().get_nodes_in_group("tanks"):
+		var t := n as Tank
+		if t.alive and t.team != tank.team:
+			var d := t.global_position.distance_squared_to(tank.global_position)
+			if d < best_d:
+				best_d = d
+				best = t.global_position
+	return best
 
 
 func _flat(p: Vector3) -> Vector3:

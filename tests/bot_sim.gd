@@ -14,6 +14,10 @@ var still := {}
 
 
 func _ready() -> void:
+	if OS.get_environment("SIM_MODE") == "tdm":
+		GameConfig.mode = GameConfig.MODE_TDM
+	if OS.get_environment("SIM_TANK") != "":
+		GameConfig.tank_path = "res://data/tanks/%s.tres" % OS.get_environment("SIM_TANK")
 	main = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
 	Events.shot_fired.connect(func(_t): shots += 1)

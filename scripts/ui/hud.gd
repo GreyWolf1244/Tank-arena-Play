@@ -315,8 +315,8 @@ func _draw_match_bar(size: Vector2) -> void:
 	_text_centered(Vector2(cx, 44), "%d:%02d" % [t / 60, t % 60], 28, Color.WHITE)
 	# Score bars fill toward the clock.
 	var w := 160.0
-	var f0 := clampf(game.score[0] / MatchState.WIN_SCORE, 0.0, 1.0)
-	var f1 := clampf(game.score[1] / MatchState.WIN_SCORE, 0.0, 1.0)
+	var f0 := clampf(game.score[0] / game.target_score(), 0.0, 1.0)
+	var f1 := clampf(game.score[1] / game.target_score(), 0.0, 1.0)
 	_canvas.draw_rect(Rect2(Vector2(cx - 60 - w, 24), Vector2(w, 18)), Color(1, 1, 1, 0.1))
 	_canvas.draw_rect(Rect2(Vector2(cx - 60 - w * f0, 24), Vector2(w * f0, 18)), BLUE_UI)
 	_canvas.draw_rect(Rect2(Vector2(cx + 60, 24), Vector2(w, 18)), Color(1, 1, 1, 0.1))
@@ -325,6 +325,9 @@ func _draw_match_bar(size: Vector2) -> void:
 	var rs := "%d  RED" % int(game.score[1])
 	var rw := _font.get_string_size(rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
 	_text(Vector2(cx + 60 + w - rw, 62), rs, 16, RED_UI)
+	if game.is_tdm():
+		_text_centered(Vector2(cx, 74), "FIRST TO %d KILLS" % MatchState.TDM_KILLS, 13, Color(1, 1, 1, 0.8))
+		return
 	# Zone capture meter: centre is neutral, fills left for blue, right for red.
 	var zr := Rect2(Vector2(cx - 50, 56), Vector2(100, 8))
 	_canvas.draw_rect(zr, Color(1, 1, 1, 0.15))
@@ -404,7 +407,7 @@ func _draw_end_overlay(size: Vector2, c: Vector2) -> void:
 	_text_centered(c + Vector2(0, -40), title, 72, col)
 	_text_centered(c + Vector2(0, 20), "BLUE %d  -  %d RED" % [int(game.score[0]), int(game.score[1])], 28, Color.WHITE)
 	_text_centered(c + Vector2(0, 60), "Kills  %d  -  %d" % [game.kills[0], game.kills[1]], 20, Color(1, 1, 1, 0.8))
-	_text_centered(c + Vector2(0, 110), "Next match starting...", 18, Color(1, 1, 1, 0.7))
+	_text_centered(c + Vector2(0, 110), "Back to the menu in a few seconds  (Q to go now)", 18, Color(1, 1, 1, 0.7))
 
 
 func _draw_start_overlay(size: Vector2, c: Vector2) -> void:
@@ -416,8 +419,9 @@ func _draw_start_overlay(size: Vector2, c: Vector2) -> void:
 		"Mouse  -  aim (the turret takes a moment to catch up)",
 		"LMB  -  fire        RMB (hold)  -  gunner sight        Wheel  -  zoom",
 		"F  -  ability (charges over time and from damage you deal)        Esc  -  release mouse",
+		"Q  -  back to main menu (while the mouse is released)",
 		"",
-		"5v5: hold the center zone to score. First to 100 or most points at 5:00 wins.",
+		("5v5 team deathmatch: first team to %d kills, or most kills at 5:00, wins." % MatchState.TDM_KILLS) if game != null and game.is_tdm() else "5v5 zone control: hold the center zone to score. First to 100 or most points at 5:00 wins.",
 		"Gun marker: green = will penetrate, yellow = maybe, red = won't, cyan = ricochet",
 	]
 	for i in lines.size():
