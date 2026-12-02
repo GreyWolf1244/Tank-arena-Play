@@ -40,7 +40,8 @@ scripts/ui/hud.gd           reticles, gun marker, HP, reload, callouts
 scripts/controllers/bot_controller.gd  bot AI (fills the same TankIntent as the player)
 scripts/game/match_state.gd zone control, score, timer, kill feed, restart
 scripts/world/arena.gd      daylight stadium: concrete field, cover, grandstands, partial roof
-shaders/                    ground, concrete, container and crowd shaders (procedural, no textures)
+textures/                   baked ground, concrete, container and crowd textures (no custom shaders)
+tools/gen_textures.py       regenerates textures/ (pip install numpy pillow)
 data/tanks/                 one .tres per tank: every stat lives here
 tests/                      headless smoke test and a screenshot tool
 audio/SOURCES.md            every sound's source and license

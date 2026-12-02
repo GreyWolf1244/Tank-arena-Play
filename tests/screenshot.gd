@@ -20,6 +20,9 @@ func _process(_delta: float) -> void:
 		cam.pitch = -0.12
 		main.player.kit.charge = 0.65
 	if frame == 60:
+		print("PERF draw_calls=", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+			" objects=", Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME),
+			" primitives=", Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
 		_shot("user://shot_third_person.png")
 		Input.action_press("fire")
 	if frame == 66:
@@ -43,6 +46,8 @@ func _process(_delta: float) -> void:
 		cam.process_mode = Node.PROCESS_MODE_DISABLED
 		main.hud.visible = false
 	if frame == 158:
+		print("PERF overview draw_calls=", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+			" objects=", Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME))
 		_shot("user://shot_overview.png")
 	if frame == 160:
 		get_tree().quit()

@@ -429,6 +429,13 @@ func _build() -> void:
 	muzzle.position = Vector3(0, 0, -data.barrel_length - 0.2)
 	gun.add_child(muzzle)
 
+	# One draw call per material for each moving part (hull, turret, gun).
+	var merged: Array[MeshInstance3D] = []
+	for part: Node3D in [visual, tvis, gvis]:
+		var mine: Array = _visual_meshes.filter(func(m: MeshInstance3D) -> bool: return m.get_parent() == part)
+		merged.append_array(MeshUtil.merge_meshes(part, mine))
+	_visual_meshes = merged
+
 
 func _apply_colors() -> void:
 	_body_mat.albedo_color = data.body_color
