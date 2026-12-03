@@ -197,6 +197,22 @@ def wasp_emblem(n=256):
     print("wrote emblem_wasp.png")
 
 
+def hamr_emblem(n=256):
+    """Red winged arrowhead star (HAMR-9)."""
+    img = Image.new("RGBA", (n * 2, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    cx, cy = n, n * 0.55
+    red = (236, 58, 32, 255)
+    for side in (-1, 1):
+        for k in range(3):
+            y = cy + 4 + k * 22
+            d.polygon([(cx + side * 40, y), (cx + side * (200 - k * 38), y - 30 + k * 6), (cx + side * (178 - k * 38), y - 6 + k * 6), (cx + side * 44, y + 16)], fill=red)
+    d.polygon([(cx, cy - 110), (cx + 62, cy + 70), (cx, cy + 30), (cx - 62, cy + 70)], fill=red)
+    d.polygon([(cx, cy - 58), (cx + 22, cy + 16), (cx, cy + 2), (cx - 22, cy + 16)], fill=(0, 0, 0, 0))
+    img.save(os.path.join(OUT, "emblem_hamr.png"))
+    print("wrote emblem_hamr.png")
+
+
 def emblem(n=256):
     img = Image.new("RGBA", (n * 2, n), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -246,4 +262,6 @@ if __name__ == "__main__":
     camo(np.array([0.95, 0.68, 0.06]), "camo_wasp.jpg", base=(0.06, 0.06, 0.07), wide=True, seed=19)
     emblem()
     wasp_emblem()
+    camo(np.array([0.86, 0.2, 0.1]), "camo_hamr.jpg", base=(0.12, 0.12, 0.13), white=(0.84, 0.84, 0.82), seed=31)
+    hamr_emblem()
     numbers()

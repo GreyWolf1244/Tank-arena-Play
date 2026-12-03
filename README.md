@@ -27,6 +27,12 @@ HP 1300, damage 180, reload 1.5 s, top speed 70 km/h (Daniel's numbers). Hark's 
 - **Power Play: Swarm of Angry Bees** (charges over 20 s). Launches an autonomous drone that circles above your current target (the last enemy you hit, else the one nearest your aim) and shoots down at its thin roof, then dives in and self-destructs (up to 160 blast damage) after 10 s.
 - **Perk: Speed Demon.** Each penetrating gun hit gives a Speed Mark for 5 s: +10% top speed and -10% reload each, max 3. Drone hits don't count.
 
+
+### HAMR-9 (striker)
+HP 1600, damage 90 per shell, 0.7 s between shells, 6-round clip, 8 s clip reload, top speed 50 km/h (Daniel's numbers). Hark's picks: pen 195 mm, hull armour 130/80/50, turret 190/110/70, roofs 35 mm, hull turn 44°/s, traverse 50°/s. The twin-barrel drum spins a half turn after every shot.
+- **Power Play: Lost you... Psych!** Charges from 6 penetrating hits. F shows lock markers on every enemy, through walls, for 8 s; aim near one and click to launch 3 missiles (300 each) that climb toward it, turn over it and dive straight down. Not fired in 8 s = the charge is kept.
+- **Perk: Strike Master.** A missile kill refills the clip instantly.
+
 ## Controls
 | Input | Action |
 |---|---|

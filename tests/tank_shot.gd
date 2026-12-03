@@ -15,7 +15,7 @@ func _ready() -> void:
 		var t := Tank.new()
 		t.data = data
 		t.team = i
-		t.number_index = (0 if tank_id == "strongarm" else 1) if i == 0 else 5
+		t.number_index = GameConfig.PLAYER_NUMBERS.get(tank_id, 0) if i == 0 else 5
 		t.respawn_delay = 0.0
 		t.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(-35.0 if i == 0 else 200.0)), base + Vector3(-5 + i * 14, 0.0, 0))
 		add_child(t)

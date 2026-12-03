@@ -10,9 +10,10 @@ const MODE_TDM := "tdm"
 const TANKS: Array = [
 	"res://data/tanks/strongarm.tres",
 	"res://data/tanks/wasp.tres",
+	"res://data/tanks/hamr-9.tres",
 ]
 ## Hull number (index into textures/tanks/numbers.png) each tank wears when the player drives it.
-const PLAYER_NUMBERS := {"strongarm": 0, "wasp": 1}
+const PLAYER_NUMBERS := {"strongarm": 0, "wasp": 1, "hamr-9": 6}
 ## Bot personalities handed out by slot, so a team of the same tank still plays differently.
 const BOT_ROLES: Array = ["capture", "flank", "capture", "capture", "flank"]
 

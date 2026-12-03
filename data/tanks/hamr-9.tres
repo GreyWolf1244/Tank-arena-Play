@@ -1,0 +1,45 @@
+[gd_resource type="Resource" script_class="TankData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/tank/tank_data.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+display_name = "HAMR-9"
+role = "Striker"
+hull_size = Vector3(4.3, 1.35, 7.2)
+turret_size = Vector3(2.9, 0.98, 3.4)
+turret_offset_z = 0.4
+barrel_length = 3.4
+barrel_radius = 0.26
+body_color = Color(0.86, 0.2, 0.1, 1)
+model = "hamr"
+gun_pivot = Vector3(0, 0.5, -1.7)
+muzzle_offset = Vector3(0, 0.32, 0)
+max_hp = 1600
+forward_speed = 13.89
+reverse_speed = 7.0
+acceleration = 12.0
+hull_turn_rate = 44.0
+turret_traverse = 50.0
+gun_elevation = 16.0
+gun_depression = 7.0
+reload_time = 0.7
+magazine_size = 6
+clip_reload = 8.0
+shell_damage = 90
+shell_penetration = 195.0
+shell_caliber = 75.0
+shell_speed = 300.0
+base_dispersion = 0.38
+aim_time = 1.6
+move_bloom = 1.4
+traverse_bloom = 1.0
+armor_hull_front = 130.0
+armor_hull_lower = 110.0
+armor_hull_side = 80.0
+armor_hull_rear = 50.0
+armor_hull_roof = 35.0
+armor_turret_front = 190.0
+armor_turret_side = 110.0
+armor_turret_rear = 70.0
+armor_turret_roof = 35.0

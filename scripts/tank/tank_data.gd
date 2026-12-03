@@ -27,7 +27,10 @@ extends Resource
 @export var turret_traverse := 45.0 ## deg/s, how fast the turret catches up to your aim
 @export var gun_elevation := 18.0
 @export var gun_depression := 8.0
-@export var reload_time := 5.0
+@export var reload_time := 5.0 ## between shots (within a magazine, when magazine_size > 1)
+@export var magazine_size := 1 ## rounds per clip; 1 = single-shot gun
+@export var clip_reload := 0.0 ## seconds to refill an empty clip
+@export var muzzle_offset := Vector3.ZERO ## muzzle position offset in gun space (e.g. top barrel of a drum)
 @export var shell_damage := 240
 @export var shell_penetration := 180.0
 @export var shell_caliber := 90.0

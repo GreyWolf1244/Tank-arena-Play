@@ -42,6 +42,10 @@ var hp := 0
 var alive := true
 var current_speed := 0.0
 var reload_left := 0.0
+var reload_total := 0.01 ## length of the reload in progress (for the HUD)
+var ammo := 1 ## rounds left in the clip
+var clip_reloading := false
+var extra_parts: Array[Node3D] = [] ## extra moving visual nodes a model adds (merged like the gun)
 var dispersion := 0.0 ## current accuracy cone in radians
 var armor_rids: Array[RID] = []
 var armor_zones: Array[ArmorZone] = []
@@ -87,6 +91,7 @@ func _ready() -> void:
 	floor_max_angle = deg_to_rad(40.0)
 	_build()
 	hp = data.max_hp
+	ammo = data.magazine_size
 	dispersion = deg_to_rad(data.base_dispersion)
 	_spawn_transform = global_transform
 	_prev_gun_dir = -gun.global_basis.z
@@ -112,7 +117,10 @@ func _physics_process(delta: float) -> void:
 		_aim_turret(delta)
 		_update_dispersion(delta)
 		reload_left = maxf(reload_left - delta, 0.0)
-		if intent.fire and reload_left <= 0.0:
+		if clip_reloading and reload_left <= 0.0:
+			_finish_clip()
+		var gun_blocked := kit != null and kit.blocks_gun()
+		if intent.fire and reload_left <= 0.0 and not gun_blocked:
 			_fire()
 	else:
 		current_speed = move_toward(current_speed, 0.0, 20.0 * delta)
@@ -223,8 +231,29 @@ func _update_dispersion(delta: float) -> void:
 		dispersion = lerpf(dispersion, target, 1.0 - exp(-delta * 3.0 * aim_mult / maxf(data.aim_time, 0.1)))
 
 
+## Magazine guns: refill the clip (Strike Master calls this to skip the reload).
+func refill_clip() -> void:
+	ammo = data.magazine_size
+	clip_reloading = false
+	reload_left = 0.0
+
+
+func _finish_clip() -> void:
+	ammo = data.magazine_size
+	clip_reloading = false
+	if data.magazine_size > 1:
+		Sfx.play_at(get_parent(), Sfx.CLIP_RELOAD, muzzle.global_position, 0.0 if is_player else -4.0, 1.0, 8.0, 60.0)
+
+
 func _fire() -> void:
-	reload_left = data.reload_time * reload_mult
+	ammo -= 1
+	if ammo <= 0 and data.magazine_size > 1:
+		clip_reloading = true
+		reload_left = data.clip_reload * reload_mult
+	else:
+		ammo = maxi(ammo, 0) if data.magazine_size > 1 else 1
+		reload_left = data.reload_time * reload_mult
+	reload_total = maxf(reload_left, 0.01)
 	var dir := random_in_cone(-gun.global_basis.z, dispersion)
 	var shell := Shell.new()
 	shell.setup(self, dir * data.shell_speed, data)
@@ -236,13 +265,27 @@ func _fire() -> void:
 	shell.global_position = muzzle.global_position
 	dispersion = maxf(dispersion, deg_to_rad(data.base_dispersion) * 3.0)
 	Effects.flash(get_parent(), muzzle.global_position, Color(1.0, 0.85, 0.5), 1.2, 0.12)
-	if data.role == "Light":
+	if data.model == "hamr":
+		Sfx.play_at(get_parent(), Sfx.CANNON_LIGHT, muzzle.global_position, 1.0 if is_player else -1.0, 0.8, 18.0)
+		spin_drum()
+	elif data.role == "Light":
 		Sfx.play_at(get_parent(), Sfx.CANNON_LIGHT, muzzle.global_position, 2.0 if is_player else 0.0, 1.0, 20.0)
 	else:
 		Sfx.play_at(get_parent(), Sfx.CANNON, muzzle.global_position, 3.0 if is_player else 1.0, 1.0, 22.0)
 	_kick_gun()
 	fired.emit()
 	Events.shot_fired.emit(self)
+
+
+## Rotary drum (HAMR-9): a quick half turn brings the next barrel to the top after a shot.
+func spin_drum() -> void:
+	var drum := gun.get_node_or_null("GunVisual/Drum") as Node3D
+	if drum == null:
+		return
+	var tw := drum.create_tween()
+	tw.tween_interval(0.06)
+	tw.tween_property(drum, "rotation:z", drum.rotation.z + PI, 0.22).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+	Sfx.play_at(get_parent(), Sfx.DRUM_SPIN, muzzle.global_position, -6.0 if is_player else -10.0, 1.4, 6.0, 50.0)
 
 
 func _kick_gun() -> void:
@@ -300,6 +343,8 @@ func _respawn() -> void:
 	turret.rotation = Vector3.ZERO
 	gun.rotation = Vector3.ZERO
 	reload_left = 0.0
+	ammo = data.magazine_size
+	clip_reloading = false
 	hp = data.max_hp
 	alive = true
 	_apply_colors()
@@ -446,7 +491,7 @@ func _build() -> void:
 		_placeholder_gun(gvis, ts)
 	muzzle = Marker3D.new()
 	muzzle.name = "Muzzle"
-	muzzle.position = Vector3(0, 0, -data.barrel_length - 0.2)
+	muzzle.position = Vector3(0, 0, -data.barrel_length - 0.2) + data.muzzle_offset
 	gun.add_child(muzzle)
 
 	if detailed:
@@ -456,6 +501,8 @@ func _build() -> void:
 				mats = StrongarmModel.build(self, visual, tvis, gvis)
 			"wasp":
 				mats = WaspModel.build(self, visual, tvis, gvis)
+			"hamr":
+				mats = HamrModel.build(self, visual, tvis, gvis)
 		_body_mat = mats.body
 		_trim_mat = mats.trim
 		_accent_mat = mats.accent
@@ -467,7 +514,9 @@ func _build() -> void:
 
 	# One draw call per material for each moving part (hull, turret, gun).
 	var merged: Array[MeshInstance3D] = []
-	for part: Node3D in [visual, tvis, gvis]:
+	var parts: Array[Node3D] = [visual, tvis, gvis]
+	parts.append_array(extra_parts)
+	for part: Node3D in parts:
 		var mine: Array = _visual_meshes.filter(func(m: MeshInstance3D) -> bool: return m.get_parent() == part)
 		merged.append_array(MeshUtil.merge_meshes(part, mine))
 	_visual_meshes = merged

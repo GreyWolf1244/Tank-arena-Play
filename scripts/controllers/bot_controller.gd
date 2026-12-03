@@ -57,6 +57,9 @@ func _ready() -> void:
 			_preferred_range = 18.0
 		"light":
 			_preferred_range = 38.0
+		"striker":
+			_preferred_range = 34.0
+			_angle_offset = deg_to_rad(20.0)
 		"support":
 			_preferred_range = 55.0
 		_:
@@ -372,6 +375,8 @@ func _want_ability() -> bool:
 			return target != null and d < 140.0
 		"wasp":
 			return target != null and d < 110.0
+		"hamr-9":
+			return true # missiles fly over cover: fire as soon as they're ready
 	return false
 
 

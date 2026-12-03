@@ -119,6 +119,8 @@ func _on_draw() -> void:
 		_draw_aim_cross(center, 7.0, Color(1, 1, 1, 0.85))
 
 	_draw_tank_markers(camera)
+	if tank.kit != null and tank.kit.targeting:
+		_draw_lock_markers(camera)
 	if tank.alive:
 		_draw_gun_marker(camera)
 
@@ -165,7 +167,7 @@ func _draw_gun_marker(camera: Camera3D) -> void:
 	var col := _pen_color()
 	_canvas.draw_arc(p, radius, 0.0, TAU, 48, col, 2.0, true)
 	_canvas.draw_circle(p, 2.0, col)
-	var reload := 1.0 - tank.reload_left / maxf(tank.data.reload_time, 0.01)
+	var reload := 1.0 - tank.reload_left / maxf(tank.reload_total, 0.01)
 	if reload < 1.0:
 		_canvas.draw_arc(p, radius + 6.0, -PI * 0.5, -PI * 0.5 + TAU * reload, 48, Color(1, 1, 1, 0.6), 3.0, true)
 
@@ -265,6 +267,12 @@ func _draw_status(size: Vector2) -> void:
 	# Reload + ability, bottom center.
 	var bc := Vector2(size.x * 0.5, size.y - 60)
 	var reload_text := "READY" if tank.reload_left <= 0.0 else "RELOAD %.1f s" % tank.reload_left
+	if d.magazine_size > 1:
+		reload_text = ("CLIP RELOAD %.1f s" % tank.reload_left) if tank.clip_reloading else "AMMO %d / %d" % [tank.ammo, d.magazine_size]
+		# One pip per round.
+		for k in d.magazine_size:
+			var pr := Rect2(bc + Vector2(-d.magazine_size * 9.0 + k * 18.0 + 2.0, 12), Vector2(14, 6))
+			_canvas.draw_rect(pr, YELLOW if k < tank.ammo else Color(1, 1, 1, 0.18))
 	_text_centered(bc, reload_text, 22, GREEN if tank.reload_left <= 0.0 else Color.WHITE)
 	_draw_ability(Vector2(size.x * 0.5 + 170, size.y - 66))
 
@@ -288,13 +296,14 @@ func _draw_ability(c: Vector2) -> void:
 		fill_col = YELLOW
 	if kit.uses_marks() and kit.active_left <= 0.0:
 		# Mark pips: one quarter of the ring per Relentless Mark.
-		var n := AbilityKit.RELENTLESS_MARKS
+		var n := kit.mark_goal()
 		for k in n:
 			var a0 := -PI * 0.5 + TAU * k / n + 0.08
 			var a1 := -PI * 0.5 + TAU * (k + 1) / n - 0.08
 			_canvas.draw_arc(c, r, a0, a1, 16, fill_col if k < kit.marks else Color(1, 1, 1, 0.18), 6.0, true)
 	elif kit.active_left > 0.0 and kit.uses_marks():
-		_canvas.draw_arc(c, r, -PI * 0.5, -PI * 0.5 + TAU * kit.active_left / AbilityKit.RELENTLESS_TIME, 64, fill_col, 6.0, true)
+		var total := AbilityKit.LOCK_TIME if kit.targeting else AbilityKit.RELENTLESS_TIME
+		_canvas.draw_arc(c, r, -PI * 0.5, -PI * 0.5 + TAU * kit.active_left / total, 64, fill_col, 6.0, true)
 	elif kit.charge > 0.001:
 		_canvas.draw_arc(c, r, -PI * 0.5, -PI * 0.5 + TAU * kit.charge, 64, fill_col, 6.0, true)
 	if ready:
@@ -386,6 +395,34 @@ func _draw_tank_markers(camera: Camera3D) -> void:
 		_canvas.draw_rect(Rect2(p - Vector2(bw * 0.5, 0), Vector2(bw * frac, 5)), col)
 		if d < 120.0:
 			_text_centered(p - Vector2(0, 6), t.data.display_name, 12, Color(col, 0.9))
+
+
+## HAMR-9 lock-on: red brackets on every enemy, walls or not; the selected one locks solid.
+func _draw_lock_markers(camera: Camera3D) -> void:
+	var t_now := Time.get_ticks_msec() / 1000.0
+	for t in tank.kit.enemies():
+		var c3 := t.get_center() + Vector3(0, 0.6, 0)
+		if camera.is_position_behind(c3):
+			continue
+		var p := camera.unproject_position(c3)
+		var d := camera.global_position.distance_to(c3)
+		var sz := clampf(1400.0 / maxf(d, 1.0), 18.0, 60.0)
+		var sel := t == tank.kit.locked
+		var col := RED if sel else Color(RED, 0.65)
+		var w := 3.0 if sel else 2.0
+		var spin := t_now * 2.0 if not sel else 0.0
+		for k in 4:
+			var a := spin + PI * 0.25 + PI * 0.5 * k
+			var corner := p + Vector2(cos(a), sin(a)) * sz
+			var along := Vector2(cos(a + PI * 0.75), sin(a + PI * 0.75)) * sz * 0.5
+			var across := Vector2(cos(a - PI * 0.75), sin(a - PI * 0.75)) * sz * 0.5
+			_canvas.draw_line(corner, corner + along, col, w)
+			_canvas.draw_line(corner, corner + across, col, w)
+		if sel:
+			_canvas.draw_circle(p, 3.0, RED)
+			_text_centered(p + Vector2(0, sz + 18.0), "LOCKED  %d m" % int(d), 14, RED)
+		else:
+			_text_centered(p + Vector2(0, sz + 14.0), "%d m" % int(d), 11, Color(RED, 0.65))
 
 
 func _draw_kill_feed(size: Vector2) -> void:

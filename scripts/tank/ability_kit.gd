@@ -16,12 +16,19 @@ extends Node
 ##              Speed Demon: each penetrating hit with your gun gives a Speed Mark for 5 s:
 ##              +10% top speed and -10% reload time each, up to 3 (a 4th refreshes the oldest).
 ##
+##   HAMR-9     Lost you... Psych!: charges from 6 penetrating hits. F shows lock markers on
+##              every enemy (through walls) for up to 8 s; aim near one and fire to launch three
+##              missiles (300 each) that climb toward it, turn over it and dive straight down.
+##              Bots pick their target and launch at once. Not fired in time = marks kept.
+##              Strike Master: a missile kill instantly refills the clip.
+##
 ## Power Plays that charge over time use charge_time; mark-based ones fill `charge` from marks.
 ## Drone rounds (info.source == "drone") don't earn marks.
 
 const INFO := {
 	"strongarm": ["Relentless", "Veteran at this", 0.0],
 	"wasp": ["Swarm of Angry Bees", "Speed Demon", 20.0],
+	"hamr-9": ["Lost you... Psych!", "Strike Master", 0.0],
 }
 const DAMAGE_CHARGE := 1.0 / 1000.0 ## time-charged Power Plays: charge per point of damage dealt
 
@@ -36,6 +43,10 @@ const DRONE_TIME := 10.0
 const SPEED_MARKS := 3
 const SPEED_MARK_TIME := 5.0
 const ENGAGED_MEMORY := 8.0
+const STRIKE_MARKS := 6
+const LOCK_TIME := 8.0
+const LOCK_CONE := deg_to_rad(14.0) ## how close to an enemy you must aim to select it
+const MISSILES := 3
 
 var tank: Tank
 var id := ""
@@ -55,6 +66,10 @@ var speed_marks: Array[float] = [] ## seconds left on each Speed Mark
 var _engaged: Tank
 var _engaged_t := 99.0
 var _drone: Node3D
+var targeting := false ## HAMR-9 lock-on mode: the fire button launches missiles
+var locked: Tank ## enemy currently selected in lock-on mode
+var _fire_was_down := false
+var _hold_fire := false ## swallow the rest of the click that launched the missiles
 
 
 func _ready() -> void:
@@ -73,7 +88,18 @@ func is_ready() -> bool:
 
 
 func uses_marks() -> bool:
-	return id == "strongarm"
+	return id == "strongarm" or id == "hamr-9"
+
+
+func mark_goal() -> int:
+	return STRIKE_MARKS if id == "hamr-9" else RELENTLESS_MARKS
+
+
+## True while the fire button belongs to the Power Play (HAMR-9 lock-on).
+func blocks_gun() -> bool:
+	if _hold_fire and not tank.intent.fire:
+		_hold_fire = false # the launch click was released
+	return targeting or _hold_fire
 
 
 func _physics_process(delta: float) -> void:
@@ -82,11 +108,13 @@ func _physics_process(delta: float) -> void:
 	if charge_time > 0.0:
 		charge = minf(charge + delta / charge_time, 1.0)
 	elif uses_marks():
-		charge = float(marks) / RELENTLESS_MARKS
+		charge = float(marks) / mark_goal()
 	_engaged_t += delta
 	if tank.intent.ability and is_ready():
 		_activate()
 	active_left = maxf(active_left - delta, 0.0)
+	if targeting:
+		_tick_targeting()
 	_tick_passive(delta)
 	_apply_modifiers()
 
@@ -94,6 +122,9 @@ func _physics_process(delta: float) -> void:
 # ---------------------------------------------------------------- Power Play
 
 func _activate() -> void:
+	if id == "hamr-9":
+		_start_targeting()
+		return
 	charge = 0.0
 	match id:
 		"strongarm":
@@ -112,6 +143,104 @@ func _activate() -> void:
 			_drone = d
 			Effects.flash(tank.get_parent(), d.global_position, Color(1.0, 0.8, 0.2), 2.5, 0.3)
 	Events.ability_used.emit(tank, active_name)
+
+
+func _start_targeting() -> void:
+	if not tank.is_player:
+		# Bots skip the lock-on screen: hit whoever they're fighting, else the nearest enemy.
+		var t := engaged_target()
+		if t == null:
+			t = nearest_enemy(250.0)
+		if t != null:
+			_launch(t)
+		return
+	targeting = true
+	active_left = LOCK_TIME
+	_fire_was_down = true # the click must start after F
+	locked = null
+	Events.ability_used.emit(tank, active_name)
+
+
+func _tick_targeting() -> void:
+	if active_left <= 0.0:
+		targeting = false # timed out: marks are kept, try again
+		locked = null
+		return
+	locked = _aim_pick()
+	var down := tank.intent.fire
+	if down and not _fire_was_down and locked != null:
+		_launch(locked)
+	_fire_was_down = down
+
+
+## Enemy nearest the aim line (any range, walls ignored).
+func _aim_pick() -> Tank:
+	if not tank.intent.has_aim:
+		return null
+	var eye := tank.get_center() + Vector3(0, 1.5, 0)
+	var aim_dir := (tank.intent.aim_point - eye).normalized()
+	var best: Tank = null
+	var best_a := LOCK_CONE
+	for n in tank.get_tree().get_nodes_in_group("tanks"):
+		var t := n as Tank
+		if not t.alive or t.team == tank.team:
+			continue
+		var a := aim_dir.angle_to((t.get_center() - eye).normalized())
+		if a < best_a:
+			best_a = a
+			best = t
+	return best
+
+
+func enemies() -> Array[Tank]:
+	var out: Array[Tank] = []
+	for n in tank.get_tree().get_nodes_in_group("tanks"):
+		var t := n as Tank
+		if t.alive and t.team != tank.team:
+			out.append(t)
+	return out
+
+
+func nearest_enemy(max_d: float) -> Tank:
+	var best: Tank = null
+	for t in enemies():
+		var d := t.global_position.distance_to(tank.global_position)
+		if d < max_d:
+			max_d = d
+			best = t
+	return best
+
+
+func _launch(t: Tank) -> void:
+	_hold_fire = tank.is_player
+	targeting = false
+	locked = null
+	marks = 0
+	charge = 0.0
+	active_left = 0.0
+	for i in MISSILES:
+		var m := Missile.new()
+		m.owner_tank = tank
+		m.target = t
+		m.side = -1.0 if i % 2 == 0 else 1.0
+		m.delay = i * 0.18
+		m.spread = Vector3((i - 1) * 1.4, 0, (i % 2) * 1.2 - 0.6)
+		m.killed.connect(_on_missile_kill)
+		tank.get_parent().add_child(m)
+		var pod := tank.turret.global_transform * Vector3(m.side * 0.62, 1.3, 0.3 + HamrModel.TURRET_SHIFT)
+		m.global_position = pod
+	if not tank.is_player:
+		Events.ability_used.emit(tank, active_name)
+
+
+## Strike Master: a missile kill refills the clip.
+func _on_missile_kill() -> void:
+	if not tank.alive:
+		return
+	tank.refill_clip()
+	passive_left = 2.0 # flash the perk on the HUD
+	Effects.flash(tank.get_parent(), tank.get_muzzle_position(), Color(1.0, 0.35, 0.15), 3.0, 0.35)
+	Events.ability_used.emit(tank, passive_name)
 
 
 ## The enemy this tank is fighting: the last one it hit (recently), else the one nearest
@@ -214,12 +343,14 @@ func _on_shell_hit(info: Dictionary) -> void:
 		return
 	if uses_marks():
 		if active_left <= 0.0:
-			marks = mini(marks + 1, RELENTLESS_MARKS)
+			marks = mini(marks + 1, mark_goal())
 	elif charge_time > 0.0:
 		charge = minf(charge + info.damage * DAMAGE_CHARGE, 1.0)
 
 
 func _on_destroyed() -> void:
+	targeting = false
+	locked = null
 	active_left = 0.0
 	passive_left = 0.0
 	marks = 0
@@ -236,12 +367,14 @@ func _on_respawned() -> void:
 
 ## Short status for the HUD's Power Play line ("2/4 MARKS", "READY", "3.2 s").
 func get_active_status() -> String:
+	if targeting:
+		return ("LOCKED - FIRE!" if locked != null else "AIM AT A TARGET") + "  %.0f s" % ceil(active_left)
 	if active_left > 0.0:
 		return "%.1f s" % active_left
 	if is_ready():
 		return "READY"
 	if uses_marks():
-		return "%d/%d MARKS" % [marks, RELENTLESS_MARKS]
+		return "%d/%d %s" % [marks, mark_goal(), "HITS" if id == "hamr-9" else "MARKS"]
 	return "%d%%" % int(charge * 100.0)
 
 
@@ -249,9 +382,11 @@ func get_passive_status() -> String:
 	if id == "wasp":
 		return "%d/%d MARKS" % [speed_marks.size(), SPEED_MARKS] + ("  %.0f s" % ceil(passive_left) if passive_left > 0.0 else "")
 	if passive_left > 0.0:
-		return "ACTIVE %.0f s" % ceil(passive_left)
+		return "CLIP REFILLED" if id == "hamr-9" else "ACTIVE %.0f s" % ceil(passive_left)
 	if id == "strongarm":
 		return "used" if passive_used else "at 30% HP"
+	if id == "hamr-9":
+		return "on missile kill"
 	if id == "wasp":
 		return "%d/%d MARKS" % [speed_marks.size(), SPEED_MARKS] + ("  %.0f s" % ceil(passive_left) if passive_left > 0.0 else "")
 	if passive_cooldown > 0.0:

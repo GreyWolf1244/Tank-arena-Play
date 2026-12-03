@@ -8,6 +8,10 @@ const CANNON := preload("res://audio/cannon_heavy.ogg")
 const CANNON_LIGHT := preload("res://audio/cannon_light.ogg")
 const MG_BURST := preload("res://audio/mg_burst.ogg")
 const ENGINE := preload("res://audio/engine_loop.ogg")
+const MISSILE_LAUNCH := preload("res://audio/missile_launch.ogg")
+const EXPLOSION := preload("res://audio/explosion.ogg")
+const CLIP_RELOAD := preload("res://audio/clip_reload.ogg")
+const DRUM_SPIN := preload("res://audio/drum_spin.ogg")
 
 const MAX_VOICES := 24 ## web audio gets crackly with too many players at once
 static var _voices := 0

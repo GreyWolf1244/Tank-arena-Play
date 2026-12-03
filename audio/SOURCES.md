@@ -8,5 +8,9 @@ Every sound in the game is royalty-free. Primary source: Pixabay (Pixabay Conten
 | cannon_light.ogg | Wasp (light) main gun; drone self-destruct (pitched down) | [Cannon Shot by Universfield](https://pixabay.com/sound-effects/film-special-effects-cannon-shot-352459/) | Pixabay Content License |
 | mg_burst.ogg | Wasp drone machine-gun burst (first 0.75 s, faded) | [Clean Machine Gun Burst by freesound_community](https://pixabay.com/sound-effects/film-special-effects-clean-machine-gun-burst-98224/) | Pixabay Content License |
 | engine_loop.ogg | Tank engine loop (pitch and volume follow speed) | [Driving Tank Engine by freesound_community](https://pixabay.com/sound-effects/technology-driving-tank-engine-88503/) (trimmed, cross-faded into a seamless 4.7 s loop) | Pixabay Content License |
+| missile_launch.ogg | HAMR-9 missile launch | [Launching Missile](https://pixabay.com/sound-effects/film-special-effects-launching-missile-313226/) | Pixabay Content License |
+| explosion.ogg | HAMR-9 missile impact | [Short Explosion 1 by audley_fergine](https://pixabay.com/sound-effects/film-special-effects-short-explosion-1-405398/) | Pixabay Content License |
+| clip_reload.ogg | Magazine (clip) reload finishing (HAMR-9) | [Gun Reload 2 by DRAGON-STUDIO](https://pixabay.com/sound-effects/film-special-effects-gun-reload-2-511308/) | Pixabay Content License |
+| drum_spin.ogg | HAMR-9 barrel drum spinning after a shot (first 0.45 s, faded) | [Mechanical Robotic Motor by freesound_community](https://pixabay.com/sound-effects/film-special-effects-mechanical-robotic-motor-37130/) | Pixabay Content License |
 
 Converted to mono OGG Vorbis with ffmpeg (loudness-normalised). Downloaded 2026-12-03.
