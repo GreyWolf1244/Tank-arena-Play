@@ -49,6 +49,8 @@ var kit: AbilityKit
 
 # Ability modifiers (set every frame by the AbilityKit).
 var speed_mult := 1.0
+var _engine: AudioStreamPlayer3D
+var _engine_rev := 0.0
 var dispersion_mult := 1.0
 var aim_mult := 1.0
 var shot_mult := 1.0 ## damage and penetration of the next shot
@@ -94,6 +96,8 @@ func _ready() -> void:
 	kit.name = "AbilityKit"
 	kit.tank = self
 	add_child(kit)
+	if DisplayServer.get_name() != "headless":
+		_engine = Sfx.make_engine(self, is_player)
 
 
 # ---------------------------------------------------------------- per frame
@@ -102,6 +106,7 @@ func _physics_process(delta: float) -> void:
 	if _track_mat != null and absf(current_speed) > 0.05:
 		_track_scroll = fmod(_track_scroll + current_speed * delta * _track_mat.uv1_scale.z, 1.0)
 		_track_mat.uv1_offset = Vector3(0, -_track_scroll, -_track_scroll)
+	_update_engine(delta)
 	if alive:
 		_drive(delta)
 		_aim_turret(delta)
@@ -115,6 +120,26 @@ func _physics_process(delta: float) -> void:
 		velocity.z = 0.0
 		_apply_gravity(delta)
 		move_and_slide()
+
+
+## Engine loop: idles low, revs up with speed and throttle, fades out when the tank dies.
+func _update_engine(delta: float) -> void:
+	if _engine == null:
+		return
+	if not alive:
+		if _engine.playing:
+			_engine.volume_db = move_toward(_engine.volume_db, -60.0, 60.0 * delta)
+			if _engine.volume_db <= -59.0:
+				_engine.stop()
+		return
+	if not _engine.playing:
+		_engine.play(randf() * 2.0)
+	var spd := absf(current_speed) / maxf(data.forward_speed, 0.01)
+	var push := 0.35 * absf(intent.throttle) + 0.25 * absf(intent.steer)
+	_engine_rev = lerpf(_engine_rev, clampf(spd + push, 0.0, 1.3), 1.0 - exp(-3.0 * delta))
+	var light := data.role == "Light"
+	_engine.pitch_scale = (0.78 if not light else 0.92) + 0.55 * _engine_rev
+	_engine.volume_db = lerpf(-14.0, -3.0, clampf(_engine_rev, 0.0, 1.0)) + (2.0 if is_player else 0.0)
 
 
 func _drive(delta: float) -> void:
@@ -211,6 +236,10 @@ func _fire() -> void:
 	shell.global_position = muzzle.global_position
 	dispersion = maxf(dispersion, deg_to_rad(data.base_dispersion) * 3.0)
 	Effects.flash(get_parent(), muzzle.global_position, Color(1.0, 0.85, 0.5), 1.2, 0.12)
+	if data.role == "Light":
+		Sfx.play_at(get_parent(), Sfx.CANNON_LIGHT, muzzle.global_position, 2.0 if is_player else 0.0, 1.0, 20.0)
+	else:
+		Sfx.play_at(get_parent(), Sfx.CANNON, muzzle.global_position, 3.0 if is_player else 1.0, 1.0, 22.0)
 	_kick_gun()
 	fired.emit()
 	Events.shot_fired.emit(self)
@@ -255,6 +284,7 @@ func _die(killer: Node) -> void:
 	var center := global_position + Vector3(0, data.hull_size.y, 0)
 	Effects.flash(get_parent(), center, Color(1.0, 0.55, 0.15), 7.0, 0.6)
 	Effects.flash(get_parent(), center, Color(1.0, 0.9, 0.6), 3.5, 0.3)
+	Sfx.play_at(get_parent(), Sfx.CANNON, center, 4.0, 0.55, 26.0, 320.0)
 	destroyed.emit()
 	Events.tank_destroyed.emit(self, killer)
 	if respawn_delay > 0.0:
@@ -273,6 +303,7 @@ func _respawn() -> void:
 	hp = data.max_hp
 	alive = true
 	_apply_colors()
+	_engine_rev = 0.0
 	dispersion = deg_to_rad(data.base_dispersion) * 2.0
 	hp_changed.emit(hp, data.max_hp)
 	respawned.emit()

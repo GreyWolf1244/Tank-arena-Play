@@ -1,0 +1,49 @@
+class_name Sfx
+extends RefCounted
+## One-shot positional sounds (cannon shots, drone bursts, explosions) and the looping
+## engine sound each tank carries. Files and their sources are listed in audio/SOURCES.md.
+## Everything is AudioStreamPlayer3D on the SFX bus, so you hear where a shot came from.
+
+const CANNON := preload("res://audio/cannon_heavy.ogg")
+const CANNON_LIGHT := preload("res://audio/cannon_light.ogg")
+const MG_BURST := preload("res://audio/mg_burst.ogg")
+const ENGINE := preload("res://audio/engine_loop.ogg")
+
+const MAX_VOICES := 24 ## web audio gets crackly with too many players at once
+static var _voices := 0
+
+
+static func play_at(parent: Node, stream: AudioStream, pos: Vector3, volume_db := 0.0, pitch := 1.0, unit_size := 18.0, max_dist := 260.0) -> void:
+	if parent == null or not parent.is_inside_tree() or _voices >= MAX_VOICES or DisplayServer.get_name() == "headless":
+		return
+	var p := AudioStreamPlayer3D.new()
+	p.stream = stream
+	p.volume_db = volume_db
+	p.pitch_scale = pitch * randf_range(0.95, 1.05)
+	p.unit_size = unit_size
+	p.max_distance = max_dist
+	p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+	p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
+	parent.add_child(p)
+	p.global_position = pos
+	_voices += 1
+	p.finished.connect(func() -> void:
+		_voices -= 1
+		p.queue_free())
+	p.play()
+
+
+## The engine loop for one tank: pitch and volume follow how fast it goes and how hard it's
+## pushed. The player's own engine is a little louder and closer-sounding.
+static func make_engine(tank: Node3D, is_player: bool) -> AudioStreamPlayer3D:
+	var p := AudioStreamPlayer3D.new()
+	var s: AudioStream = ENGINE.duplicate()
+	s.set("loop", true)
+	p.stream = s
+	p.unit_size = 10.0 if is_player else 6.0
+	p.max_distance = 120.0 if is_player else 70.0
+	p.volume_db = -8.0
+	p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
+	p.position = Vector3(0, 1.0, 1.5)
+	tank.add_child(p)
+	return p

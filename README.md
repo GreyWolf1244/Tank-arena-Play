@@ -9,6 +9,9 @@ High-action shooter meets tank game, with World of Tanks Blitz style armor.
 
 Pick a tank and a mode: **Zone Control** (hold the center, first to 100) or **Team Deathmatch** (first team to 12 kills). Both are 5v5 with bots; bots drive the tanks in the roster.
 
+## Sound
+Cannon shots (heavy for Strongarm, sharper for Wasp), drone machine-gun bursts, destruction booms and a looping engine whose pitch and volume follow speed and throttle. All positional 3D audio from Pixabay; see audio/SOURCES.md. Code: scripts/fx/sfx.gd.
+
 ## Tanks
 
 Each tank has a **Power Play** (charges, fire with F) and a **Perk** (passive, triggers on a condition).
