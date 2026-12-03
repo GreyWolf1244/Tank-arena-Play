@@ -14,8 +14,3 @@ Every sound in the game is royalty-free. Primary source: Pixabay (Pixabay Conten
 | drum_spin.ogg | HAMR-9 barrel drum spinning after a shot (first 0.45 s, faded) | [Mechanical Robotic Motor by freesound_community](https://pixabay.com/sound-effects/film-special-effects-mechanical-robotic-motor-37130/) | Pixabay Content License |
 
 Converted to mono OGG Vorbis with ffmpeg (loudness-normalised). Downloaded 2026-12-03.
-
-## Crew chief voice (audio/voice/)
-- All `audio/voice/*.ogg` lines were generated with Kokoro TTS 82M v1.0 (voice `af_bella`) through kokoro-onnx: https://github.com/hexgrad/kokoro , https://github.com/thewh1teagle/kokoro-onnx
-- License: Apache-2.0 (model and voices). No attribution required; credited here anyway.
-- Script: tools/voice_lines.json (category -> lines). Files are `<category>_<n>.ogg`, trimmed, compressed, normalised to -14 LUFS.
