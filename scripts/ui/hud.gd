@@ -461,7 +461,7 @@ func _draw_start_overlay(size: Vector2, c: Vector2) -> void:
 	var lines := [
 		"W / S  -  forward / reverse        A / D  -  turn hull",
 		"Mouse  -  aim (the turret takes a moment to catch up)",
-		"LMB  -  fire        RMB (hold)  -  gunner sight        Wheel  -  zoom",
+		"LMB  -  fire        RMB or Left Shift (hold)  -  gunner sight        Wheel  -  zoom",
 		"F  -  Power Play (Strongarm: spend 4 Relentless Marks, earned by hits)        Esc  -  release mouse",
 		"Q  -  back to main menu (while the mouse is released)",
 		"",

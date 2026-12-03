@@ -52,9 +52,19 @@ func _build() -> void:
 	margin.add_theme_constant_override("margin_bottom", 30)
 	add_child(margin)
 
+	# Everything but DEPLOY sits in a scroll area, so the button stays on screen at any
+	# window size (the canvas also scales with the window; see project.godot stretch).
+	var outer := VBoxContainer.new()
+	outer.add_theme_constant_override("separation", 12)
+	margin.add_child(outer)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	outer.add_child(scroll)
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 18)
-	margin.add_child(col)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(col)
 
 	var title := Label.new()
 	title.text = "TANK ARENA"
@@ -110,10 +120,6 @@ func _build() -> void:
 	_mode_desc.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
 	col.add_child(_mode_desc)
 
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	col.add_child(spacer)
-
 	var deploy := Button.new()
 	deploy.text = "DEPLOY"
 	deploy.custom_minimum_size = Vector2(320, 64)
@@ -127,13 +133,13 @@ func _build() -> void:
 	deploy.add_theme_stylebox_override("pressed", _box(CYAN.darkened(0.2), CYAN, 0))
 	deploy.add_theme_stylebox_override("focus", _box(Color(0, 0, 0, 0), Color.WHITE, 2))
 	deploy.pressed.connect(_deploy)
-	col.add_child(deploy)
+	outer.add_child(deploy)
 	var hint := Label.new()
-	hint.text = "WASD drive   Mouse aim   LMB fire   RMB sight   F ability"
+	hint.text = "WASD drive   Mouse aim   LMB fire   RMB or Left Shift sight   F ability"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.add_theme_font_size_override("font_size", 15)
 	hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.45))
-	col.add_child(hint)
+	outer.add_child(hint)
 
 
 func _heading(text: String) -> Label:

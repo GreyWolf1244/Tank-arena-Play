@@ -40,7 +40,7 @@ HP 1600, damage 90 per shell, 0.7 s between shells, 6-round clip, 8 s clip reloa
 | A / D | Turn hull |
 | Mouse | Aim. The turret turns toward your aim at its own traverse speed, so it lags a moment |
 | LMB | Fire |
-| RMB (hold) | First-person gunner sight with sci-fi reticle. Mouse wheel changes zoom |
+| RMB or Left Shift (hold) | First-person gunner sight with sci-fi reticle. Mouse wheel changes zoom |
 | Mouse wheel | Camera distance (third person) |
 | F | Ability (when the charge ring is full) |
 | Esc | Release mouse |
