@@ -7,7 +7,16 @@ High-action shooter meets tank game, with World of Tanks Blitz style armor.
 
 ## Main menu
 
-Pick one of the five tanks and a mode: **Zone Control** (hold the center, first to 100) or **Team Deathmatch** (first team to 12 kills). Both are 5v5 with bots; your four teammates drive the other tanks.
+Pick a tank and a mode: **Zone Control** (hold the center, first to 100) or **Team Deathmatch** (first team to 12 kills). Both are 5v5 with bots; bots drive the tanks in the roster.
+
+## Tanks
+
+Each tank has a **Power Play** (charges, fire with F) and a **Perk** (passive, triggers on a condition).
+
+- **Strongarm** (medium, starter): HP 1500, damage 220, reload 2.5 s, 65 km/h.
+  - Power Play *Relentless*: each penetrating hit on an enemy earns a Relentless Mark. At 4 marks, F resets them and gives -50% reload time and -10% armor for 5 s. Marks don't build while it runs.
+  - Perk *Veteran at this*: at 30% HP, +15% armor and speed for 8 s (once per life).
+  - Model: `scripts/tank/models/strongarm_model.gd`; textures from `tools/gen_tank_textures.py` (camo per team, panel normal map, tracks, emblem, hull numbers).
 
 ## Controls
 | Input | Action |
@@ -62,7 +71,7 @@ Headless bot match: `godot --headless --path . res://tests/bot_sim.tscn`
 2. ~~Prototype: driving, third-person camera, turret lag, firing, gunner sight~~ (plus first cut of 3)
 3. ~~Armor and damage: zones, angles, pen, ricochet, overmatch, death, respawn~~
 4. ~~Bots: full 5v5 (Capture, Roam, Support, Fight, Retreat states; grid pathfinding around cover)~~ plus a first cut of zone control from 6
-5. ~~Abilities: one active (F, charges over time and from damage) + one passive per tank~~
+5. ~~Abilities: one Power Play (F) + one Perk per tank~~ (Strongarm done; more tanks to come)
 6. Match mode, HUD, garage / tank select, end screen
 7. Art and audio pass
 8. Polish and publish

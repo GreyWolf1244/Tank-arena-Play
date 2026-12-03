@@ -13,6 +13,8 @@ extends Resource
 @export var barrel_length := 3.0
 @export var barrel_radius := 0.12
 @export var body_color := Color(1.0, 0.5, 0.1)
+@export var model := "" ## detailed model builder ("strongarm"); empty = placeholder blocks
+@export var gun_pivot := Vector3.ZERO ## gun pivot in turret space; zero = automatic
 
 @export_group("Mobility")
 @export var max_hp := 1500

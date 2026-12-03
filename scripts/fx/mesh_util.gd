@@ -38,6 +38,74 @@ static func extrude_profile(profile: PackedVector2Array, width: float) -> ArrayM
 	return st.commit()
 
 
+## Lofts a flat-shaded solid through rings of points (each ring the same point count, in the
+## same order). Ring i connects to ring i+1; the first and last rings are capped. Faces wind
+## outward from the solid's centre, so it suits convex-ish shapes (hulls, turrets, barrels).
+## UVs and tangents are filled so it merges with BoxMesh parts.
+static func loft(rings: Array, cap_start := true, cap_end := true) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var center := Vector3.ZERO
+	var count := 0
+	for r: PackedVector3Array in rings:
+		for p in r:
+			center += p
+			count += 1
+	center /= float(maxi(count, 1))
+	for i in rings.size() - 1:
+		var a: PackedVector3Array = rings[i]
+		var b: PackedVector3Array = rings[i + 1]
+		var n := a.size()
+		for k in n:
+			var p0 := a[k]
+			var p1 := a[(k + 1) % n]
+			var p2 := b[(k + 1) % n]
+			var p3 := b[k]
+			_face(st, [p0, p1, p2], center)
+			_face(st, [p0, p2, p3], center)
+	if cap_start:
+		_cap(st, rings[0], center)
+	if cap_end:
+		_cap(st, rings[rings.size() - 1], center)
+	st.generate_tangents()
+	return st.commit()
+
+
+static func _cap(st: SurfaceTool, ring: PackedVector3Array, center: Vector3) -> void:
+	var c := Vector3.ZERO
+	for p in ring:
+		c += p
+	c /= float(ring.size())
+	for k in ring.size():
+		_face(st, [c, ring[k], ring[(k + 1) % ring.size()]], center)
+
+
+static func _face(st: SurfaceTool, v: Array, center: Vector3) -> void:
+	var n: Vector3 = (v[1] - v[0]).cross(v[2] - v[0])
+	if n.length_squared() < 1e-10:
+		return
+	n = n.normalized()
+	var mid: Vector3 = (v[0] + v[1] + v[2]) / 3.0
+	# Godot front faces are clockwise seen from outside: cross(b-a, c-a) points inward.
+	var order := [0, 2, 1]
+	if n.dot(mid - center) < 0.0:
+		n = -n
+		order = [0, 1, 2]
+	for idx: int in order:
+		var p: Vector3 = v[idx]
+		st.set_normal(n)
+		st.set_uv(Vector2(p.x + p.z, p.y) if absf(n.y) < 0.7 else Vector2(p.x, p.z))
+		st.add_vertex(p)
+
+
+## Ring of points in a plane: pts are 2D (a, b) mapped onto axes (ax, bx) at offset `at`.
+static func ring(pts: PackedVector2Array, ax: Vector3, bx: Vector3, at: Vector3) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for p in pts:
+		out.append(at + ax * p.x + bx * p.y)
+	return out
+
+
 ## Adds a triangle wound so its front face (clockwise in Godot) faces along n.
 static func _tri(st: SurfaceTool, n: Vector3, v: Array) -> void:
 	var order := [0, 1, 2]
@@ -117,6 +185,7 @@ static func _local_to(root: Node3D, n: Node3D) -> Transform3D:
 static func _format_sig(mesh: Mesh) -> String:
 	var arr := mesh.surface_get_arrays(0)
 	var sig := ""
-	for idx: int in [Mesh.ARRAY_NORMAL, Mesh.ARRAY_TANGENT, Mesh.ARRAY_COLOR, Mesh.ARRAY_TEX_UV]:
+	# Indexed and non-indexed surfaces don't append into one SurfaceTool cleanly.
+	for idx: int in [Mesh.ARRAY_NORMAL, Mesh.ARRAY_TANGENT, Mesh.ARRAY_COLOR, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_INDEX]:
 		sig += "1" if arr[idx] != null and arr[idx].size() > 0 else "0"
 	return sig

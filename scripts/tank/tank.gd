@@ -26,7 +26,7 @@ const LAYER_ARMOR := 4
 const VIS_LAYER_WORLD := 1
 const VIS_LAYER_OWN := 2
 
-const TEAM_COLORS: Array[Color] = [Color(0.1, 0.9, 1.0), Color(1.0, 0.2, 0.75)]
+const TEAM_COLORS: Array[Color] = [Color(0.2, 0.9, 1.0), Color(1.0, 0.36, 0.14)]
 const GROUND_CLEARANCE := 0.4
 const PLATE_T := 0.1
 const GRAVITY := 30.0
@@ -35,6 +35,7 @@ const GRAVITY := 30.0
 @export var team := 0
 @export var respawn_delay := 4.0
 @export var is_player := false
+@export var number_index := 0 ## which hull number the model paints on (see gen_tank_textures.py)
 
 var intent := TankIntent.new()
 var hp := 0
@@ -51,6 +52,7 @@ var speed_mult := 1.0
 var dispersion_mult := 1.0
 var aim_mult := 1.0
 var shot_mult := 1.0 ## damage and penetration of the next shot
+var reload_mult := 1.0
 
 var turret: Node3D
 var gun: Node3D
@@ -67,6 +69,10 @@ var _body_mat: StandardMaterial3D
 var _dark_mat: StandardMaterial3D
 var _trim_mat: StandardMaterial3D
 var _accent_mat: StandardMaterial3D
+var _track_mat: StandardMaterial3D
+var _paint_mat: StandardMaterial3D
+var _track_scroll := 0.0
+var _paint_color := Color.WHITE
 
 
 func _ready() -> void:
@@ -93,6 +99,9 @@ func _ready() -> void:
 # ---------------------------------------------------------------- per frame
 
 func _physics_process(delta: float) -> void:
+	if _track_mat != null and absf(current_speed) > 0.05:
+		_track_scroll = fmod(_track_scroll + current_speed * delta * _track_mat.uv1_scale.z, 1.0)
+		_track_mat.uv1_offset = Vector3(0, -_track_scroll, -_track_scroll)
 	if alive:
 		_drive(delta)
 		_aim_turret(delta)
@@ -190,7 +199,7 @@ func _update_dispersion(delta: float) -> void:
 
 
 func _fire() -> void:
-	reload_left = data.reload_time
+	reload_left = data.reload_time * reload_mult
 	var dir := random_in_cone(-gun.global_basis.z, dispersion)
 	var shell := Shell.new()
 	shell.setup(self, dir * data.shell_speed, data)
@@ -237,7 +246,9 @@ func heal(amount: int) -> void:
 func _die(killer: Node) -> void:
 	alive = false
 	intent.clear()
-	_body_mat.albedo_color = Color(0.1, 0.1, 0.12)
+	_body_mat.albedo_color = Color(0.1, 0.1, 0.12) if data.model == "" else Color(0.22, 0.2, 0.19)
+	if _paint_mat != null:
+		_paint_mat.albedo_color = _paint_color * 0.25
 	_trim_mat.emission_enabled = false
 	_trim_mat.albedo_color = Color(0.15, 0.15, 0.18)
 	_accent_mat.emission_enabled = false
@@ -291,6 +302,15 @@ func get_center() -> Vector3:
 	return global_position + Vector3(0, GROUND_CLEARANCE + data.hull_size.y * 0.5, 0)
 
 
+## Brightens the tank's lights (abilities running).
+func set_glow(mult: float) -> void:
+	if _trim_mat == null or not alive:
+		return
+	var e := (3.5 if data.model != "" else 3.0) * mult
+	if not is_equal_approx(_trim_mat.emission_energy_multiplier, e):
+		_trim_mat.emission_energy_multiplier = e
+
+
 ## Phase effect: shells pass through and the tank turns see-through.
 func set_ghost(on: bool) -> void:
 	for z in armor_zones:
@@ -325,6 +345,7 @@ func _build() -> void:
 	var y0 := GROUND_CLEARANCE
 	var y1 := y0 + s.y
 	var hz := s.z * 0.5
+	var detailed := data.model != ""
 
 	var col := CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -333,12 +354,6 @@ func _build() -> void:
 	col.position = Vector3(0, y1 * 0.5, 0)
 	add_child(col)
 
-	_body_mat = MeshUtil.material(data.body_color, 0.0, 0.35, 0.35)
-	_dark_mat = MeshUtil.material(Color(0.07, 0.08, 0.11), 0.0, 0.7, 0.2)
-	_trim_mat = MeshUtil.material(TEAM_COLORS[team], 3.0)
-	_accent_mat = MeshUtil.material(Color(1.0, 1.0, 0.95), 4.0)
-	_apply_colors()
-
 	visual = Node3D.new()
 	visual.name = "Visual"
 	add_child(visual)
@@ -346,26 +361,12 @@ func _build() -> void:
 	# Hull side profile (z, y): low nose, sloped glacis, flat deck, vertical rear.
 	var run := s.y * 0.7
 	var ym := y0 + s.y * 0.5
-	var hull_profile := PackedVector2Array([
-		Vector2(-hz, y0), Vector2(-hz, ym), Vector2(-hz + run, y1),
-		Vector2(hz, y1), Vector2(hz, y0),
-	])
-	_add_mesh(visual, MeshUtil.extrude_profile(hull_profile, s.x * 0.96), Vector3.ZERO, _body_mat)
-
-	# Tracks / hover skids with glowing team strips.
-	var tw := 0.55
-	var th := y0 + s.y * 0.3
-	for side: float in [-1.0, 1.0]:
-		var tx := side * (s.x * 0.5 - tw * 0.5)
-		_add_box(visual, Vector3(tw, th, s.z * 1.02), Vector3(tx, th * 0.5, 0), _dark_mat)
-		_add_box(visual, Vector3(0.05, 0.1, s.z * 0.9), Vector3(side * (s.x * 0.5 + 0.01), th * 0.55, 0), _trim_mat)
-		# Trim along the deck edge.
-		_add_box(visual, Vector3(0.08, 0.06, s.z - run - 0.2), Vector3(side * s.x * 0.47, y1 + 0.02, run * 0.5 + 0.1), _trim_mat)
-	# Headlights and rear engine vents.
-	for side: float in [-1.0, 1.0]:
-		_add_box(visual, Vector3(0.35, 0.12, 0.06), Vector3(side * s.x * 0.3, ym - 0.12, -hz - 0.02), _accent_mat)
-	_add_box(visual, Vector3(s.x * 0.5, 0.08, s.z * 0.22), Vector3(0, y1 + 0.03, hz - s.z * 0.15), _dark_mat)
-	_add_box(visual, Vector3(s.x * 0.5, 0.15, 0.06), Vector3(0, y1 - 0.2, hz + 0.02), _trim_mat)
+	if not detailed:
+		_body_mat = MeshUtil.material(data.body_color, 0.0, 0.35, 0.35)
+		_dark_mat = MeshUtil.material(Color(0.07, 0.08, 0.11), 0.0, 0.7, 0.2)
+		_trim_mat = MeshUtil.material(TEAM_COLORS[team], 3.0)
+		_accent_mat = MeshUtil.material(Color(1.0, 1.0, 0.95), 4.0)
+		_placeholder_hull(s, y0, y1, hz, run, ym)
 
 	# Hull armor. Profile edges: 0 lower front, 1 glacis, 2 roof, 3 rear, 4 bottom (none).
 	var armor_profile := PackedVector2Array([
@@ -391,11 +392,12 @@ func _build() -> void:
 		Vector2(-thz, 0.0), Vector2(-thz + slope, ts.y), Vector2(thz - 0.15, ts.y),
 		Vector2(thz, ts.y * 0.45), Vector2(thz, 0.0),
 	])
-	_add_mesh(tvis, MeshUtil.extrude_profile(turret_profile, ts.x), Vector3.ZERO, _body_mat)
-	for side: float in [-1.0, 1.0]:
-		_add_box(tvis, Vector3(0.05, 0.08, ts.z * 0.7), Vector3(side * (ts.x * 0.5 + 0.01), ts.y * 0.6, 0.1), _trim_mat)
-	_add_box(tvis, Vector3(ts.x * 0.35, 0.18, 0.35), Vector3(ts.x * 0.18, ts.y + 0.09, 0.15), _dark_mat) # commander sight
-	_add_box(tvis, Vector3(0.12, 0.08, 0.12), Vector3(ts.x * 0.18, ts.y + 0.22, 0.0), _accent_mat)
+	if not detailed:
+		_add_mesh(tvis, MeshUtil.extrude_profile(turret_profile, ts.x), Vector3.ZERO, _body_mat)
+		for side: float in [-1.0, 1.0]:
+			_add_box(tvis, Vector3(0.05, 0.08, ts.z * 0.7), Vector3(side * (ts.x * 0.5 + 0.01), ts.y * 0.6, 0.1), _trim_mat)
+		_add_box(tvis, Vector3(ts.x * 0.35, 0.18, 0.35), Vector3(ts.x * 0.18, ts.y + 0.09, 0.15), _dark_mat) # commander sight
+		_add_box(tvis, Vector3(0.12, 0.08, 0.12), Vector3(ts.x * 0.18, ts.y + 0.22, 0.0), _accent_mat)
 	_armor_from_profile(turret, turret_profile, ts.x, [
 		["turret_front", data.armor_turret_front], ["turret_roof", data.armor_turret_roof],
 		["turret_rear", data.armor_turret_rear], ["turret_rear", data.armor_turret_rear], ["", 0.0],
@@ -404,11 +406,60 @@ func _build() -> void:
 	# Gun.
 	gun = Node3D.new()
 	gun.name = "Gun"
-	gun.position = Vector3(0, ts.y * 0.45, -thz + slope * 0.4)
+	gun.position = data.gun_pivot if data.gun_pivot != Vector3.ZERO else Vector3(0, ts.y * 0.45, -thz + slope * 0.4)
 	turret.add_child(gun)
 	var gvis := Node3D.new()
 	gvis.name = "GunVisual"
 	gun.add_child(gvis)
+	if not detailed:
+		_placeholder_gun(gvis, ts)
+	muzzle = Marker3D.new()
+	muzzle.name = "Muzzle"
+	muzzle.position = Vector3(0, 0, -data.barrel_length - 0.2)
+	gun.add_child(muzzle)
+
+	if detailed:
+		var mats: Dictionary = {}
+		match data.model:
+			"strongarm":
+				mats = StrongarmModel.build(self, visual, tvis, gvis)
+		_body_mat = mats.body
+		_trim_mat = mats.trim
+		_accent_mat = mats.accent
+		_track_mat = mats.get("track")
+		_paint_mat = mats.get("paint")
+		if _paint_mat != null:
+			_paint_color = _paint_mat.albedo_color
+	_apply_colors()
+
+	# One draw call per material for each moving part (hull, turret, gun).
+	var merged: Array[MeshInstance3D] = []
+	for part: Node3D in [visual, tvis, gvis]:
+		var mine: Array = _visual_meshes.filter(func(m: MeshInstance3D) -> bool: return m.get_parent() == part)
+		merged.append_array(MeshUtil.merge_meshes(part, mine))
+	_visual_meshes = merged
+
+
+func _placeholder_hull(s: Vector3, y0: float, y1: float, hz: float, run: float, ym: float) -> void:
+	var hull_profile := PackedVector2Array([
+		Vector2(-hz, y0), Vector2(-hz, ym), Vector2(-hz + run, y1),
+		Vector2(hz, y1), Vector2(hz, y0),
+	])
+	_add_mesh(visual, MeshUtil.extrude_profile(hull_profile, s.x * 0.96), Vector3.ZERO, _body_mat)
+	var tw := 0.55
+	var th := y0 + s.y * 0.3
+	for side: float in [-1.0, 1.0]:
+		var tx := side * (s.x * 0.5 - tw * 0.5)
+		_add_box(visual, Vector3(tw, th, s.z * 1.02), Vector3(tx, th * 0.5, 0), _dark_mat)
+		_add_box(visual, Vector3(0.05, 0.1, s.z * 0.9), Vector3(side * (s.x * 0.5 + 0.01), th * 0.55, 0), _trim_mat)
+		_add_box(visual, Vector3(0.08, 0.06, s.z - run - 0.2), Vector3(side * s.x * 0.47, y1 + 0.02, run * 0.5 + 0.1), _trim_mat)
+	for side: float in [-1.0, 1.0]:
+		_add_box(visual, Vector3(0.35, 0.12, 0.06), Vector3(side * s.x * 0.3, ym - 0.12, -hz - 0.02), _accent_mat)
+	_add_box(visual, Vector3(s.x * 0.5, 0.08, s.z * 0.22), Vector3(0, y1 + 0.03, hz - s.z * 0.15), _dark_mat)
+	_add_box(visual, Vector3(s.x * 0.5, 0.15, 0.06), Vector3(0, y1 - 0.2, hz + 0.02), _trim_mat)
+
+
+func _placeholder_gun(gvis: Node3D, ts: Vector3) -> void:
 	_add_box(gvis, Vector3(ts.x * 0.4, ts.y * 0.55, 0.5), Vector3(0, 0, -0.15), _dark_mat) # mantlet
 	var barrel := CylinderMesh.new()
 	barrel.top_radius = data.barrel_radius
@@ -424,21 +475,12 @@ func _build() -> void:
 	ring.radial_segments = 10
 	ring.rings = 1
 	_add_mesh(gvis, ring, Vector3(0, 0, -data.barrel_length + 0.15), _trim_mat, Vector3(-PI * 0.5, 0, 0))
-	muzzle = Marker3D.new()
-	muzzle.name = "Muzzle"
-	muzzle.position = Vector3(0, 0, -data.barrel_length - 0.2)
-	gun.add_child(muzzle)
-
-	# One draw call per material for each moving part (hull, turret, gun).
-	var merged: Array[MeshInstance3D] = []
-	for part: Node3D in [visual, tvis, gvis]:
-		var mine: Array = _visual_meshes.filter(func(m: MeshInstance3D) -> bool: return m.get_parent() == part)
-		merged.append_array(MeshUtil.merge_meshes(part, mine))
-	_visual_meshes = merged
 
 
 func _apply_colors() -> void:
-	_body_mat.albedo_color = data.body_color
+	_body_mat.albedo_color = data.body_color if data.model == "" else Color(0.88, 0.88, 0.88)
+	if _paint_mat != null:
+		_paint_mat.albedo_color = _paint_color
 	_trim_mat.albedo_color = TEAM_COLORS[team]
 	_trim_mat.emission_enabled = true
 	_trim_mat.emission = TEAM_COLORS[team]
@@ -488,6 +530,16 @@ func _add_plate(parent: Node3D, zone_name: String, shape: Shape3D, pos: Vector3,
 	parent.add_child(a)
 	armor_rids.append(a.get_rid())
 	armor_zones.append(a)
+
+
+## Public so model builders (scripts/tank/models/) can add parts that get merged and
+## hidden/ghosted with the rest of the tank.
+func add_box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
+	return _add_box(parent, size, pos, mat)
+
+
+func add_mesh(parent: Node3D, mesh: Mesh, pos: Vector3, mat: Material, rot := Vector3.ZERO) -> MeshInstance3D:
+	return _add_mesh(parent, mesh, pos, mat, rot)
 
 
 func _add_box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:

@@ -6,6 +6,9 @@ const CYAN := Color(0.3, 0.9, 1.0)
 const BG_TOP := Color(0.04, 0.07, 0.13)
 const BG_BOTTOM := Color(0.09, 0.13, 0.22)
 const PANEL := Color(0.08, 0.11, 0.18, 0.92)
+const TANK_BLURB := {
+	"strongarm": "Relentless: each hit you land earns a mark. At 4 marks, F halves your reload but drops armor 10% for 5 s.  Veteran at this: at 30% HP, +15% armor and speed for 8 s.",
+}
 
 var _tank_buttons: Array[Button] = []
 var _mode_buttons: Array[Button] = []
@@ -18,8 +21,8 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().paused = false
 	set_anchors_preset(Control.PRESET_FULL_RECT)
-	for e in GameConfig.TANKS:
-		_tanks.append(load(e[0]))
+	for p in GameConfig.TANKS:
+		_tanks.append(load(p))
 	_build()
 	_select_tank(_index_of(GameConfig.tank_path))
 	_select_mode(0 if GameConfig.mode == GameConfig.MODE_ZONE else 1)
@@ -170,15 +173,15 @@ func _box(fill: Color, border: Color, width: int) -> StyleBoxFlat:
 
 func _index_of(path: String) -> int:
 	for i in GameConfig.TANKS.size():
-		if GameConfig.TANKS[i][0] == path:
+		if GameConfig.TANKS[i] == path:
 			return i
-	return 1
+	return 0
 
 
 func _select_tank(i: int) -> void:
 	for k in _tank_buttons.size():
 		_tank_buttons[k].button_pressed = k == i
-	GameConfig.tank_path = GameConfig.TANKS[i][0]
+	GameConfig.tank_path = GameConfig.TANKS[i]
 	var d := _tanks[i]
 	var info: Array = AbilityKit.INFO.get(d.display_name.to_lower(), ["-", "-", 0.0])
 	var hex := d.body_color.to_html(false)
@@ -186,7 +189,8 @@ func _select_tank(i: int) -> void:
 		"[b][color=#%s]%s[/color][/b]  -  %s\n" % [hex, d.display_name.to_upper(), d.role]
 		+ "HP [b]%d[/b]     Top speed [b]%d km/h[/b]     Damage [b]%d[/b]     Reload [b]%.1f s[/b]     Penetration [b]%d mm[/b]\n" % [d.max_hp, int(d.forward_speed * 3.6), d.shell_damage, d.reload_time, int(d.shell_penetration)]
 		+ "Armor  hull front [b]%d[/b] / side [b]%d[/b] / rear [b]%d[/b] mm     turret front [b]%d[/b] mm\n" % [int(d.armor_hull_front), int(d.armor_hull_side), int(d.armor_hull_rear), int(d.armor_turret_front)]
-		+ "Ability (F): [b][color=#4de6ff]%s[/color][/b]     Passive: [b]%s[/b]" % [info[0], info[1]]
+		+ "Power Play (F): [b][color=#4de6ff]%s[/color][/b]     Perk: [b]%s[/b]\n" % [info[0], info[1]]
+		+ "[color=#ffffffaa]%s[/color]" % TANK_BLURB.get(d.display_name.to_lower(), "")
 	)
 
 

@@ -1,0 +1,219 @@
+"""Bakes the tank textures (no shaders needed in game).
+
+    pip install numpy pillow
+    python3 tools/gen_tank_textures.py
+
+Writes into textures/tanks/:
+  camo_blue.jpg, camo_red.jpg  angular blue/white (red/white) camo over gunmetal, chipped and dirty
+  panel_normal.png             normal map: armor panel seams and bolts (shared by both camos)
+  metal.jpg                    worn dark gunmetal for guns, grilles, fittings
+  track.jpg                    track links
+  emblem.png                   white winged star (alpha)
+  numbers.png                  4x4 atlas of tank numbers (alpha), order in NUMBERS
+"""
+import os
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont, ImageFilter
+
+OUT = os.path.join(os.path.dirname(__file__), "..", "textures", "tanks")
+os.makedirs(OUT, exist_ok=True)
+NUMBERS = ["07", "03", "12", "21", "44", "05", "09", "17", "33", "88", "02", "11", "26", "39", "51", "64"]
+
+
+def value_noise(n, cells, seed):
+    r = np.random.default_rng(seed)
+    g = r.random((cells, cells))
+    t = np.linspace(0, cells, n, endpoint=False)
+    i = np.floor(t).astype(int)
+    f = t - i
+    f = f * f * (3 - 2 * f)
+    a = g[i[:, None] % cells, i[None, :] % cells]
+    b = g[i[:, None] % cells, (i[None, :] + 1) % cells]
+    c = g[(i[:, None] + 1) % cells, i[None, :] % cells]
+    d = g[(i[:, None] + 1) % cells, (i[None, :] + 1) % cells]
+    top = a + (b - a) * f[None, :]
+    bot = c + (d - c) * f[None, :]
+    return top + (bot - top) * f[:, None]
+
+
+def fbm(n, seed, octaves=((6, 0.5), (24, 0.3), (96, 0.2))):
+    return sum(value_noise(n, c, seed + k) * w for k, (c, w) in enumerate(octaves))
+
+
+def save(arr, name, q=90):
+    Image.fromarray((np.clip(arr, 0, 1) * 255).astype(np.uint8)).save(os.path.join(OUT, name), quality=q)
+    print("wrote", name)
+
+
+def camo_cells(n=1024, seed=7):
+    """Angular camo: tileable Voronoi with a rotated Chebyshev metric gives hard, faceted
+    shapes like the reference's painted chevrons. Returns per-pixel class 0 dark, 1 team, 2 white."""
+    r = np.random.default_rng(seed)
+    pts = r.random((22, 2))
+    cls = r.choice([0, 0, 1, 1, 2], size=len(pts))
+    ys, xs = np.mgrid[0:n, 0:n] / n
+    best = np.full((n, n), 9.0)
+    out = np.zeros((n, n), dtype=int)
+    ang = np.radians(28)
+    ca, sa = np.cos(ang), np.sin(ang)
+    for p, c in zip(pts, cls):
+        for ox in (-1, 0, 1):
+            for oy in (-1, 0, 1):
+                dx = xs - (p[0] + ox)
+                dy = ys - (p[1] + oy)
+                u = dx * ca - dy * sa
+                v = dx * sa + dy * ca
+                d = np.maximum(np.abs(u) * 1.0, np.abs(v) * 1.6)
+                m = d < best
+                best[m] = d[m]
+                out[m] = c
+    return out
+
+
+def camo(team, name, n=1024):
+    """Gunmetal base with hard-edged diagonal blue (or red) and white bands, broken up by
+    angular regions so they read as painted chevrons rather than endless stripes."""
+    ys, xs = np.mgrid[0:n, 0:n] / n
+    region = camo_cells(n, seed=7)
+    u1 = (1 * xs + 2 * ys) % 1.0
+    u2 = (2 * xs - 1 * ys + 0.37) % 1.0
+    u = np.where(region == 1, u2, u1)
+    on = region != 0
+    gun = np.array([0.14, 0.15, 0.17])
+    white = np.array([0.8, 0.81, 0.8])
+    col = np.broadcast_to(gun, (n, n, 3)).copy()
+    blue_band = ((u > 0.04) & (u < 0.22)) | ((u > 0.58) & (u < 0.65))
+    white_band = ((u > 0.24) & (u < 0.3)) | ((u > 0.67) & (u < 0.7))
+    col[on & blue_band] = team
+    col[on & white_band] = white
+    cls = np.zeros((n, n), dtype=int)
+    cls[on & blue_band] = 1
+    cls[on & white_band] = 2
+    # Panel seams (match the normal map) darken a touch.
+    seam = panel_height(n)
+    col *= (0.72 + 0.28 * seam)[..., None]
+    # Chips: paint flaked off to dark metal on the coloured cells; light scuffs on the dark.
+    chip_n = value_noise(n, 90, 41) * 0.55 + value_noise(n, 300, 42) * 0.45
+    chips = np.clip((chip_n - 0.74) / 0.05, 0, 1)
+    painted = (cls > 0)[..., None]
+    col = np.where(painted, col * (1 - chips[..., None] * 0.75) + gun * 0.6 * chips[..., None] * 0.75, col)
+    scuff = np.clip((value_noise(n, 300, 43) - 0.72) / 0.08, 0, 1)
+    col = np.where(painted, col, col + scuff[..., None] * 0.06)
+    # Grime and dust.
+    grime = fbm(n, 50)
+    dust = np.clip((value_noise(n, 12, 60) - 0.45) * 2.0, 0, 1)
+    col = col * (0.78 + 0.32 * grime)[..., None]
+    col = col * (1 - dust[..., None] * 0.25) + np.array([0.42, 0.38, 0.32]) * dust[..., None] * 0.25
+    save(col, name)
+
+
+def panel_height(n=1024):
+    """1 on panels, 0 in seams; bolts are bumps. Panels are irregular rectangles."""
+    h = np.ones((n, n))
+    r = np.random.default_rng(11)
+    img = Image.new("L", (n, n), 255)
+    d = ImageDraw.Draw(img)
+    xs = np.cumsum(r.integers(110, 260, 8))
+    for x in xs:
+        x = int(x) % n
+        d.line([(x, 0), (x, n)], fill=60, width=3)
+        y0 = 0
+        while y0 < n:
+            y1 = y0 + int(r.integers(90, 240))
+            d.line([(x, y0), ((x + int(r.integers(110, 260))) % n, y0)], fill=60, width=3)
+            for k in range(3):
+                bx = (x + 10 + k * 22) % n
+                d.ellipse([bx - 3, y0 + 8, bx + 3, y0 + 14], fill=255)
+            y0 = y1
+    h = np.asarray(img.filter(ImageFilter.GaussianBlur(1.0)), dtype=float) / 255.0
+    return h
+
+
+def panel_normal(n=1024):
+    h = panel_height(n)
+    gy, gx = np.gradient(h)
+    k = 3.0
+    nx, ny, nz = -gx * k, -gy * k, np.ones_like(h)
+    l = np.sqrt(nx * nx + ny * ny + nz * nz)
+    nrm = np.stack([nx / l * 0.5 + 0.5, -ny / l * 0.5 + 0.5, nz / l * 0.5 + 0.5], axis=-1)
+    Image.fromarray((nrm * 255).astype(np.uint8)).save(os.path.join(OUT, "panel_normal.png"))
+    print("wrote panel_normal.png")
+
+
+def metal(n=256):
+    g = fbm(n, 70, ((4, 0.5), (16, 0.3), (64, 0.2)))
+    streak = value_noise(n, 64, 80)[:, :1].repeat(n, 1) * 0.3 + 0.7
+    v = (0.16 + 0.1 * g) * streak
+    col = np.stack([v, v * 1.03, v * 1.1], axis=-1)
+    rust = np.clip((value_noise(n, 20, 81) - 0.68) / 0.15, 0, 1)
+    col = col * (1 - rust[..., None] * 0.4) + np.array([0.32, 0.2, 0.12]) * rust[..., None] * 0.4
+    save(col, "metal.jpg")
+
+
+def track(n=256):
+    ys, xs = np.mgrid[0:n, 0:n]
+    link = 32
+    fx = (xs % link) / link
+    fy = (ys % link) / link
+    plate = (np.abs(fx - 0.5) < 0.42) & (np.abs(fy - 0.5) < 0.42)
+    grouser = np.abs(fx - 0.5) < 0.1
+    pin = (np.abs(fy - 0.5) > 0.44)
+    v = np.where(plate, 0.2, 0.07)
+    v = np.where(plate & grouser, 0.3, v)
+    v = np.where(pin, 0.04, v)
+    g = fbm(n, 90, ((8, 0.6), (32, 0.4)))
+    v = v * (0.7 + 0.6 * g)
+    col = np.stack([v * 1.05, v, v * 0.95], axis=-1)
+    dirt = np.clip((value_noise(n, 10, 91) - 0.4) * 1.5, 0, 1)
+    col = col * (1 - dirt[..., None] * 0.4) + np.array([0.3, 0.26, 0.2]) * dirt[..., None] * 0.4
+    save(col, "track.jpg")
+
+
+def emblem(n=256):
+    img = Image.new("RGBA", (n * 2, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    cx, cy = n, n * 0.52
+    w = (255, 255, 255, 255)
+    # Wings: three swept feathers each side.
+    for side in (-1, 1):
+        for k in range(3):
+            y = cy - 40 + k * 26
+            x0 = cx + side * 58
+            x1 = cx + side * (210 - k * 40)
+            d.polygon([(x0, y), (x1, y - 26 + k * 8), (x1 - side * 24, y + 12), (x0, y + 18)], fill=w)
+    # Star in a ring.
+    d.ellipse([cx - 66, cy - 66, cx + 66, cy + 66], outline=w, width=10)
+    pts = []
+    for i in range(10):
+        a = -np.pi / 2 + i * np.pi / 5
+        r = 56 if i % 2 == 0 else 23
+        pts.append((cx + r * np.cos(a), cy + r * np.sin(a)))
+    d.polygon(pts, fill=w)
+    img.save(os.path.join(OUT, "emblem.png"))
+    print("wrote emblem.png")
+
+
+def numbers(cell=128):
+    img = Image.new("RGBA", (cell * 4, cell * 4), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 104)
+    for i, s in enumerate(NUMBERS):
+        x = (i % 4) * cell
+        y = (i // 4) * cell
+        bb = d.textbbox((0, 0), s, font=font)
+        tw, th = bb[2] - bb[0], bb[3] - bb[1]
+        d.text((x + (cell - tw) / 2 - bb[0], y + (cell - th) / 2 - bb[1]), s, font=font, fill=(240, 240, 236, 255))
+        # Stencil breaks.
+        d.rectangle([x, y + cell * 0.47, x + cell, y + cell * 0.53], fill=(0, 0, 0, 0))
+    img.save(os.path.join(OUT, "numbers.png"))
+    print("wrote numbers.png")
+
+
+if __name__ == "__main__":
+    camo(np.array([0.09, 0.23, 0.62]), "camo_blue.jpg")
+    camo(np.array([0.7, 0.1, 0.08]), "camo_red.jpg")
+    panel_normal()
+    metal()
+    track()
+    emblem()
+    numbers()

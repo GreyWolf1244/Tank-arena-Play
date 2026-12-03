@@ -365,22 +365,9 @@ func _want_ability() -> bool:
 	if target != null:
 		d = tank.global_position.distance_to(target.global_position)
 	match tank.kit.id:
-		"volt":
-			return target != null and (d > 30.0 or hp_frac < 0.4)
-		"bastion":
-			return target != null and hp_frac < 0.8
-		"lancer":
-			return target != null and tank.reload_left > 0.5
-		"medic-x":
-			if hp_frac < 0.6:
-				return true
-			for n in get_tree().get_nodes_in_group("tanks"):
-				var t := n as Tank
-				if t.alive and t.team == tank.team and t.hp < t.data.max_hp * 0.6 and t.global_position.distance_to(tank.global_position) < 22.0:
-					return true
-			return false
-		"inferno":
-			return target != null and d < 17.0
+		"strongarm":
+			# Spend the marks when there's something to shoot at.
+			return target != null and d < 140.0
 	return false
 
 

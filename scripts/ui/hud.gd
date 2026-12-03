@@ -286,20 +286,27 @@ func _draw_ability(c: Vector2) -> void:
 	var fill_col := GREEN if ready else CYAN
 	if kit.active_left > 0.0:
 		fill_col = YELLOW
-	if kit.charge > 0.001:
+	if kit.uses_marks() and kit.active_left <= 0.0:
+		# Mark pips: one quarter of the ring per Relentless Mark.
+		var n := AbilityKit.RELENTLESS_MARKS
+		for k in n:
+			var a0 := -PI * 0.5 + TAU * k / n + 0.08
+			var a1 := -PI * 0.5 + TAU * (k + 1) / n - 0.08
+			_canvas.draw_arc(c, r, a0, a1, 16, fill_col if k < kit.marks else Color(1, 1, 1, 0.18), 6.0, true)
+	elif kit.active_left > 0.0 and kit.uses_marks():
+		_canvas.draw_arc(c, r, -PI * 0.5, -PI * 0.5 + TAU * kit.active_left / AbilityKit.RELENTLESS_TIME, 64, fill_col, 6.0, true)
+	elif kit.charge > 0.001:
 		_canvas.draw_arc(c, r, -PI * 0.5, -PI * 0.5 + TAU * kit.charge, 64, fill_col, 6.0, true)
 	if ready:
 		var pulse := 0.5 + 0.5 * sin(t * 6.0)
 		_canvas.draw_arc(c, r + 5.0, 0.0, TAU, 48, Color(GREEN, 0.35 + 0.4 * pulse), 3.0, true)
 	_text_centered(c + Vector2(0, 2), "F", 26, Color.WHITE if ready else Color(1, 1, 1, 0.55))
-	var sub := "READY" if ready else "%d%%" % int(kit.charge * 100.0)
-	if kit.active_left > 0.0:
-		sub = "%.1f s" % kit.active_left
-	_text_centered(c + Vector2(0, 20), sub, 13, fill_col)
-	_text(c + Vector2(r + 16, -8), kit.active_name.to_upper(), 16, fill_col)
+	var sub := kit.get_active_status()
+	_text_centered(c + Vector2(0, 20), "READY" if ready else ("" if kit.uses_marks() and kit.active_left <= 0.0 else sub), 13, fill_col)
+	_text(c + Vector2(r + 16, -8), "POWER PLAY  %s  -  %s" % [kit.active_name.to_upper(), sub], 16, fill_col)
 	var ps := kit.get_passive_status()
-	var pc := YELLOW if ps == "ACTIVE" else Color(1, 1, 1, 0.65)
-	_text(c + Vector2(r + 16, 14), "PASSIVE  %s  -  %s" % [kit.passive_name, ps], 13, pc)
+	var pc := YELLOW if kit.passive_left > 0.0 else Color(1, 1, 1, 0.65)
+	_text(c + Vector2(r + 16, 14), "PERK  %s  -  %s" % [kit.passive_name.to_upper(), ps], 13, pc)
 
 
 func _team_ui(team: int) -> Color:
@@ -418,7 +425,7 @@ func _draw_start_overlay(size: Vector2, c: Vector2) -> void:
 		"W / S  -  forward / reverse        A / D  -  turn hull",
 		"Mouse  -  aim (the turret takes a moment to catch up)",
 		"LMB  -  fire        RMB (hold)  -  gunner sight        Wheel  -  zoom",
-		"F  -  ability (charges over time and from damage you deal)        Esc  -  release mouse",
+		"F  -  Power Play (Strongarm: spend 4 Relentless Marks, earned by hits)        Esc  -  release mouse",
 		"Q  -  back to main menu (while the mouse is released)",
 		"",
 		("5v5 team deathmatch: first team to %d kills, or most kills at 5:00, wins." % MatchState.TDM_KILLS) if game != null and game.is_tdm() else "5v5 zone control: hold the center zone to score. First to 100 or most points at 5:00 wins.",
