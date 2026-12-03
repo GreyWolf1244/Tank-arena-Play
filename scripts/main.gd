@@ -26,7 +26,8 @@ func _ready() -> void:
 
 	if not ResourceLoader.exists(GameConfig.tank_path):
 		GameConfig.tank_path = GameConfig.TANKS[0]
-	player = _spawn_tank(load(GameConfig.tank_path), 0, arena.get_spawn(0, 2), 0)
+	var pdata: TankData = load(GameConfig.tank_path)
+	player = _spawn_tank(pdata, 0, arena.get_spawn(0, 2), GameConfig.PLAYER_NUMBERS.get(pdata.display_name.to_lower(), 0))
 	player.name = "You"
 	player.is_player = true
 
@@ -41,15 +42,14 @@ func _ready() -> void:
 	pc.camera = camera
 	player.add_child(pc)
 
-	# Bots cycle through the tank list (other tanks first on blue), each with a role.
+	# Bots cycle through the tank list (blue starts after the player's tank), each with a role.
 	var blue_slots := [0, 1, 3, 4]
-	var others := GameConfig.TANKS.filter(func(p: String) -> bool: return p != GameConfig.tank_path)
-	if others.is_empty():
-		others = GameConfig.TANKS
+	var n := GameConfig.TANKS.size()
+	var start := maxi(GameConfig.TANKS.find(GameConfig.tank_path), 0) + 1
 	for i in 4:
-		_spawn_bot(others[i % others.size()], GameConfig.BOT_ROLES[i], 0, blue_slots[i], 1 + i)
+		_spawn_bot(GameConfig.TANKS[(start + i) % n], GameConfig.BOT_ROLES[i], 0, blue_slots[i], 2 + i)
 	for i in 5:
-		_spawn_bot(GameConfig.TANKS[i % GameConfig.TANKS.size()], GameConfig.BOT_ROLES[i], 1, i, 5 + i)
+		_spawn_bot(GameConfig.TANKS[i % n], GameConfig.BOT_ROLES[i], 1, i, 6 + i)
 
 	hud = Hud.new()
 	hud.setup(player, camera)

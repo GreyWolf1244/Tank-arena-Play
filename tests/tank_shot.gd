@@ -8,18 +8,25 @@ var views: Array = []
 func _ready() -> void:
 	var arena: Arena = load("res://scripts/world/arena.gd").new()
 	add_child(arena)
-	var data: TankData = load("res://data/tanks/strongarm.tres")
+	var tank_id := OS.get_environment("TANK") if OS.get_environment("TANK") != "" else "strongarm"
+	var data: TankData = load("res://data/tanks/%s.tres" % tank_id)
 	var base := Vector3(0, 0, 96)
 	for i in 2:
 		var t := Tank.new()
 		t.data = data
 		t.team = i
-		t.number_index = 0 if i == 0 else 5
+		t.number_index = (0 if tank_id == "strongarm" else 1) if i == 0 else 5
 		t.respawn_delay = 0.0
 		t.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(-35.0 if i == 0 else 200.0)), base + Vector3(-5 + i * 14, 0.0, 0))
 		add_child(t)
 		if i == 0:
 			t.turret.rotation.y = deg_to_rad(12)
+			if tank_id == "wasp":
+				var d := Drone.new()
+				d.owner_tank = t
+				add_child(d)
+				d.global_position = base + Vector3(-1, 4.2, -5)
+				d.set_physics_process(false)
 	var p := base + Vector3(-5, 0, 0)
 	views = [
 		[p + Vector3(-9.0, 1.9, -5.2), p + Vector3(-0.6, 1.3, -0.6)],

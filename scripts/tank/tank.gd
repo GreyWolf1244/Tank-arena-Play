@@ -423,6 +423,8 @@ func _build() -> void:
 		match data.model:
 			"strongarm":
 				mats = StrongarmModel.build(self, visual, tvis, gvis)
+			"wasp":
+				mats = WaspModel.build(self, visual, tvis, gvis)
 		_body_mat = mats.body
 		_trim_mat = mats.trim
 		_accent_mat = mats.accent

@@ -38,13 +38,13 @@ static func build(tank: Tank, hull: Node3D, turret: Node3D, gun: Node3D) -> Dict
 	var light_col: Color = Tank.TEAM_COLORS[team]
 	var team_col := Color(0.12, 0.3, 0.78) if team == 0 else Color(0.74, 0.12, 0.09)
 	var m := {}
-	m.camo = _tex_mat(TEX_CAMO_BLUE if team == 0 else TEX_CAMO_RED, 0.26, 0.55, 0.4)
+	m.camo = ModelKit.tex_mat(TEX_CAMO_BLUE if team == 0 else TEX_CAMO_RED, 0.26, 0.55, 0.4)
 	m.camo.albedo_color = Color(0.88, 0.88, 0.88)
 	m.camo.normal_enabled = true
 	m.camo.normal_texture = TEX_NORMAL
 	m.camo.normal_scale = 0.8
-	m.metal = _tex_mat(TEX_METAL, 0.9, 0.48, 0.65)
-	m.track = _tex_mat(TEX_TRACK, 1.3, 0.85, 0.3)
+	m.metal = ModelKit.tex_mat(TEX_METAL, 0.9, 0.48, 0.65)
+	m.track = ModelKit.tex_mat(TEX_TRACK, 1.3, 0.85, 0.3)
 	m.wheel = MeshUtil.material(Color(0.1, 0.105, 0.11), 0.0, 0.6, 0.5)
 	m.hub = MeshUtil.material(Color(0.38, 0.39, 0.4), 0.0, 0.4, 0.8)
 	m.paint = MeshUtil.material(team_col, 0.0, 0.5, 0.3)
@@ -52,8 +52,8 @@ static func build(tank: Tank, hull: Node3D, turret: Node3D, gun: Node3D) -> Dict
 	m.light = MeshUtil.material(light_col, 3.5, 0.3, 0.0)
 	m.tail = MeshUtil.material(Color(1.0, 0.15, 0.1), 2.5, 0.3, 0.0)
 	m.glass = MeshUtil.material(Color(0.05, 0.08, 0.1), 0.0, 0.1, 0.9)
-	m.emblem = _decal_mat(TEX_EMBLEM)
-	m.number = _decal_mat(TEX_NUMBERS)
+	m.emblem = ModelKit.decal_mat(TEX_EMBLEM)
+	m.number = ModelKit.decal_mat(TEX_NUMBERS)
 	var idx := tank.number_index % 16
 	m.number.uv1_scale = Vector3(0.25, 0.25, 1.0)
 	m.number.uv1_offset = Vector3((idx % 4) * 0.25, (idx / 4) * 0.25, 0.0)
@@ -84,10 +84,10 @@ static func _running_gear(tank: Tank, hull: Node3D, m: Dictionary) -> void:
 		# Road wheels with rubber tyre, dished face and hub.
 		for k in 6:
 			var z := -2.15 + k * 0.86
-			_wheel(tank, hull, Vector3(x, WHEEL_Y, z), WHEEL_R, side, m)
+			ModelKit.wheel(tank, hull, Vector3(x, WHEEL_Y, z), WHEEL_R, side, m, TRACK_W)
 		# Idler (front), drive sprocket with teeth (rear), return rollers.
-		_wheel(tank, hull, Vector3(x, 0.66, -2.98), 0.3, side, m)
-		_wheel(tank, hull, Vector3(x, 0.64, 2.98), 0.33, side, m)
+		ModelKit.wheel(tank, hull, Vector3(x, 0.66, -2.98), 0.3, side, m, TRACK_W)
+		ModelKit.wheel(tank, hull, Vector3(x, 0.64, 2.98), 0.33, side, m, TRACK_W)
 		for t in 10:
 			var ang := TAU * t / 10.0
 			var tooth := tank.add_box(hull, Vector3(TRACK_W * 0.5, 0.1, 0.1), Vector3(x, 0.64 + sin(ang) * 0.36, 2.98 + cos(ang) * 0.36), m.metal)
@@ -101,27 +101,6 @@ static func _running_gear(tank: Tank, hull: Node3D, m: Dictionary) -> void:
 			tank.add_mesh(hull, roller, Vector3(x, 0.86, z), m.wheel, Vector3(0, 0, PI * 0.5))
 		# Suspension arms behind the wheels.
 		tank.add_box(hull, Vector3(0.12, 0.16, 5.0), Vector3(side * (TRACK_X - 0.42), WHEEL_Y + 0.05, 0.0), m.metal)
-
-
-static func _wheel(tank: Tank, hull: Node3D, c: Vector3, r: float, side: float, m: Dictionary) -> void:
-	var tyre := CylinderMesh.new()
-	tyre.top_radius = r
-	tyre.bottom_radius = r
-	tyre.height = TRACK_W * 0.72
-	tyre.radial_segments = 16
-	tank.add_mesh(hull, tyre, c, m.wheel, Vector3(0, 0, PI * 0.5))
-	var dish := CylinderMesh.new()
-	dish.top_radius = r * 0.78
-	dish.bottom_radius = r * 0.78
-	dish.height = 0.05
-	dish.radial_segments = 16
-	tank.add_mesh(hull, dish, c + Vector3(side * TRACK_W * 0.37, 0, 0), m.metal, Vector3(0, 0, PI * 0.5))
-	var hub := CylinderMesh.new()
-	hub.top_radius = r * 0.3
-	hub.bottom_radius = r * 0.36
-	hub.height = 0.1
-	hub.radial_segments = 8
-	tank.add_mesh(hull, hub, c + Vector3(side * (TRACK_W * 0.37 + 0.05), 0, 0), m.hub, Vector3(0, 0, PI * 0.5))
 
 
 # ---------------------------------------------------------------- skirts and track pods
@@ -151,7 +130,7 @@ static func _skirts(tank: Tank, hull: Node3D, m: Dictionary) -> void:
 		tank.add_mesh(hull, MeshUtil.loft([app.call(-1.55), app.call(-1.35), app.call(1.75), app.call(1.95)]), Vector3.ZERO, m.camo)
 		# The number sits on the angled outer face (between (2.04,1.12) and (1.92,1.44)).
 		var face_n := Vector3(side * 0.94, 0.34, 0.0).normalized()
-		_decal(tank, hull, Vector3(side * 2.0, 1.27, 0.55), face_n, Vector2(0.9, 0.9), m.number, side)
+		ModelKit.decal(tank, hull, Vector3(side * 2.0, 1.27, 0.55), face_n, Vector2(0.9, 0.9), m.number, side)
 		# Headlight strips across each track pod, with a dark housing above.
 		tank.add_box(hull, Vector3(0.62, 0.09, 0.05), Vector3(side * TRACK_X, 1.03, -3.39), m.light)
 		tank.add_box(hull, Vector3(0.7, 0.2, 0.06), Vector3(side * TRACK_X, 1.15, -3.36), m.glass)
@@ -161,7 +140,7 @@ static func _skirts(tank: Tank, hull: Node3D, m: Dictionary) -> void:
 		# Bolted plates along the skirt top, with a dark seam between them.
 		for k in 4:
 			var pz := -2.4 + k * 1.45
-			_lbox(tank, hull, Vector3(0.62, 0.06, 1.3), Vector3(side * 1.42, 1.54, pz), m.camo)
+			ModelKit.lbox(tank, hull, Vector3(0.62, 0.06, 1.3), Vector3(side * 1.42, 1.54, pz), m.camo)
 			for b in 3:
 				tank.add_box(hull, Vector3(0.06, 0.04, 0.06), Vector3(side * (1.2 + b * 0.22), 1.585, pz - 0.55), m.hub)
 		# Vents on the forward pod.
@@ -247,7 +226,7 @@ static func _turret(tank: Tank, turret: Node3D, m: Dictionary) -> void:
 	tank.add_mesh(turret, collar, Vector3(0, 0.02, 0.2), m.metal)
 	# Emblem on both cheeks.
 	for side: float in [-1.0, 1.0]:
-		_decal(tank, turret, Vector3(side * 1.335, 0.43, -0.35 + TURRET_SHIFT), Vector3(side, 0.0, -0.06).normalized(), Vector2(1.5, 0.75), m.emblem, side)
+		ModelKit.decal(tank, turret, Vector3(side * 1.335, 0.43, -0.35 + TURRET_SHIFT), Vector3(side, 0.0, -0.06).normalized(), Vector2(1.5, 0.75), m.emblem, side)
 		# Painted band around the side, smoke launchers on the cheek.
 		tank.add_box(turret, Vector3(0.04, 0.07, 1.4), Vector3(side * 1.33, 0.63, 0.75), m.white)
 		for k in 4:
@@ -293,14 +272,6 @@ static func _turret(tank: Tank, turret: Node3D, m: Dictionary) -> void:
 
 # ---------------------------------------------------------------- gun
 
-static func _octagon(r: float, z: float) -> PackedVector3Array:
-	var pts := PackedVector2Array()
-	for i in 8:
-		var a := TAU * (i + 0.5) / 8.0
-		pts.append(Vector2(cos(a) * r, sin(a) * r))
-	return MeshUtil.ring(pts, Vector3.RIGHT, Vector3.UP, Vector3(0, 0, z))
-
-
 static func _gun(tank: Tank, gun: Node3D, m: Dictionary) -> void:
 	# Mantlet: a tapered armour block around the gun root.
 	var mant := func(w: float, h: float, z: float) -> PackedVector3Array:
@@ -313,64 +284,19 @@ static func _gun(tank: Tank, gun: Node3D, m: Dictionary) -> void:
 		[0.2, -0.55, -1.3], [0.15, -1.3, -1.95], [0.22, -1.95, -2.55], [0.15, -2.55, -(L - 0.6)],
 	]
 	for s in sections:
-		tank.add_mesh(gun, MeshUtil.loft([_octagon(s[0], s[1]), _octagon(s[0], s[2])]), Vector3.ZERO, m.metal)
+		tank.add_mesh(gun, MeshUtil.loft([ModelKit.octagon(s[0], s[1]), ModelKit.octagon(s[0], s[2])]), Vector3.ZERO, m.metal)
 	# Chamfers on the fume extractor.
-	tank.add_mesh(gun, MeshUtil.loft([_octagon(0.15, -1.85), _octagon(0.22, -1.95)]), Vector3.ZERO, m.metal)
-	tank.add_mesh(gun, MeshUtil.loft([_octagon(0.22, -2.55), _octagon(0.15, -2.65)]), Vector3.ZERO, m.metal)
+	tank.add_mesh(gun, MeshUtil.loft([ModelKit.octagon(0.15, -1.85), ModelKit.octagon(0.22, -1.95)]), Vector3.ZERO, m.metal)
+	tank.add_mesh(gun, MeshUtil.loft([ModelKit.octagon(0.22, -2.55), ModelKit.octagon(0.15, -2.65)]), Vector3.ZERO, m.metal)
 	# Painted bands like the reference: blue, white, blue.
 	for b in [[-2.8, -3.1, "paint"], [-3.1, -3.3, "white"], [-3.7, -3.95, "paint"]]:
-		tank.add_mesh(gun, MeshUtil.loft([_octagon(0.158, b[0]), _octagon(0.158, b[1])]), Vector3.ZERO, m[b[2]])
+		tank.add_mesh(gun, MeshUtil.loft([ModelKit.octagon(0.158, b[0]), ModelKit.octagon(0.158, b[1])]), Vector3.ZERO, m[b[2]])
 	# Muzzle brake: chunky octagon with dark slots on each side.
 	var mb0 := -(L - 0.6)
-	tank.add_mesh(gun, MeshUtil.loft([_octagon(0.2, mb0), _octagon(0.27, mb0 - 0.08), _octagon(0.27, -L + 0.05), _octagon(0.22, -L)]), Vector3.ZERO, m.metal)
+	tank.add_mesh(gun, MeshUtil.loft([ModelKit.octagon(0.2, mb0), ModelKit.octagon(0.27, mb0 - 0.08), ModelKit.octagon(0.27, -L + 0.05), ModelKit.octagon(0.22, -L)]), Vector3.ZERO, m.metal)
 	for side: float in [-1.0, 1.0]:
 		for k in 3:
 			tank.add_box(gun, Vector3(0.04, 0.2, 0.09), Vector3(side * 0.255, 0, mb0 - 0.14 - k * 0.14), m.wheel)
-	tank.add_mesh(gun, MeshUtil.loft([_octagon(0.13, -L + 0.01), _octagon(0.13, -L - 0.005)]), Vector3.ZERO, m.wheel)
+	tank.add_mesh(gun, MeshUtil.loft([ModelKit.octagon(0.13, -L + 0.01), ModelKit.octagon(0.13, -L - 0.005)]), Vector3.ZERO, m.wheel)
 
 
-# ---------------------------------------------------------------- helpers
-
-## A box built as a loft, so it can share a merged mesh with the lofted camo parts
-## (BoxMesh and loft surfaces must not be mixed in one merge group).
-static func _lbox(tank: Tank, parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> void:
-	var h := size * 0.5
-	var r := func(z: float) -> PackedVector3Array:
-		return MeshUtil.ring(PackedVector2Array([Vector2(-h.x, -h.y), Vector2(h.x, -h.y), Vector2(h.x, h.y), Vector2(-h.x, h.y)]),
-			Vector3.RIGHT, Vector3.UP, pos + Vector3(0, 0, z))
-	tank.add_mesh(parent, MeshUtil.loft([r.call(-h.z), r.call(h.z)]), Vector3.ZERO, mat)
-
-static func _tex_mat(tex: Texture2D, scale: float, rough: float, metal: float) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_texture = tex
-	mat.uv1_triplanar = true
-	mat.uv1_scale = Vector3(scale, scale, scale)
-	mat.roughness = rough
-	mat.metallic = metal
-	mat.metallic_specular = 0.5
-	return mat
-
-
-static func _decal_mat(tex: Texture2D) -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_texture = tex
-	mat.albedo_color = Color(0.92, 0.92, 0.9)
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-	mat.alpha_scissor_threshold = 0.5
-	mat.roughness = 0.6
-	return mat
-
-
-## A flat decal quad facing `normal`, a hair off the surface. Text reads front-to-back
-## along the tank on either side (flipped on the left so it is never mirrored).
-static func _decal(tank: Tank, parent: Node3D, pos: Vector3, normal: Vector3, size: Vector2, mat: Material, side: float) -> void:
-	var q := QuadMesh.new()
-	q.size = size
-	var mi := tank.add_mesh(parent, q, pos + normal * 0.012, mat)
-	# QuadMesh faces +Z; turn it so +Z points along the normal with +X running toward the rear on
-	# the right side and toward the front on the left side, which keeps the text readable.
-	var zax := normal.normalized()
-	var xax := Vector3(0, 0, side * -1.0)
-	xax = (xax - zax * xax.dot(zax)).normalized()
-	var yax := zax.cross(xax).normalized()
-	mi.basis = Basis(xax, yax, zax)

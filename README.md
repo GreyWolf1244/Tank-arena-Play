@@ -18,6 +18,12 @@ Each tank has a **Power Play** (charges, fire with F) and a **Perk** (passive, t
   - Perk *Veteran at this*: at 30% HP, +15% armor and speed for 8 s (once per life).
   - Model: `scripts/tank/models/strongarm_model.gd`; textures from `tools/gen_tank_textures.py` (camo per team, panel normal map, tracks, emblem, hull numbers).
 
+
+### Wasp (light)
+HP 1300, damage 180, reload 1.5 s, top speed 70 km/h (Daniel's numbers). Hark's picks: pen 210 mm, hull armour 70/45/30, turret 110/60/40, roofs 20 mm, hull turn 80°/s, traverse 85°/s.
+- **Power Play: Swarm of Angry Bees** (charges over 20 s). Launches an autonomous drone that circles above your current target (the last enemy you hit, else the one nearest your aim) and shoots down at its thin roof, then dives in and self-destructs (up to 160 blast damage) after 10 s.
+- **Perk: Speed Demon.** Each penetrating gun hit gives a Speed Mark for 5 s: +10% top speed and -10% reload each, max 3. Drone hits don't count.
+
 ## Controls
 | Input | Action |
 |---|---|

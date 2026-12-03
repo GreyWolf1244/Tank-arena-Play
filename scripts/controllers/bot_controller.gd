@@ -55,6 +55,8 @@ func _ready() -> void:
 			_angle_offset = deg_to_rad(25.0) # angle the hull to bounce shots
 		"brawler":
 			_preferred_range = 18.0
+		"light":
+			_preferred_range = 38.0
 		"support":
 			_preferred_range = 55.0
 		_:
@@ -368,6 +370,8 @@ func _want_ability() -> bool:
 		"strongarm":
 			# Spend the marks when there's something to shoot at.
 			return target != null and d < 140.0
+		"wasp":
+			return target != null and d < 110.0
 	return false
 
 

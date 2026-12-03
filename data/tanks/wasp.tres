@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="TankData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/tank/tank_data.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+display_name = "Wasp"
+role = "Light"
+hull_size = Vector3(3.4, 1.15, 5.4)
+turret_size = Vector3(2.2, 0.78, 2.6)
+turret_offset_z = 0.3
+barrel_length = 3.6
+barrel_radius = 0.12
+body_color = Color(0.98, 0.75, 0.1, 1)
+model = "wasp"
+gun_pivot = Vector3(0, 0.48, -1.1)
+max_hp = 1300
+forward_speed = 19.44
+reverse_speed = 10.0
+acceleration = 24.0
+hull_turn_rate = 80.0
+turret_traverse = 85.0
+gun_elevation = 18.0
+gun_depression = 9.0
+reload_time = 1.5
+shell_damage = 180
+shell_penetration = 210.0
+shell_caliber = 85.0
+shell_speed = 320.0
+base_dispersion = 0.4
+aim_time = 1.3
+move_bloom = 1.2
+traverse_bloom = 0.8
+armor_hull_front = 70.0
+armor_hull_lower = 60.0
+armor_hull_side = 45.0
+armor_hull_rear = 30.0
+armor_hull_roof = 20.0
+armor_turret_front = 110.0
+armor_turret_side = 60.0
+armor_turret_rear = 40.0
+armor_turret_roof = 20.0

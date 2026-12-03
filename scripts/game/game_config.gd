@@ -9,7 +9,10 @@ const MODE_TDM := "tdm"
 ## Tank files, in menu order. Strongarm is the starter tank; more join as they are designed.
 const TANKS: Array = [
 	"res://data/tanks/strongarm.tres",
+	"res://data/tanks/wasp.tres",
 ]
+## Hull number (index into textures/tanks/numbers.png) each tank wears when the player drives it.
+const PLAYER_NUMBERS := {"strongarm": 0, "wasp": 1}
 ## Bot personalities handed out by slot, so a team of the same tank still plays differently.
 const BOT_ROLES: Array = ["capture", "flank", "capture", "capture", "flank"]
 

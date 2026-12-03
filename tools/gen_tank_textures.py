@@ -70,20 +70,26 @@ def camo_cells(n=1024, seed=7):
     return out
 
 
-def camo(team, name, n=1024):
+def camo(team, name, n=1024, base=(0.14, 0.15, 0.17), white=(0.8, 0.81, 0.8), wide=False, seed=7):
     """Gunmetal base with hard-edged diagonal blue (or red) and white bands, broken up by
     angular regions so they read as painted chevrons rather than endless stripes."""
     ys, xs = np.mgrid[0:n, 0:n] / n
-    region = camo_cells(n, seed=7)
+    region = camo_cells(n, seed=seed)
     u1 = (1 * xs + 2 * ys) % 1.0
     u2 = (2 * xs - 1 * ys + 0.37) % 1.0
     u = np.where(region == 1, u2, u1)
     on = region != 0
-    gun = np.array([0.14, 0.15, 0.17])
-    white = np.array([0.8, 0.81, 0.8])
+    gun = np.array(base)
+    white = np.array(white)
     col = np.broadcast_to(gun, (n, n, 3)).copy()
-    blue_band = ((u > 0.04) & (u < 0.22)) | ((u > 0.58) & (u < 0.65))
-    white_band = ((u > 0.24) & (u < 0.3)) | ((u > 0.67) & (u < 0.7))
+    if wide:
+        # Hazard style: broad bands with a thin second stripe (Wasp).
+        on = region != 2
+        blue_band = ((u > 0.02) & (u < 0.3)) | ((u > 0.36) & (u < 0.42)) | ((u > 0.6) & (u < 0.72))
+        white_band = np.zeros_like(blue_band)
+    else:
+        blue_band = ((u > 0.04) & (u < 0.22)) | ((u > 0.58) & (u < 0.65))
+        white_band = ((u > 0.24) & (u < 0.3)) | ((u > 0.67) & (u < 0.7))
     col[on & blue_band] = team
     col[on & white_band] = white
     cls = np.zeros((n, n), dtype=int)
@@ -169,6 +175,28 @@ def track(n=256):
     save(col, "track.jpg")
 
 
+def wasp_emblem(n=256):
+    img = Image.new("RGBA", (n * 2, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    cx, cy = n, n * 0.5
+    w = (255, 255, 255, 255)
+    # Wings: two swept blades each side.
+    for side in (-1, 1):
+        d.polygon([(cx + side * 18, cy - 20), (cx + side * 190, cy - 96), (cx + side * 150, cy - 30), (cx + side * 30, cy + 2)], fill=w)
+        d.polygon([(cx + side * 20, cy + 4), (cx + side * 150, cy - 10), (cx + side * 120, cy + 30), (cx + side * 26, cy + 22)], fill=w)
+    # Head, thorax, striped abdomen and stinger.
+    d.ellipse([cx - 16, cy - 64, cx + 16, cy - 34], fill=w)
+    d.ellipse([cx - 22, cy - 36, cx + 22, cy + 8], fill=w)
+    d.polygon([(cx - 28, cy + 12), (cx + 28, cy + 12), (cx + 6, cy + 108), (cx - 6, cy + 108)], fill=w)
+    for k in range(3):
+        y = cy + 30 + k * 22
+        d.rectangle([cx - 30, y, cx + 30, y + 7], fill=(0, 0, 0, 0))
+    for side in (-1, 1):
+        d.line([(cx + side * 6, cy - 60), (cx + side * 30, cy - 98)], fill=w, width=5)
+    img.save(os.path.join(OUT, "emblem_wasp.png"))
+    print("wrote emblem_wasp.png")
+
+
 def emblem(n=256):
     img = Image.new("RGBA", (n * 2, n), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -215,5 +243,7 @@ if __name__ == "__main__":
     panel_normal()
     metal()
     track()
+    camo(np.array([0.95, 0.68, 0.06]), "camo_wasp.jpg", base=(0.06, 0.06, 0.07), wide=True, seed=19)
     emblem()
+    wasp_emblem()
     numbers()

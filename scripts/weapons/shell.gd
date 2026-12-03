@@ -12,6 +12,8 @@ var velocity := Vector3.ZERO
 var damage := 0
 var penetration := 0.0
 var caliber := 0.0
+var source := "" ## "" for the tank's gun, "drone" for a Wasp drone's rounds
+var tracer_scale := 1.0
 
 var _life := 0.0
 var _ricochets := 0
@@ -33,7 +35,7 @@ func setup(p_shooter: Tank, p_velocity: Vector3, d: TankData) -> void:
 func _ready() -> void:
 	var mi := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	bm.size = Vector3(0.14, 0.14, 2.2)
+	bm.size = Vector3(0.14, 0.14, 2.2) * tracer_scale
 	mi.mesh = bm
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -75,6 +77,7 @@ func _handle_hit(hit: Dictionary) -> void:
 	var info := {
 		"shooter": shooter, "target": null, "zone": "", "position": pos,
 		"result": -1, "damage": 0, "effective": 0.0, "angle": 0.0, "overmatch": false,
+		"source": source,
 	}
 	if zone != null and zone.tank != null and zone.tank.alive and zone.tank.team == shooter.team:
 		# No friendly fire: the shell passes through teammates.
