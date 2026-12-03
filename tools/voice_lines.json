@@ -1,0 +1,23 @@
+{
+  "start": ["Alright crew, engines hot. Let's roll out!", "Eyes up, everyone. Let's give this crowd a show!"],
+  "hit": ["We're taking hits, boss!", "That one rattled the paint!", "They've got us in their sights!"],
+  "bounce_in": ["Ha! Bounced right off us!", "Armor held! Keep moving!"],
+  "bounce_out": ["Bounced! Find a weak spot!", "No good, it bounced. Aim for the sides!"],
+  "kill": ["Target down! Who's next?", "Scratch one! Beautiful shooting, boss!", "That's how it's done!"],
+  "double": ["Two for two! They don't stand a chance!", "Another one! Keep 'em coming!"],
+  "low_hp": ["Boss, we're barely holding together!", "Armor's cracking! Get us to cover!"],
+  "dead": ["We're out! Hang tight, we'll be back.", "Ugh! Somebody get me another tank!"],
+  "respawn": ["Back in the fight! Let's make 'em pay.", "Fresh tank, same attitude. Let's go!"],
+  "ally_down": ["We lost one of ours!", "Ally down! Watch your flanks!"],
+  "ready": ["Power Play's charged! Hit F!", "We're charged up, boss! Hit F!"],
+  "power": ["Let 'em have it!", "Power Play, go!"],
+  "lock": ["Locks acquired! Pick one and fire!"],
+  "perk": ["Perk's kicking in! We're not done yet!"],
+  "zone_ours": ["Zone's ours! Hold it!", "We've got the zone! Dig in!"],
+  "zone_lost": ["They took the zone! Push back in!", "We lost the zone! Get in there!"],
+  "one_more": ["One more kill and it's ours!"],
+  "thirty": ["Thirty seconds! Make it count!"],
+  "win": ["It's not over until we say it's over! Oh... wait... it IS over!", "Victory! That's my crew!"],
+  "lose": ["Okay... that's not the ending I planned. Run it back?", "We'll get 'em next time, boss."],
+  "draw": ["A draw? I'll take it... this time."]
+}

@@ -90,3 +90,6 @@ Headless bot match: `godot --headless --path . res://tests/bot_sim.tscn`
 6. Match mode, HUD, garage / tank select, end screen
 7. Art and audio pass
 8. Polish and publish
+
+## Crew chief voice
+A confident crew chief talks over the radio when things happen to you: taking hits, shots bouncing, kills and double kills, low HP, getting knocked out and respawning, allies lost, Power Play charged and used, perk triggers, HAMR-9 locks, zone captured or lost, one kill from winning, 30 seconds left, and win, loss or draw. Code: `scripts/fx/callouts.gd` (one line at a time, per-line cooldowns, big moments cut in). Lines: `tools/voice_lines.json`, generated with Kokoro TTS by `tools/gen_voice.py` into `audio/voice/`. Test: `tests/callout_test.tscn` (needs a display).
