@@ -156,11 +156,11 @@ func _support_buddy() -> Tank:
 
 
 func _home() -> Vector3:
-	return Vector3(0, 0, 72.0 if tank.team == 0 else -72.0)
+	return Vector3(0, 0, Arena.HOME_Z if tank.team == 0 else -Arena.HOME_Z)
 
 
 func _enemy_home() -> Vector3:
-	return Vector3(0, 0, -72.0 if tank.team == 0 else 72.0)
+	return Vector3(0, 0, -Arena.HOME_Z if tank.team == 0 else Arena.HOME_Z)
 
 
 # ---------------------------------------------------------------- movement
@@ -188,7 +188,7 @@ func _move(delta: float) -> void:
 				_go(zp, 1.0)
 		State.ROAM:
 			var side := 1.0 if (tank.get_instance_id() % 2) == 0 else -1.0
-			var lane := Vector3(side * 70.0, 0, 0)
+			var lane := Vector3(side * Arena.FLANK_X, 0, 0)
 			if tank.global_position.distance_to(lane) < 10.0:
 				_flank_done = true
 			_go(lane, 1.0)

@@ -41,7 +41,7 @@ func _process(_delta: float) -> void:
 		over.far = 1500.0
 		over.fov = 70.0
 		add_child(over)
-		over.look_at_from_position(Vector3(70, 48, 118), Vector3(0, 0, -15), Vector3.UP)
+		over.look_at_from_position(Vector3(-100, 62, 150), Vector3(0, 0, 5), Vector3.UP)
 		over.make_current()
 		cam.process_mode = Node.PROCESS_MODE_DISABLED
 		main.hud.visible = false
