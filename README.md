@@ -90,3 +90,6 @@ Headless bot match: `godot --headless --path . res://tests/bot_sim.tscn`
 6. Match mode, HUD, garage / tank select, end screen
 7. Art and audio pass
 8. Polish and publish
+
+## Crew chief voice
+A crew chief calls out over the radio when you take a hit, knock out an enemy, capture or lose the zone, use your Power Play, or your Perk kicks in. Code: `scripts/fx/callouts.gd` (one line at a time, cooldowns per line). Clips: `audio/voice/<event>_<n>.ogg`; drop in more files with these names to add lines (hit, kill, zone_ours, zone_lost, power, perk, plus start, bounce_in, bounce_out, double, low_hp, dead, respawn, ally_down, ready, lock, one_more, thirty, win, lose, draw). Test: `tests/callout_test.tscn` (needs a display).

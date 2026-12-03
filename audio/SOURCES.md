@@ -14,3 +14,6 @@ Every sound in the game is royalty-free. Primary source: Pixabay (Pixabay Conten
 | drum_spin.ogg | HAMR-9 barrel drum spinning after a shot (first 0.45 s, faded) | [Mechanical Robotic Motor by freesound_community](https://pixabay.com/sound-effects/film-special-effects-mechanical-robotic-motor-37130/) | Pixabay Content License |
 
 Converted to mono OGG Vorbis with ffmpeg (loudness-normalised). Downloaded 2026-12-03.
+
+## Crew chief voice (audio/voice/)
+- hit_1, kill_1, zone_ours_1, zone_lost_1, power_1, perk_1: voice clips generated in ElevenLabs (custom "Tank Commander - Female" voice) and supplied by Daniel on 2026-12-03. Trimmed and normalised to -14 LUFS.
