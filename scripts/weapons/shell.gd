@@ -20,6 +20,9 @@ var _ricochets := 0
 var _exclude: Array[RID] = []
 var _color := Color.WHITE
 
+static var _tracer_meshes := {}
+static var _tracer_mats := {}
+
 
 func setup(p_shooter: Tank, p_velocity: Vector3, d: TankData) -> void:
 	shooter = p_shooter
@@ -33,14 +36,20 @@ func setup(p_shooter: Tank, p_velocity: Vector3, d: TankData) -> void:
 
 
 func _ready() -> void:
+	# Shared mesh and material per size/colour: thousands of shells, a handful of resources.
 	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.14, 0.14, 2.2) * tracer_scale
-	mi.mesh = bm
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = _color
-	mi.material_override = mat
+	if not _tracer_meshes.has(tracer_scale):
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.14, 0.14, 2.2) * tracer_scale
+		_tracer_meshes[tracer_scale] = bm
+	mi.mesh = _tracer_meshes[tracer_scale]
+	if not _tracer_mats.has(_color):
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_color = _color
+		_tracer_mats[_color] = mat
+	mi.material_override = _tracer_mats[_color]
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = Vector3(0, 0, 1.1) # tracer trails behind the tip
 	add_child(mi)
 

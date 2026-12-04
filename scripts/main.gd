@@ -75,6 +75,42 @@ func _ready() -> void:
 
 	Events.shell_hit.connect(_on_shell_hit)
 
+	var q := Quality.new()
+	q.name = "Quality"
+	add_child(q)
+	_warm_up_shaders()
+
+
+## The browser compiles each kind of material the first time it's drawn, which shows up as a
+## hitch the first time something explodes. Draw one of each, tiny, right in front of the
+## camera on the first frames so that happens during the match start instead.
+func _warm_up_shaders() -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		await get_tree().process_frame
+		cam = get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var p := cam.global_position - cam.global_basis.z * 3.0
+	Effects.flash(arena, p, Color(1, 1, 1, 0.01), 0.02, 0.3)
+	Effects.floating_text(arena, p, ".", Color(1, 1, 1, 0.01), 8)
+	var s := Shell.new()
+	s.setup(player, Vector3.ZERO, player.data)
+	s.set_physics_process(false)
+	arena.add_child(s)
+	s.global_position = p
+	s.scale = Vector3.ONE * 0.01
+	var m := Missile.new()
+	m.owner_tank = player
+	m.set_physics_process(false)
+	arena.add_child(m)
+	m.global_position = p
+	m.scale = Vector3.ONE * 0.01
+	m.visible = true
+	for i in 3:
+		await get_tree().process_frame
+	s.queue_free()
+	m.queue_free()
 
 func _spawn_tank(data: TankData, team: int, xform: Transform3D, number := 0) -> Tank:
 	var t := Tank.new()

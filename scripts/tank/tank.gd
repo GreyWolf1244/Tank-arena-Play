@@ -539,8 +539,13 @@ func _build() -> void:
 	parts.append_array(extra_parts)
 	for part: Node3D in parts:
 		var mine: Array = _visual_meshes.filter(func(m: MeshInstance3D) -> bool: return m.get_parent() == part)
-		merged.append_array(MeshUtil.merge_meshes(part, mine))
+		merged.append_array(MeshUtil.merge_meshes(part, mine, [_paint_mat, _body_mat, _trim_mat, _accent_mat, _track_mat]))
 	_visual_meshes = merged
+	# Small details (decals, tail lights) aren't visible from far away: skip drawing them.
+	for mi in merged:
+		var m := mi.material_override as BaseMaterial3D
+		if m != null and (m.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR or m == _accent_mat):
+			mi.visibility_range_end = 90.0
 
 
 func _placeholder_hull(s: Vector3, y0: float, y1: float, hz: float, run: float, ym: float) -> void:

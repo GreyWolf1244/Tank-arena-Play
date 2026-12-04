@@ -136,10 +136,19 @@ const MERGE_FORMAT_MASK := Mesh.ARRAY_FORMAT_NORMAL | Mesh.ARRAY_FORMAT_TEX_UV |
 ## Merges MeshInstance3D nodes into one per material (and shadow setting and vertex format),
 ## so the renderer issues one draw call per group. `root` is the node the merged meshes are
 ## added to; transforms are taken relative to it. Returns the new MeshInstance3Ds.
-static func merge_meshes(root: Node3D, list: Array) -> Array[MeshInstance3D]:
+##
+## Plain-colour materials (no texture, no emission, opaque; not listed in `keep`) are folded
+## into ONE vertex-coloured mesh per root, so a tank's wheels, hubs, stripes, glass and so on
+## cost a single draw call instead of one each. `keep` lists materials that change at runtime
+## (e.g. a tank's paint that darkens on death) and must stay separate.
+static func merge_meshes(root: Node3D, list: Array, keep: Array = []) -> Array[MeshInstance3D]:
 	var groups := {}
+	var flat: Array = []
 	for mi: MeshInstance3D in list:
 		if mi.mesh == null or mi.material_override == null:
+			continue
+		if _is_flat(mi.material_override) and not keep.has(mi.material_override) and _has_normals(mi.mesh):
+			flat.append(mi)
 			continue
 		var key := [mi.material_override, mi.cast_shadow, _format_sig(mi.mesh)]
 		if not groups.has(key):
@@ -168,7 +177,109 @@ static func merge_meshes(root: Node3D, list: Array) -> Array[MeshInstance3D]:
 			mi.queue_free()
 		root.add_child(merged)
 		out.append(merged)
+	if flat.size() >= 2:
+		out.append(_merge_flat(root, flat, inv))
+	elif flat.size() == 1:
+		out.append(flat[0])
 	return out
+
+
+static var _flat_mat: StandardMaterial3D
+
+## The one material every flat-colour merged mesh uses (colour comes from the vertices).
+static func flat_material() -> StandardMaterial3D:
+	if _flat_mat == null:
+		_flat_mat = StandardMaterial3D.new()
+		_flat_mat.vertex_color_use_as_albedo = true
+		_flat_mat.roughness = 0.6
+		_flat_mat.metallic = 0.3
+		_flat_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return _flat_mat
+
+
+static func _is_flat(m: Material) -> bool:
+	var s := m as StandardMaterial3D
+	if s == null or s.get_class() != "StandardMaterial3D":
+		return false
+	return s.albedo_texture == null and not s.emission_enabled and s.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED \
+		and s.albedo_color.a >= 0.999 and not s.normal_enabled and not s.vertex_color_use_as_albedo \
+		and s.shading_mode == BaseMaterial3D.SHADING_MODE_PER_PIXEL
+
+
+static func _has_normals(mesh: Mesh) -> bool:
+	if mesh.get_surface_count() == 0 or (mesh is ArrayMesh and (mesh as ArrayMesh).surface_get_primitive_type(0) != Mesh.PRIMITIVE_TRIANGLES):
+		return false
+	var arr := mesh.surface_get_arrays(0)
+	return arr[Mesh.ARRAY_NORMAL] != null and arr[Mesh.ARRAY_NORMAL].size() > 0
+
+
+static func _merge_flat(root: Node3D, items: Array, inv: Transform3D) -> MeshInstance3D:
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var cols := PackedColorArray()
+	var idx := PackedInt32Array()
+	for mi: MeshInstance3D in items:
+		var xf: Transform3D = inv * mi.global_transform if root.is_inside_tree() else _local_to(root, mi)
+		var nb := xf.basis.inverse().transposed()
+		var col: Color = (mi.material_override as StandardMaterial3D).albedo_color
+		for surf in mi.mesh.get_surface_count():
+			var arr := mi.mesh.surface_get_arrays(surf)
+			var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var n: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+			var base := verts.size()
+			for i in v.size():
+				verts.append(xf * v[i])
+				norms.append((nb * n[i]).normalized())
+				cols.append(col)
+			var ii = arr[Mesh.ARRAY_INDEX]
+			if ii != null and ii.size() > 0:
+				for k in ii:
+					idx.append(base + k)
+			else:
+				for k in v.size():
+					idx.append(base + k)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = norms
+	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var merged := MeshInstance3D.new()
+	merged.mesh = am
+	merged.material_override = flat_material()
+	merged.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	merged.name = "MergedFlat"
+	for mi: MeshInstance3D in items:
+		mi.get_parent().remove_child(mi)
+		mi.queue_free()
+	root.add_child(merged)
+	return merged
+
+
+## Replaces materials that are identical in every saved property with one shared instance,
+## so merge_meshes can put their meshes in one group. Only for static scenery.
+static func dedupe_materials(list: Array) -> void:
+	var seen := {}
+	for mi: MeshInstance3D in list:
+		var m := mi.material_override
+		if m == null:
+			continue
+		var key := _mat_key(m)
+		if seen.has(key):
+			mi.material_override = seen[key]
+		else:
+			seen[key] = m
+
+
+static func _mat_key(m: Material) -> String:
+	var parts := PackedStringArray([m.get_class()])
+	for p in m.get_property_list():
+		if p.usage & PROPERTY_USAGE_STORAGE and p.name != "resource_name" and p.name != "resource_path":
+			var v = m.get(p.name)
+			parts.append(str(v.get_instance_id()) if v is Object else str(v))
+	return "|".join(parts)
 
 
 ## Transform of `n` relative to its ancestor `root`, for nodes not yet in the tree.

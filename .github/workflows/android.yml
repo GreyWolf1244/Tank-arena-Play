@@ -70,10 +70,14 @@ jobs:
           GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ github.workspace }}/android/debug.keystore
           GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
           GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+          # Release build (much faster than debug); signed with the same key so it installs over.
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ github.workspace }}/android/debug.keystore
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: android
         run: |
           mkdir -p build/android
           ~/godot-cache/godot --headless --path . --import || true
-          ~/godot-cache/godot --headless --path . --export-debug "Android" build/android/TankArena.apk
+          ~/godot-cache/godot --headless --path . --export-release "Android" build/android/TankArena.apk
           ls -la build/android
           test -s build/android/TankArena.apk
 

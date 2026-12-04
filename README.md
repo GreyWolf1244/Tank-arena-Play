@@ -107,3 +107,10 @@ left thumb = floating drive stick, drag the right side to aim, FIRE (hold, drag 
 SIGHT (toggle), POWER (Power Play), ZOOM (cycle), II = pause. `TOUCH_TEST=1` forces them on desktop;
 `tests/touch_test.tscn` checks them. The APK is signed with the committed debug key (`android/debug.keystore`),
 so new builds install over old ones.
+
+## Performance
+- Static arena meshes are merged per material, after identical materials are de-duplicated; plain-colour parts (arena and tanks) fold into one vertex-coloured mesh (`MeshUtil.merge_meshes`). A match went from about 540 to about 285 draw calls.
+- `scripts/game/quality.gd` turns quality down automatically when a device can't hold 50 fps: MSAA goes off first, then the 3D resolution drops to 85%, 72% and 60%. Phones start at 85%. The level carries over between matches. Set `QUALITY=n` to force a level.
+- HiDPI rendering is off in the browser, and physics runs at most 3 steps per frame. Each kind of effect is drawn once when a match starts, so shaders compile then instead of during the first fight.
+- `tests/perf_probe.tscn` plays a real match and prints fps, script time and draw calls every second (`HIDE=hud|tanks|arena` shows what each part costs).
+- The Android APK is a release build.

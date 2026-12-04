@@ -1317,6 +1317,7 @@ func _merge_static() -> void:
 			stack.append(ch)
 		if n is MeshInstance3D:
 			all.append(n)
+	MeshUtil.dedupe_materials(all)
 	MeshUtil.merge_meshes(self, all)
 
 
