@@ -1,10 +1,9 @@
 class_name MainMenu
 extends Control
-## Main menu: pick a tank and a game mode, then deploy. Built in code like the rest of the UI.
+## Main menu: a 3D garage (Garage) with the selected tank on a pad and a slowly circling
+## camera. Tank list on the left, stats top right, mode selector + PLAY bottom right.
 
 const CYAN := Color(0.3, 0.9, 1.0)
-const BG_TOP := Color(0.04, 0.07, 0.13)
-const BG_BOTTOM := Color(0.09, 0.13, 0.22)
 const PANEL := Color(0.08, 0.11, 0.18, 0.92)
 const TANK_BLURB := {
 	"commander": "Heavy/Assault, 1800 HP.  Eat This: charges over time and faster with hits; F loads a volley, and your next shot fires three shells.  Who needs a bullseye?: land 3 hits within 7 s and six HE rockets (90 each) launch from the roof pods.",
@@ -14,134 +13,254 @@ const TANK_BLURB := {
 }
 
 var _tank_buttons: Array[Button] = []
-var _mode_buttons: Array[Button] = []
 var _tanks: Array[TankData] = []
-var _detail: RichTextLabel
+var _mode_index := 0
+var _garage: Garage
+var _name_label: Label
+var _role_label: Label
+var _bars := {}
+var _bar_values := {}
+var _abilities: RichTextLabel
+var _mode_name: Label
 var _mode_desc: Label
+
+## Stat bars: label, getter, and whether lower is better. Bars are scaled to the best tank.
+const STATS: Array = [
+	["HP", "max_hp", false],
+	["DAMAGE", "shell_damage", false],
+	["RELOAD", "reload_time", true],
+	["SPEED", "forward_speed", false],
+	["PENETRATION", "shell_penetration", false],
+]
 
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().paused = false
 	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for p in GameConfig.TANKS:
 		_tanks.append(load(p))
+	_garage = Garage.new()
+	_garage.name = "Garage"
+	add_child(_garage)
 	_build()
 	_select_tank(_index_of(GameConfig.tank_path))
 	_select_mode(0 if GameConfig.mode == GameConfig.MODE_ZONE else 1)
 
 
 func _build() -> void:
-	var bg := TextureRect.new()
-	var grad := Gradient.new()
-	grad.set_color(0, BG_TOP)
-	grad.set_color(1, BG_BOTTOM)
-	var gt := GradientTexture2D.new()
-	gt.gradient = grad
-	gt.fill_from = Vector2(0, 0)
-	gt.fill_to = Vector2(0, 1)
-	bg.texture = gt
-	bg.stretch_mode = TextureRect.STRETCH_SCALE
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(bg)
+	# Soft dark edges so the white text reads over the bright garage.
+	add_child(_shade(Control.PRESET_LEFT_WIDE, Vector2(520, 0), true))
+	add_child(_shade(Control.PRESET_BOTTOM_WIDE, Vector2(0, 220), false))
 
-	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	for side in ["left", "right"]:
-		margin.add_theme_constant_override("margin_" + side, 60)
-	margin.add_theme_constant_override("margin_top", 36)
-	margin.add_theme_constant_override("margin_bottom", 30)
-	add_child(margin)
-
-	# Everything but DEPLOY sits in a scroll area, so the button stays on screen at any
-	# window size (the canvas also scales with the window; see project.godot stretch).
-	var outer := VBoxContainer.new()
-	outer.add_theme_constant_override("separation", 12)
-	margin.add_child(outer)
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	outer.add_child(scroll)
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 18)
-	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(col)
-
+	# Title, top left.
+	var title_box := VBoxContainer.new()
+	title_box.position = Vector2(48, 30)
+	title_box.add_theme_constant_override("separation", -6)
+	add_child(title_box)
 	var title := Label.new()
 	title.text = "TANK ARENA"
-	title.add_theme_font_size_override("font_size", 64)
+	title.add_theme_font_size_override("font_size", 56)
 	title.add_theme_color_override("font_color", CYAN)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(title)
+	title_box.add_child(title)
 	var sub := Label.new()
-	sub.text = "5v5 tank battles"
-	sub.add_theme_font_size_override("font_size", 18)
+	sub.text = "GARAGE"
+	sub.add_theme_font_size_override("font_size", 20)
 	sub.add_theme_color_override("font_color", Color(1, 1, 1, 0.6))
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	col.add_child(sub)
+	title_box.add_child(sub)
 
-	col.add_child(_heading("CHOOSE YOUR TANK"))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 14)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	col.add_child(row)
+	# Tank list, left side.
+	var list := VBoxContainer.new()
+	list.position = Vector2(48, 150)
+	list.add_theme_constant_override("separation", 10)
+	add_child(list)
+	list.add_child(_heading("YOUR TANKS"))
 	for i in _tanks.size():
 		var d := _tanks[i]
-		var b := _card_button("%s\n%s" % [d.display_name.to_upper(), d.role], d.body_color, Vector2(190, 92))
+		var b := _card_button("%s\n%s" % [d.display_name.to_upper(), d.role], d.body_color, Vector2(270, 66))
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.add_theme_font_size_override("font_size", 18)
 		b.pressed.connect(_select_tank.bind(i))
-		row.add_child(b)
+		list.add_child(b)
 		_tank_buttons.append(b)
+	var soon := _card_button("MORE TANKS\ncoming soon", Color(0.5, 0.5, 0.55), Vector2(270, 66))
+	soon.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	soon.add_theme_font_size_override("font_size", 18)
+	soon.disabled = true
+	soon.modulate = Color(1, 1, 1, 0.45)
+	list.add_child(soon)
 
-	var detail_panel := PanelContainer.new()
-	detail_panel.add_theme_stylebox_override("panel", _box(PANEL, Color(1, 1, 1, 0.08), 2))
-	detail_panel.custom_minimum_size = Vector2(0, 150)
-	col.add_child(detail_panel)
-	_detail = RichTextLabel.new()
-	_detail.bbcode_enabled = true
-	_detail.fit_content = true
-	_detail.scroll_active = false
-	_detail.add_theme_font_size_override("normal_font_size", 17)
-	_detail.add_theme_font_size_override("bold_font_size", 17)
-	_detail.add_theme_constant_override("line_separation", 8)
-	detail_panel.add_child(_detail)
+	# Tank info panel, top right.
+	var info := PanelContainer.new()
+	info.add_theme_stylebox_override("panel", _box(PANEL, Color(1, 1, 1, 0.1), 2))
+	info.anchor_left = 1.0
+	info.anchor_right = 1.0
+	info.offset_left = -500
+	info.offset_right = -40
+	info.offset_top = 32
+	add_child(info)
+	var ib := VBoxContainer.new()
+	ib.add_theme_constant_override("separation", 8)
+	info.add_child(ib)
+	_name_label = Label.new()
+	_name_label.add_theme_font_size_override("font_size", 40)
+	ib.add_child(_name_label)
+	_role_label = Label.new()
+	_role_label.add_theme_font_size_override("font_size", 17)
+	_role_label.add_theme_color_override("font_color", Color(1, 1, 1, 0.65))
+	ib.add_child(_role_label)
+	for st in STATS:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		var l := Label.new()
+		l.text = st[0]
+		l.custom_minimum_size = Vector2(130, 0)
+		l.add_theme_font_size_override("font_size", 15)
+		l.add_theme_color_override("font_color", Color(1, 1, 1, 0.7))
+		row.add_child(l)
+		var bar := ProgressBar.new()
+		bar.show_percentage = false
+		bar.custom_minimum_size = Vector2(200, 12)
+		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		bar.max_value = 1.0
+		bar.step = 0.0
+		bar.add_theme_stylebox_override("background", _bar_box(Color(1, 1, 1, 0.1)))
+		bar.add_theme_stylebox_override("fill", _bar_box(CYAN))
+		row.add_child(bar)
+		var v := Label.new()
+		v.custom_minimum_size = Vector2(86, 0)
+		v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		v.add_theme_font_size_override("font_size", 16)
+		row.add_child(v)
+		ib.add_child(row)
+		_bars[st[1]] = bar
+		_bar_values[st[1]] = v
+	_abilities = RichTextLabel.new()
+	_abilities.bbcode_enabled = true
+	_abilities.fit_content = true
+	_abilities.scroll_active = false
+	_abilities.custom_minimum_size = Vector2(440, 0)
+	_abilities.add_theme_font_size_override("normal_font_size", 15)
+	_abilities.add_theme_font_size_override("bold_font_size", 16)
+	_abilities.add_theme_constant_override("line_separation", 4)
+	ib.add_child(_abilities)
 
-	col.add_child(_heading("GAME MODE"))
+	# Bottom right: mode selector, then PLAY.
+	var bottom := HBoxContainer.new()
+	bottom.anchor_left = 1.0
+	bottom.anchor_right = 1.0
+	bottom.anchor_top = 1.0
+	bottom.anchor_bottom = 1.0
+	bottom.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	bottom.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bottom.offset_right = -40
+	bottom.offset_bottom = -36
+	bottom.add_theme_constant_override("separation", 14)
+	bottom.alignment = BoxContainer.ALIGNMENT_END
+	add_child(bottom)
+
+	var mode_panel := PanelContainer.new()
+	mode_panel.add_theme_stylebox_override("panel", _box(PANEL, Color(1, 1, 1, 0.12), 2))
+	mode_panel.custom_minimum_size = Vector2(380, 92)
+	bottom.add_child(mode_panel)
+	var mv := VBoxContainer.new()
+	mv.add_theme_constant_override("separation", 2)
+	mode_panel.add_child(mv)
+	var mh := Label.new()
+	mh.text = "MODE"
+	mh.add_theme_font_size_override("font_size", 13)
+	mh.add_theme_color_override("font_color", Color(1, 1, 1, 0.55))
+	mv.add_child(mh)
 	var mrow := HBoxContainer.new()
-	mrow.add_theme_constant_override("separation", 14)
-	mrow.alignment = BoxContainer.ALIGNMENT_CENTER
-	col.add_child(mrow)
-	for i in GameConfig.MODES.size():
-		var b := _card_button(GameConfig.MODES[i][1], CYAN, Vector2(300, 56))
-		b.pressed.connect(_select_mode.bind(i))
-		mrow.add_child(b)
-		_mode_buttons.append(b)
+	mrow.add_theme_constant_override("separation", 8)
+	mv.add_child(mrow)
+	var prev := _arrow_button("<")
+	prev.pressed.connect(func() -> void: _select_mode(_mode_index - 1))
+	mrow.add_child(prev)
+	_mode_name = Label.new()
+	_mode_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_mode_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_mode_name.add_theme_font_size_override("font_size", 22)
+	mrow.add_child(_mode_name)
+	var nxt := _arrow_button(">")
+	nxt.pressed.connect(func() -> void: _select_mode(_mode_index + 1))
+	mrow.add_child(nxt)
 	_mode_desc = Label.new()
+	_mode_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_mode_desc.custom_minimum_size = Vector2(350, 0)
 	_mode_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_mode_desc.add_theme_font_size_override("font_size", 17)
-	_mode_desc.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
-	col.add_child(_mode_desc)
+	_mode_desc.add_theme_font_size_override("font_size", 13)
+	_mode_desc.add_theme_color_override("font_color", Color(1, 1, 1, 0.6))
+	mv.add_child(_mode_desc)
 
-	var deploy := Button.new()
-	deploy.text = "DEPLOY"
-	deploy.custom_minimum_size = Vector2(320, 64)
-	deploy.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	deploy.add_theme_font_size_override("font_size", 30)
-	deploy.add_theme_color_override("font_color", Color(0.02, 0.05, 0.1))
-	deploy.add_theme_color_override("font_hover_color", Color(0.02, 0.05, 0.1))
-	deploy.add_theme_color_override("font_pressed_color", Color(0.02, 0.05, 0.1))
-	deploy.add_theme_stylebox_override("normal", _box(CYAN, CYAN, 0))
-	deploy.add_theme_stylebox_override("hover", _box(CYAN.lightened(0.3), CYAN, 0))
-	deploy.add_theme_stylebox_override("pressed", _box(CYAN.darkened(0.2), CYAN, 0))
-	deploy.add_theme_stylebox_override("focus", _box(Color(0, 0, 0, 0), Color.WHITE, 2))
-	deploy.pressed.connect(_deploy)
-	outer.add_child(deploy)
+	var play := Button.new()
+	play.text = "PLAY"
+	play.custom_minimum_size = Vector2(250, 92)
+	play.add_theme_font_size_override("font_size", 38)
+	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		play.add_theme_color_override(k, Color(0.02, 0.05, 0.1))
+	play.add_theme_stylebox_override("normal", _box(CYAN, CYAN, 0))
+	play.add_theme_stylebox_override("hover", _box(CYAN.lightened(0.3), CYAN, 0))
+	play.add_theme_stylebox_override("pressed", _box(CYAN.darkened(0.2), CYAN, 0))
+	play.add_theme_stylebox_override("focus", _box(CYAN, Color.WHITE, 3))
+	play.pressed.connect(_deploy)
+	bottom.add_child(play)
+
+	# Controls hint, bottom left.
 	var hint := Label.new()
 	hint.text = "Left thumb drive   Drag right side aim   FIRE / SIGHT / POWER buttons" if GameInput.touch_mode \
 		else "WASD drive   Mouse aim   LMB fire   RMB or Left Shift sight   F ability"
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.anchor_top = 1.0
+	hint.anchor_bottom = 1.0
+	hint.offset_left = 48
+	hint.offset_top = -60
 	hint.add_theme_font_size_override("font_size", 15)
-	hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.45))
-	outer.add_child(hint)
+	hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.5))
+	add_child(hint)
+
+
+func _shade(preset: int, min_size: Vector2, horizontal: bool) -> TextureRect:
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0, 0, 0, 0.6))
+	grad.set_color(1, Color(0, 0, 0, 0.0))
+	var gt := GradientTexture2D.new()
+	gt.gradient = grad
+	gt.width = 64
+	gt.height = 64
+	gt.fill_from = Vector2(0, 0) if horizontal else Vector2(0, 1)
+	gt.fill_to = Vector2(1, 0) if horizontal else Vector2(0, 0)
+	var r := TextureRect.new()
+	r.texture = gt
+	r.stretch_mode = TextureRect.STRETCH_SCALE
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.set_anchors_preset(preset)
+	r.custom_minimum_size = min_size
+	if horizontal:
+		r.offset_right = min_size.x
+	else:
+		r.offset_top = -min_size.y
+	return r
+
+
+func _arrow_button(t: String) -> Button:
+	var b := Button.new()
+	b.text = t
+	b.custom_minimum_size = Vector2(44, 40)
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", 22)
+	b.add_theme_stylebox_override("normal", _box(Color(1, 1, 1, 0.08), CYAN.darkened(0.3), 2))
+	b.add_theme_stylebox_override("hover", _box(Color(1, 1, 1, 0.16), CYAN, 2))
+	b.add_theme_stylebox_override("pressed", _box(CYAN.darkened(0.6), CYAN, 2))
+	return b
+
+
+func _bar_box(c: Color) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = c
+	s.set_corner_radius_all(4)
+	return s
 
 
 func _heading(text: String) -> Label:
@@ -193,22 +312,37 @@ func _select_tank(i: int) -> void:
 		_tank_buttons[k].button_pressed = k == i
 	GameConfig.tank_path = GameConfig.TANKS[i]
 	var d := _tanks[i]
+	_garage.show_tank(d, GameConfig.PLAYER_NUMBERS.get(d.display_name.to_lower(), 0))
+	_name_label.text = d.display_name.to_upper()
+	_name_label.add_theme_color_override("font_color", d.body_color.lerp(Color.WHITE, 0.25))
+	_role_label.text = "%s     Armor %d / %d / %d mm" % [d.role, int(d.armor_hull_front), int(d.armor_hull_side), int(d.armor_hull_rear)]
+	for st in STATS:
+		var key: String = st[1]
+		var v: float = d.get(key)
+		var best := 0.0
+		for t in _tanks:
+			var tv: float = t.get(key)
+			best = maxf(best, (1.0 / tv) if st[2] else tv)
+		_bars[key].value = (((1.0 / v) if st[2] else v) / best) if best > 0.0 else 0.0
+		var txt := ""
+		match key:
+			"reload_time": txt = "%.1f s" % v
+			"forward_speed": txt = "%d km/h" % int(v * 3.6)
+			"shell_penetration": txt = "%d mm" % int(v)
+			_: txt = "%d" % int(v)
+		_bar_values[key].text = txt
 	var info: Array = AbilityKit.INFO.get(d.display_name.to_lower(), ["-", "-", 0.0])
-	var hex := d.body_color.to_html(false)
-	_detail.text = (
-		"[b][color=#%s]%s[/color][/b]  -  %s\n" % [hex, d.display_name.to_upper(), d.role]
-		+ "HP [b]%d[/b]     Top speed [b]%d km/h[/b]     Damage [b]%d[/b]     Reload [b]%.1f s[/b]     Penetration [b]%d mm[/b]\n" % [d.max_hp, int(d.forward_speed * 3.6), d.shell_damage, d.reload_time, int(d.shell_penetration)]
-		+ "Armor  hull front [b]%d[/b] / side [b]%d[/b] / rear [b]%d[/b] mm     turret front [b]%d[/b] mm\n" % [int(d.armor_hull_front), int(d.armor_hull_side), int(d.armor_hull_rear), int(d.armor_turret_front)]
-		+ "Power Play (F): [b][color=#4de6ff]%s[/color][/b]     Perk: [b]%s[/b]\n" % [info[0], info[1]]
+	_abilities.text = (
+		"[b][color=#4de6ff]POWER PLAY (F): %s[/color][/b]\n[b]PERK: %s[/b]\n" % [info[0], info[1]]
 		+ "[color=#ffffffaa]%s[/color]" % TANK_BLURB.get(d.display_name.to_lower(), "")
 	)
 
 
 func _select_mode(i: int) -> void:
-	for k in _mode_buttons.size():
-		_mode_buttons[k].button_pressed = k == i
-	GameConfig.mode = GameConfig.MODES[i][0]
-	_mode_desc.text = GameConfig.MODES[i][2]
+	_mode_index = wrapi(i, 0, GameConfig.MODES.size())
+	GameConfig.mode = GameConfig.MODES[_mode_index][0]
+	_mode_name.text = GameConfig.MODES[_mode_index][1]
+	_mode_desc.text = GameConfig.MODES[_mode_index][2]
 
 
 func _deploy() -> void:

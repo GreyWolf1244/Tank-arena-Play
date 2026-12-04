@@ -114,3 +114,6 @@ so new builds install over old ones.
 - HiDPI rendering is off in the browser, and physics runs at most 3 steps per frame. Each kind of effect is drawn once when a match starts, so shaders compile then instead of during the first fight.
 - `tests/perf_probe.tscn` plays a real match and prints fps, script time and draw calls every second (`HIDE=hud|tanks|arena` shows what each part costs).
 - The Android APK is a release build.
+
+## Main menu (garage)
+The menu is a 3D garage (`scripts/ui/garage.gd`). Your tank sits on a turntable pad while the camera slowly circles it. The tank list is on the left, stats and abilities are top right, and the mode selector and PLAY are bottom right (`scripts/ui/main_menu.gd`). To render it: `tests/menu_shot.tscn`, with `TANK=<id>` and `GARAGE_ANGLE=<rad>` to choose the tank and camera angle.
