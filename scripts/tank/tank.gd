@@ -45,6 +45,9 @@ var reload_left := 0.0
 var reload_total := 0.01 ## length of the reload in progress (for the HUD)
 var ammo := 1 ## rounds left in the clip
 var clip_reloading := false
+var _volley_left := 0 ## Commander Eat This: shells still to fire in this volley
+var _volley_t := 0.0
+var _volley_disp := 0.0 ## volley follow-ups keep the first shot's accuracy
 var extra_parts: Array[Node3D] = [] ## extra moving visual nodes a model adds (merged like the gun)
 var dispersion := 0.0 ## current accuracy cone in radians
 var armor_rids: Array[RID] = []
@@ -120,7 +123,14 @@ func _physics_process(delta: float) -> void:
 		if clip_reloading and reload_left <= 0.0:
 			_finish_clip()
 		var gun_blocked := kit != null and kit.blocks_gun()
-		if intent.fire and reload_left <= 0.0 and not gun_blocked:
+		if _volley_left > 0:
+			_volley_t -= delta
+			if _volley_t <= 0.0:
+				_volley_left -= 1
+				_volley_t = 0.12
+				dispersion = _volley_disp
+				_launch_shell()
+		elif intent.fire and reload_left <= 0.0 and not gun_blocked:
 			_fire()
 	else:
 		current_speed = move_toward(current_speed, 0.0, 20.0 * delta)
@@ -254,6 +264,14 @@ func _fire() -> void:
 		ammo = maxi(ammo, 0) if data.magazine_size > 1 else 1
 		reload_left = data.reload_time * reload_mult
 	reload_total = maxf(reload_left, 0.01)
+	if kit != null:
+		_volley_left = kit.take_volley()
+		_volley_t = 0.12
+		_volley_disp = dispersion
+	_launch_shell()
+
+
+func _launch_shell() -> void:
 	var dir := random_in_cone(-gun.global_basis.z, dispersion)
 	var shell := Shell.new()
 	shell.setup(self, dir * data.shell_speed, data)
@@ -317,6 +335,7 @@ func heal(amount: int) -> void:
 
 func _die(killer: Node) -> void:
 	alive = false
+	_volley_left = 0
 	intent.clear()
 	_body_mat.albedo_color = Color(0.1, 0.1, 0.12) if data.model == "" else Color(0.22, 0.2, 0.19)
 	if _paint_mat != null:
@@ -503,6 +522,8 @@ func _build() -> void:
 				mats = WaspModel.build(self, visual, tvis, gvis)
 			"hamr":
 				mats = HamrModel.build(self, visual, tvis, gvis)
+			"commander":
+				mats = CommanderModel.build(self, visual, tvis, gvis)
 		_body_mat = mats.body
 		_trim_mat = mats.trim
 		_accent_mat = mats.accent

@@ -33,6 +33,11 @@ HP 1600, damage 90 per shell, 0.7 s between shells, 6-round clip, 8 s clip reloa
 - **Power Play: Lost you... Psych!** Charges from 6 penetrating hits. F shows lock markers on every enemy, through walls, for 8 s; aim near one and click to launch 3 missiles (300 each) that climb toward it, turn over it and dive straight down. Not fired in 8 s = the charge is kept.
 - **Perk: Strike Master.** A missile kill refills the clip instantly.
 
+### Commander (heavy/assault)
+HP 1800, damage 120, reload 2 s, top speed 60 km/h (Daniel's numbers). Hark's picks: pen 225 mm, hull armour 145/85/55, turret 220/120/75, roofs 35-40 mm, hull turn 46°/s, traverse 48°/s. Olive woodland camo with orange and white slashes, two rocket pods on the turret roof.
+- **Power Play: Eat This** (charges over 25 s, faster with hits). F loads a volley: your next shot fires three shells, 0.12 s apart.
+- **Perk: Who needs a bullseye?** Land 3 penetrating gun hits within 7 s and the roof pods fire six HE rockets (90 each, small splash) at the tank you just hit. Then the pods reload for 12 s. Test: `tests/commander_test.tscn`.
+
 ## Controls
 | Input | Action |
 |---|---|

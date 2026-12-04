@@ -375,6 +375,9 @@ func _want_ability() -> bool:
 			return target != null and d < 140.0
 		"wasp":
 			return target != null and d < 110.0
+		"commander":
+			# Load the volley when there's a target in range and the gun is nearly ready.
+			return target != null and d < 130.0 and tank.reload_left < 0.6
 		"hamr-9":
 			return true # missiles fly over cover: fire as soon as they're ready
 	return false

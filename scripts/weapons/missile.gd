@@ -19,6 +19,13 @@ var target: Tank
 var side := 1.0
 var delay := 0.0 ## launch stagger
 var spread := Vector3.ZERO ## offset so the three land a little apart
+## Commander rockets reuse this: a direct, flatter homing flight, smaller and weaker.
+var direct := false
+var damage := DAMAGE
+var splash := SPLASH_RADIUS
+var direct_radius := DIRECT_RADIUS
+var source := "missile"
+var model_scale := 1.0
 
 enum Phase { WAIT, CLIMB, TURN, DIVE }
 var _phase := Phase.WAIT
@@ -32,6 +39,7 @@ var _turn_t := 0.0
 
 func _ready() -> void:
 	_build_model()
+	scale = Vector3.ONE * model_scale
 	visible = delay <= 0.0
 	if target != null:
 		_last_target_pos = target.get_center()
@@ -51,10 +59,13 @@ func _physics_process(delta: float) -> void:
 			delay -= delta
 			if delay <= 0.0:
 				visible = true
-				_phase = Phase.CLIMB
+				_phase = Phase.DIVE if direct else Phase.CLIMB
 				var dist := Vector2(aim.x - global_position.x, aim.z - global_position.z).length()
 				_apex = aim + Vector3(0, clampf(dist * 0.45, 16.0, 42.0), 0)
 				_vel = (_apex - global_position).normalized() * CLIMB_SPEED * 0.5
+				if direct:
+					# Pop up out of the pod, then home straight in.
+					_vel = ((aim - global_position).normalized() + Vector3(0, 0.35, 0)).normalized() * DIVE_SPEED * 0.6
 				Sfx.play_at(get_parent(), Sfx.MISSILE_LAUNCH, global_position, 0.0, randf_range(0.95, 1.1), 14.0, 220.0)
 				Effects.flash(get_parent(), global_position, Color(1.0, 0.6, 0.2), 1.6, 0.2)
 			return
@@ -75,7 +86,7 @@ func _physics_process(delta: float) -> void:
 				_phase = Phase.DIVE
 		Phase.DIVE:
 			var dir := (aim - global_position).normalized()
-			_vel = _vel.lerp(dir * DIVE_SPEED, 1.0 - exp(-8.0 * delta))
+			_vel = _vel.lerp(dir * DIVE_SPEED, 1.0 - exp((-9.0 if direct else -8.0) * delta))
 
 	var from := global_position
 	var to := from + _vel * delta
@@ -91,7 +102,10 @@ func _physics_process(delta: float) -> void:
 			_explode(hit.position)
 			return
 	global_position = to
-	if _phase == Phase.DIVE and global_position.y < aim.y - 0.5:
+	if direct and global_position.distance_to(aim) < 1.2:
+		_explode(global_position)
+		return
+	if not direct and _phase == Phase.DIVE and global_position.y < aim.y - 0.5:
 		_explode(global_position)
 		return
 	if _vel.length() > 0.1:
@@ -105,25 +119,26 @@ func _physics_process(delta: float) -> void:
 func _explode(at: Vector3) -> void:
 	if is_queued_for_deletion():
 		return
-	Effects.flash(get_parent(), at, Color(1.0, 0.55, 0.15), 7.0, 0.5)
-	Effects.flash(get_parent(), at, Color(1.0, 0.95, 0.75), 3.0, 0.25)
-	Sfx.play_at(get_parent(), Sfx.EXPLOSION, at, 3.0, randf_range(0.9, 1.05), 22.0, 300.0)
+	var big := not direct
+	Effects.flash(get_parent(), at, Color(1.0, 0.55, 0.15), 7.0 if big else 4.0, 0.5 if big else 0.35)
+	Effects.flash(get_parent(), at, Color(1.0, 0.95, 0.75), 3.0 if big else 1.8, 0.25)
+	Sfx.play_at(get_parent(), Sfx.EXPLOSION, at, 3.0 if big else -3.0, randf_range(0.9, 1.05) if big else randf_range(1.15, 1.35), 22.0, 300.0)
 	if owner_tank != null and is_instance_valid(owner_tank):
 		for n in get_tree().get_nodes_in_group("tanks"):
 			var t := n as Tank
 			if not t.alive or t.team == owner_tank.team:
 				continue
 			var d := t.get_center().distance_to(at)
-			if d > SPLASH_RADIUS:
+			if d > splash:
 				continue
-			var dmg := DAMAGE if d <= DIRECT_RADIUS else int(DAMAGE * (1.0 - (d - DIRECT_RADIUS) / (SPLASH_RADIUS - DIRECT_RADIUS)) * 0.6)
+			var dmg := damage if d <= direct_radius else int(damage * (1.0 - (d - direct_radius) / (splash - direct_radius)) * 0.6)
 			if dmg <= 0:
 				continue
 			t.apply_hit(dmg, owner_tank)
 			Events.shell_hit.emit({
 				"shooter": owner_tank, "target": t, "zone": "missile", "position": t.get_center(),
 				"result": ArmorMath.Result.PENETRATION, "damage": dmg, "effective": 0.0, "angle": 0.0,
-				"overmatch": false, "source": "missile",
+				"overmatch": false, "source": source,
 			})
 			if not t.alive:
 				killed.emit()

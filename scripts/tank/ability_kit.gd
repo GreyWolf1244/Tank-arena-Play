@@ -22,6 +22,14 @@ extends Node
 ##              Bots pick their target and launch at once. Not fired in time = marks kept.
 ##              Strike Master: a missile kill instantly refills the clip.
 ##
+##   Commander  Eat This: charges over time (25 s) and faster with hits (damage dealt). F loads
+##              a volley: the next shot fires three shells in quick succession (0.12 s apart).
+##              Loaded volleys wait until you fire (no time limit) and survive nothing: death clears them.
+##              Who needs a bullseye?: three penetrating gun hits within 7 s launch six HE rockets
+##              (90 each, small splash) from the roof pods at the tank you just hit. Hits from the
+##              rockets don't count toward the next volley of rockets. The pods then reload for
+##              12 s (Hark's balance call).
+##
 ## Power Plays that charge over time use charge_time; mark-based ones fill `charge` from marks.
 ## Drone rounds (info.source == "drone") don't earn marks.
 
@@ -29,6 +37,7 @@ const INFO := {
 	"strongarm": ["Relentless", "Veteran at this", 0.0],
 	"wasp": ["Swarm of Angry Bees", "Speed Demon", 20.0],
 	"hamr-9": ["Lost you... Psych!", "Strike Master", 0.0],
+	"commander": ["Eat This", "Who needs a bullseye?", 25.0],
 }
 const DAMAGE_CHARGE := 1.0 / 1000.0 ## time-charged Power Plays: charge per point of damage dealt
 
@@ -47,6 +56,12 @@ const STRIKE_MARKS := 6
 const LOCK_TIME := 8.0
 const LOCK_CONE := deg_to_rad(14.0) ## how close to an enemy you must aim to select it
 const MISSILES := 3
+const VOLLEY_SHOTS := 3
+const BULLSEYE_HITS := 3
+const BULLSEYE_WINDOW := 7.0
+const ROCKETS := 6
+const ROCKET_DAMAGE := 90
+const BULLSEYE_COOLDOWN := 12.0 ## Hark's balance call: without it a steady 2 s gun re-triggers every 6 s
 
 var tank: Tank
 var id := ""
@@ -70,6 +85,9 @@ var targeting := false ## HAMR-9 lock-on mode: the fire button launches missiles
 var locked: Tank ## enemy currently selected in lock-on mode
 var _fire_was_down := false
 var _hold_fire := false ## swallow the rest of the click that launched the missiles
+var volley_loaded := false ## Commander: the next shot is a three-shell volley
+var _hit_times: Array[float] = [] ## Commander: times of recent penetrating gun hits
+var _clock := 0.0
 
 
 func _ready() -> void:
@@ -84,7 +102,15 @@ func _ready() -> void:
 
 
 func is_ready() -> bool:
-	return charge >= 1.0 and active_left <= 0.0
+	return charge >= 1.0 and active_left <= 0.0 and not volley_loaded
+
+
+## Tank calls this when it fires: returns how many extra shells to follow (Eat This).
+func take_volley() -> int:
+	if not volley_loaded:
+		return 0
+	volley_loaded = false
+	return VOLLEY_SHOTS - 1
 
 
 func uses_marks() -> bool:
@@ -110,6 +136,7 @@ func _physics_process(delta: float) -> void:
 	elif uses_marks():
 		charge = float(marks) / mark_goal()
 	_engaged_t += delta
+	_clock += delta
 	if tank.intent.ability and is_ready():
 		_activate()
 	active_left = maxf(active_left - delta, 0.0)
@@ -133,6 +160,9 @@ func _activate() -> void:
 			tank.reload_left *= RELENTLESS_RELOAD
 			Effects.flash(tank.get_parent(), tank.get_center(), Color(1.0, 0.55, 0.15), 6.0, 0.35)
 			Effects.flash(tank.get_parent(), tank.get_muzzle_position(), Color(1.0, 0.8, 0.4), 2.5, 0.3)
+		"commander":
+			volley_loaded = true
+			Effects.flash(tank.get_parent(), tank.get_muzzle_position(), Color(1.0, 0.6, 0.15), 2.8, 0.35)
 		"wasp":
 			active_left = DRONE_TIME
 			var d := Drone.new()
@@ -233,6 +263,30 @@ func _launch(t: Tank) -> void:
 		Events.ability_used.emit(tank, active_name)
 
 
+## Who needs a bullseye?: six HE rockets from the roof pods at `t`.
+func _launch_rockets(t: Tank) -> void:
+	passive_left = 2.5 # flash the perk on the HUD
+	passive_cooldown = BULLSEYE_COOLDOWN
+	for i in ROCKETS:
+		var r := Missile.new()
+		r.owner_tank = tank
+		r.target = t
+		r.direct = true
+		r.damage = ROCKET_DAMAGE
+		r.splash = 3.5
+		r.direct_radius = 2.2
+		r.source = "rocket"
+		r.model_scale = 0.7
+		r.side = -1.0 if i % 2 == 0 else 1.0
+		r.delay = i * 0.12
+		r.spread = Vector3(randf_range(-0.6, 0.6), randf_range(0.1, 0.5), randf_range(-0.8, 0.8))
+		tank.get_parent().add_child(r)
+		var pod: Vector3 = CommanderModel.POD_POS[i % 2]
+		r.global_position = tank.turret.global_transform * (pod + Vector3((i / 2 - 1) * 0.17, 0.0, -0.4 + CommanderModel.TURRET_SHIFT))
+	Effects.flash(tank.get_parent(), tank.turret.global_transform * (CommanderModel.POD_POS[0] + Vector3(0.62, 0, 0)), Color(1.0, 0.6, 0.2), 3.0, 0.3)
+	Events.ability_used.emit(tank, passive_name)
+
+
 ## Strike Master: a missile kill refills the clip.
 func _on_missile_kill() -> void:
 	if not tank.alive:
@@ -331,6 +385,15 @@ func _on_shell_hit(info: Dictionary) -> void:
 		_engaged_t = 0.0
 	if info.result != ArmorMath.Result.PENETRATION or not from_gun:
 		return
+	if id == "commander":
+		charge = minf(charge + info.damage * DAMAGE_CHARGE, 1.0)
+		_hit_times.append(_clock)
+		while not _hit_times.is_empty() and _clock - _hit_times[0] > BULLSEYE_WINDOW:
+			_hit_times.pop_front()
+		if _hit_times.size() >= BULLSEYE_HITS and passive_cooldown <= 0.0:
+			_hit_times.clear()
+			_launch_rockets(t)
+		return
 	if id == "wasp":
 		if speed_marks.size() < SPEED_MARKS:
 			speed_marks.append(SPEED_MARK_TIME)
@@ -356,6 +419,8 @@ func _on_destroyed() -> void:
 	marks = 0
 	charge = 0.0
 	speed_marks.clear()
+	volley_loaded = false
+	_hit_times.clear()
 	_apply_modifiers()
 
 
@@ -371,6 +436,8 @@ func get_active_status() -> String:
 		return ("LOCKED - FIRE!" if locked != null else "AIM AT A TARGET") + "  %.0f s" % ceil(active_left)
 	if active_left > 0.0:
 		return "%.1f s" % active_left
+	if volley_loaded:
+		return "LOADED - FIRE!"
 	if is_ready():
 		return "READY"
 	if uses_marks():
@@ -382,11 +449,23 @@ func get_passive_status() -> String:
 	if id == "wasp":
 		return "%d/%d MARKS" % [speed_marks.size(), SPEED_MARKS] + ("  %.0f s" % ceil(passive_left) if passive_left > 0.0 else "")
 	if passive_left > 0.0:
+		if id == "commander":
+			return "ROCKETS AWAY"
 		return "CLIP REFILLED" if id == "hamr-9" else "ACTIVE %.0f s" % ceil(passive_left)
 	if id == "strongarm":
 		return "used" if passive_used else "at 30% HP"
 	if id == "hamr-9":
 		return "on missile kill"
+	if id == "commander":
+		var n := 0
+		for h in _hit_times:
+			if _clock - h <= BULLSEYE_WINDOW:
+				n += 1
+		if passive_left > 0.0:
+			return "ROCKETS AWAY"
+		if passive_cooldown > 0.0:
+			return "reloading pods %ds" % int(ceil(passive_cooldown))
+		return "%d/%d HITS in 7 s" % [n, BULLSEYE_HITS]
 	if id == "wasp":
 		return "%d/%d MARKS" % [speed_marks.size(), SPEED_MARKS] + ("  %.0f s" % ceil(passive_left) if passive_left > 0.0 else "")
 	if passive_cooldown > 0.0:

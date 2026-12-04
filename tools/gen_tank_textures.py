@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "textures", "tanks")
 os.makedirs(OUT, exist_ok=True)
-NUMBERS = ["07", "03", "12", "21", "44", "05", "09", "17", "33", "88", "02", "11", "26", "39", "51", "64"]
+NUMBERS = ["07", "03", "12", "21", "44", "05", "09", "17", "33", "88", "02", "11", "26", "39", "51", "01"]  # 01 = Commander (index 15)
 
 
 def value_noise(n, cells, seed):
@@ -70,7 +70,7 @@ def camo_cells(n=1024, seed=7):
     return out
 
 
-def camo(team, name, n=1024, base=(0.14, 0.15, 0.17), white=(0.8, 0.81, 0.8), wide=False, seed=7):
+def camo(team, name, n=1024, base=(0.14, 0.15, 0.17), white=(0.8, 0.81, 0.8), wide=False, seed=7, blotch=None):
     """Gunmetal base with hard-edged diagonal blue (or red) and white bands, broken up by
     angular regions so they read as painted chevrons rather than endless stripes."""
     ys, xs = np.mgrid[0:n, 0:n] / n
@@ -82,6 +82,12 @@ def camo(team, name, n=1024, base=(0.14, 0.15, 0.17), white=(0.8, 0.81, 0.8), wi
     gun = np.array(base)
     white = np.array(white)
     col = np.broadcast_to(gun, (n, n, 3)).copy()
+    if blotch is not None:
+        # Woodland base (Commander): olive with near-black and grey-green blotches.
+        b1 = value_noise(n, 10, seed + 100) * 0.7 + value_noise(n, 30, seed + 101) * 0.3
+        b2 = value_noise(n, 14, seed + 102) * 0.7 + value_noise(n, 40, seed + 103) * 0.3
+        col[b1 > 0.6] = np.array(blotch[0])
+        col[(b2 > 0.62) & (b1 <= 0.6)] = np.array(blotch[1])
     if wide:
         # Hazard style: broad bands with a thin second stripe (Wasp).
         on = region != 2
@@ -213,6 +219,25 @@ def hamr_emblem(n=256):
     print("wrote emblem_hamr.png")
 
 
+def commander_emblem(n=256):
+    """White winged shield with a stylised C (Commander)."""
+    img = Image.new("RGBA", (n * 2, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    cx, cy = n, n * 0.5
+    w = (240, 240, 236, 255)
+    for side in (-1, 1):
+        for k in range(4):
+            y = cy - 62 + k * 24
+            x0 = cx + side * 52
+            x1 = cx + side * (220 - k * 34)
+            d.polygon([(x0, y), (x1, y - 22 + k * 6), (x1 - side * 26, y + 12), (x0, y + 17)], fill=w)
+    d.polygon([(cx - 48, cy - 80), (cx + 48, cy - 80), (cx + 48, cy + 20), (cx, cy + 90), (cx - 48, cy + 20)], fill=w)
+    d.polygon([(cx - 30, cy - 62), (cx + 30, cy - 62), (cx + 30, cy + 12), (cx, cy + 62), (cx - 30, cy + 12)], fill=(0, 0, 0, 0))
+    d.polygon([(cx - 12, cy - 50), (cx + 12, cy - 50), (cx + 12, cy + 30), (cx, cy + 44), (cx - 12, cy + 30)], fill=w)
+    img.save(os.path.join(OUT, "emblem_commander.png"))
+    print("wrote emblem_commander.png")
+
+
 def emblem(n=256):
     img = Image.new("RGBA", (n * 2, n), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -264,4 +289,7 @@ if __name__ == "__main__":
     wasp_emblem()
     camo(np.array([0.86, 0.2, 0.1]), "camo_hamr.jpg", base=(0.12, 0.12, 0.13), white=(0.84, 0.84, 0.82), seed=31)
     hamr_emblem()
+    camo(np.array([0.95, 0.5, 0.08]), "camo_commander.jpg", base=(0.2, 0.22, 0.14), white=(0.82, 0.82, 0.78), seed=53,
+         blotch=((0.07, 0.075, 0.06), (0.3, 0.31, 0.25)))
+    commander_emblem()
     numbers()
