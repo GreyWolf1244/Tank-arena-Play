@@ -31,6 +31,7 @@ func _ready() -> void:
 		_warm_up_shaders()
 		return
 	GameConfig.show_loading = false
+	Music.play("loading", 0.4)
 	# Behind the loading screen: one step per frame, so the screen keeps drawing and the bar
 	# moves instead of the window freezing. The match stays paused until it's all ready.
 	get_tree().paused = true
@@ -50,6 +51,7 @@ func _ready() -> void:
 	await loading.wait_full()
 	get_tree().paused = false
 	loading.close()
+	Music.stop(2.5)
 	_add_quality()
 
 

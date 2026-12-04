@@ -47,6 +47,7 @@ func _ready() -> void:
 	_build()
 	_select_tank(_index_of(GameConfig.tank_path))
 	_select_mode(0 if GameConfig.mode == GameConfig.MODE_ZONE else 1)
+	Music.play("garage", 1.5)
 
 
 func _build() -> void:

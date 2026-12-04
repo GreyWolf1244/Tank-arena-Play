@@ -17,3 +17,11 @@ Converted to mono OGG Vorbis with ffmpeg (loudness-normalised). Downloaded 2026-
 
 ## Crew chief voice (audio/voice/)
 - hit_1, kill_1, zone_ours_1, zone_lost_1, power_1, perk_1: voice clips generated in ElevenLabs (custom "Tank Commander - Female" voice) and supplied by Daniel on 2026-12-03. Trimmed and normalised to -14 LUFS.
+
+## Music
+| File | Track | Artist | Source | License |
+|---|---|---|---|---|
+| music/garage.ogg | Garage Music (2:57) | Alex Morgan (alex-morgan) | https://pixabay.com/music/electro-garage-music-601099/ | Pixabay Content License |
+| music/loading.ogg | Sport (1:17) | Dmitrii Kolesnikov (The_Mountain) | https://pixabay.com/music/trap-sport-509556/ | Pixabay Content License; YouTube Content ID registered (certificate: https://pixabay.com/music/509556/license/) |
+
+Both were picked by Daniel (2026-12-04) and converted to Ogg at -16 LUFS.

@@ -15,6 +15,7 @@ config/features=PackedStringArray("4.7", "GL Compatibility")
 
 Events="*res://scripts/autoload/events.gd"
 GameInput="*res://scripts/autoload/game_input.gd"
+Music="*res://scripts/autoload/music.gd"
 
 [display]
 
