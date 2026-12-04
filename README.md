@@ -93,3 +93,12 @@ Headless bot match: `godot --headless --path . res://tests/bot_sim.tscn`
 
 ## Crew chief voice
 A crew chief calls out over the radio when you take a hit, knock out an enemy, capture or lose the zone, use your Power Play, or your Perk kicks in. Code: `scripts/fx/callouts.gd` (one line at a time, cooldowns per line). Clips: `audio/voice/<event>_<n>.ogg`; drop in more files with these names to add lines (hit, kill, zone_ours, zone_lost, power, perk, plus start, bounce_in, bounce_out, double, low_hp, dead, respawn, ally_down, ready, lock, one_more, thirty, win, lose, draw). Test: `tests/callout_test.tscn` (needs a display).
+
+## Android / touch controls
+Every push to main also builds an APK (`.github/workflows/android.yml`) and puts it on the
+[android-latest release](https://github.com/GreyWolf1244/Tank-arena-Play/releases/tag/android-latest).
+Touch controls (`scripts/ui/touch_controls.gd`) turn on for Android and for the web build on a phone:
+left thumb = floating drive stick, drag the right side to aim, FIRE (hold, drag to aim while firing),
+SIGHT (toggle), POWER (Power Play), ZOOM (cycle), II = pause. `TOUCH_TEST=1` forces them on desktop;
+`tests/touch_test.tscn` checks them. The APK is signed with the committed debug key (`android/debug.keystore`),
+so new builds install over old ones.

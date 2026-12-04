@@ -23,7 +23,26 @@ const MOUSE_ACTIONS := {
 }
 
 
+## Touch screens (Android build, or the web build on a phone/tablet). TouchControls writes
+## these; PlayerController and TankCamera read them. TOUCH_TEST=1 forces touch mode on desktop.
+var touch_mode := false
+var touch_live := false ## deployed (touch has no mouse capture, so this replaces it)
+var touch_move := Vector2.ZERO ## stick: x = steer, y = -throttle
+var touch_fire := false
+var touch_zoom := false
+var touch_ability := false ## set by the POWER button, cleared once read
+
+
+## True while the player is in control: mouse captured, or deployed on touch.
+func is_live() -> bool:
+	if touch_mode:
+		return touch_live
+	return Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+
+
 func _ready() -> void:
+	touch_mode = OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios") \
+		or OS.get_environment("TOUCH_TEST") == "1"
 	for action: String in KEY_ACTIONS:
 		_ensure(action)
 		for key: Key in KEY_ACTIONS[action]:

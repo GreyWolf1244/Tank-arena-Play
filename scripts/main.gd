@@ -57,6 +57,16 @@ func _ready() -> void:
 	hud.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(hud)
 
+	if GameInput.touch_mode:
+		GameInput.touch_live = false
+		var touch := TouchControls.new()
+		touch.name = "TouchControls"
+		touch.tank = player
+		touch.camera = camera
+		touch.game = game
+		touch.main = self
+		add_child(touch)
+
 	var crew := Callouts.new()
 	crew.name = "Callouts"
 	crew.player = player

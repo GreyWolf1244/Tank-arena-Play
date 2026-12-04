@@ -59,10 +59,14 @@ func get_active_camera() -> Camera3D:
 
 ## True once the mouse is locked to the game (ignores the click that locked it).
 func is_input_active() -> bool:
+	if GameInput.touch_mode:
+		return GameInput.touch_live
 	return Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and Time.get_ticks_msec() / 1000.0 - _captured_at > 0.2
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if GameInput.touch_mode:
+		return # TouchControls moves the camera; ignore the mouse events touch emulates
 	if event is InputEventMouseButton and event.pressed:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED

@@ -135,7 +135,8 @@ func _build() -> void:
 	deploy.pressed.connect(_deploy)
 	outer.add_child(deploy)
 	var hint := Label.new()
-	hint.text = "WASD drive   Mouse aim   LMB fire   RMB or Left Shift sight   F ability"
+	hint.text = "Left thumb drive   Drag right side aim   FIRE / SIGHT / POWER buttons" if GameInput.touch_mode \
+		else "WASD drive   Mouse aim   LMB fire   RMB or Left Shift sight   F ability"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.add_theme_font_size_override("font_size", 15)
 	hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.45))

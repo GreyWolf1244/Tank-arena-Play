@@ -143,7 +143,7 @@ func _on_draw() -> void:
 			_draw_end_overlay(size, center)
 			return
 
-	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	if not GameInput.is_live():
 		_draw_start_overlay(size, center)
 
 
@@ -457,8 +457,13 @@ func _draw_end_overlay(size: Vector2, c: Vector2) -> void:
 func _draw_start_overlay(size: Vector2, c: Vector2) -> void:
 	_canvas.draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0.02, 0.06, 0.7))
 	_text_centered(c + Vector2(0, -150), "TANK ARENA", 64, CYAN)
-	_text_centered(c + Vector2(0, -90), "CLICK TO DEPLOY", 28, Color.WHITE)
+	_text_centered(c + Vector2(0, -90), "TAP TO DEPLOY" if GameInput.touch_mode else "CLICK TO DEPLOY", 28, Color.WHITE)
 	var lines := [
+		"Left thumb  -  drive (push the stick where you touch)",
+		"Right side  -  drag to aim (drag FIRE to aim while firing)",
+		"FIRE  -  hold to fire        SIGHT  -  gunner sight on / off        ZOOM  -  zoom level",
+		"POWER  -  Power Play (lights up when charged)        II  -  pause",
+	] if GameInput.touch_mode else [
 		"W / S  -  forward / reverse        A / D  -  turn hull",
 		"Mouse  -  aim (the turret takes a moment to catch up)",
 		"LMB  -  fire        RMB or Left Shift (hold)  -  gunner sight        Wheel  -  zoom",

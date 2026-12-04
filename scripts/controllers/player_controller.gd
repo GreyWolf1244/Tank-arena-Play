@@ -17,6 +17,17 @@ func _physics_process(_delta: float) -> void:
 		camera.zoomed = false
 		return
 	var active := camera.is_input_active()
+	if GameInput.touch_mode:
+		it.throttle = -GameInput.touch_move.y if active else 0.0
+		it.steer = GameInput.touch_move.x if active else 0.0
+		it.fire = active and GameInput.touch_fire
+		it.zoom = active and GameInput.touch_zoom
+		it.ability = active and GameInput.touch_ability
+		GameInput.touch_ability = false
+		camera.zoomed = it.zoom
+		it.aim_point = camera.aim_point
+		it.has_aim = true
+		return
 	it.throttle = Input.get_axis("move_back", "move_forward") if active else 0.0
 	it.steer = Input.get_axis("turn_left", "turn_right") if active else 0.0
 	it.fire = active and Input.is_action_pressed("fire")
