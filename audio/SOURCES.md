@@ -24,4 +24,12 @@ Converted to mono OGG Vorbis with ffmpeg (loudness-normalised). Downloaded 2026-
 | music/garage.ogg | Garage Music (2:57) | Alex Morgan (alex-morgan) | https://pixabay.com/music/electro-garage-music-601099/ | Pixabay Content License |
 | music/loading.ogg | Sport (1:17) | Dmitrii Kolesnikov (The_Mountain) | https://pixabay.com/music/trap-sport-509556/ | Pixabay Content License; YouTube Content ID registered (certificate: https://pixabay.com/music/509556/license/) |
 
-Both were picked by Daniel (2026-12-04) and converted to Ogg at -16 LUFS.
+| music/intro.ogg | Sport - Sports Rock Music (1:57) | Andrii Poradovskyi (lNPLUSMUSIC) | https://pixabay.com/music/hard-rock-sport-sports-rock-music-597971/ | Pixabay Content License; YouTube Content ID registered |
+
+All three were picked by Daniel (2026-12-04). garage and loading are at -16 LUFS; intro is at -15 LUFS and plays over the match intro (its first big hit, at 14.10 s, is the intro's hard cut).
+
+## Match intro narrators (audio/voice/narrator_1..3.ogg)
+Generated in ElevenLabs by Daniel and supplied on 2026-12-04: narrator_1 (male, "Ladies and gentlemen..."), narrator_2 (female, "This is the top competition..."), narrator_3 (male, "Indeed. Here, only the best survive..."). Normalised to -14 LUFS.
+
+## Intro sound effects (made in code)
+sfx_jet_flyby.ogg, sfx_heli_loop.ogg and sfx_garage_door.ogg are synthesised from noise and tones by tools/make_intro_sfx.py (no outside source).

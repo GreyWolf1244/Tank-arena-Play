@@ -82,6 +82,8 @@ var _track_mat: StandardMaterial3D
 var _paint_mat: StandardMaterial3D
 var _track_scroll := 0.0
 var _paint_color := Color.WHITE
+## The intro's staged battle: hits land and show, but nobody loses HP.
+var invulnerable := false
 
 
 func _ready() -> void:
@@ -318,7 +320,7 @@ func _kick_gun() -> void:
 # ---------------------------------------------------------------- damage, death, respawn
 
 func apply_hit(damage: int, attacker: Node) -> void:
-	if not alive:
+	if not alive or invulnerable:
 		return
 	hp = maxi(hp - damage, 0)
 	hp_changed.emit(hp, data.max_hp)
@@ -351,6 +353,32 @@ func _die(killer: Node) -> void:
 	Events.tank_destroyed.emit(self, killer)
 	if respawn_delay > 0.0:
 		get_tree().create_timer(respawn_delay).timeout.connect(_respawn)
+
+
+## Puts the tank back at its spawn, full and fresh, without the respawn events (used when the
+## intro's staged battle hands over to the real match).
+func reset_for_match() -> void:
+	global_transform = _spawn_transform
+	_yaw = _spawn_transform.basis.get_euler().y
+	_up = Vector3.UP
+	velocity = Vector3.ZERO
+	current_speed = 0.0
+	turret.rotation = Vector3.ZERO
+	gun.rotation = Vector3.ZERO
+	reload_left = 0.0
+	ammo = data.magazine_size
+	clip_reloading = false
+	_volley_left = 0
+	hp = data.max_hp
+	alive = true
+	invulnerable = false
+	intent.clear()
+	_apply_colors()
+	dispersion = deg_to_rad(data.base_dispersion)
+	if kit != null:
+		kit._on_destroyed()
+		kit._on_respawned()
+	hp_changed.emit(hp, data.max_hp)
 
 
 func _respawn() -> void:

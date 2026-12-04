@@ -120,3 +120,13 @@ The menu is a 3D garage (`scripts/ui/garage.gd`). Your tank sits on a turntable 
 
 ## Loading screen
 PLAY sets `GameConfig.show_loading`, and `main.gd` then builds the match one step per frame (the arena's `build_steps()`, the player, 9 bots, the HUD, then shader warm-up) behind `LoadingScreen` (`scripts/ui/loading_screen.gd`, bar in `loading_bar.gd`), with the tree paused until it's ready. Tests leave the flag off and build in one go. The art is the selected tank jumping a ramp while firing: re-render with `tests/loading_art.tscn` (needs a display), then run `tools/make_loading_art.sh` to write `textures/loading/<id>.jpg`. Add a render for every new tank. `tests/loading_shot.tscn` runs the whole flow.
+
+## Match intro
+Every bot match opens with a broadcast-style intro (`scripts/intro/`): a dark garage pan past
+five tanks (yours last), the door light, a hard cut on the music's first big hit to three jets
+trailing gold, white and black smoke, then the GSL News helicopter dropping through the open
+roof for a lap of the arena before the camera turns to the battle already under way (tanks are
+invulnerable until the reset). Timeline constants sit at the top of `intro_cinematic.gd`; the
+clock follows the music. It can't be skipped the first time; after that Space, Enter, Esc, a
+click or a tap skips (count kept in `user://progress.cfg`). `INTRO=0` turns it off;
+`tests/intro_shot.tscn` (SHOTS, INTRO_START, INTRO_FIXED_DT) grabs frames.

@@ -49,9 +49,22 @@ func _ready() -> void:
 	await _warm_up_shaders()
 	loading.set_progress(1.0, "READY")
 	await loading.wait_full()
-	get_tree().paused = false
+	if OS.get_environment("INTRO") == "0":
+		get_tree().paused = false
+		loading.close()
+		Music.stop(2.5)
+		_add_quality()
+		return
+	# The broadcast intro runs with the match paused, then hands over (scripts/intro).
+	Music.stop(0.5)
+	var intro := IntroCinematic.new()
+	intro.name = "Intro"
+	intro.main = self
+	intro.arena = arena
+	intro.player = player
+	add_child(intro)
 	loading.close()
-	Music.stop(2.5)
+	await intro.finished
 	_add_quality()
 
 
@@ -196,7 +209,7 @@ func back_to_menu() -> void:
 
 ## Floating combat text for hits the player lands or takes.
 func _on_shell_hit(info: Dictionary) -> void:
-	if info.target == null:
+	if info.target == null or has_node("Intro"):
 		return
 	if info.shooter != player and info.target != player:
 		return
