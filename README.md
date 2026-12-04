@@ -117,3 +117,6 @@ so new builds install over old ones.
 
 ## Main menu (garage)
 The menu is a 3D garage (`scripts/ui/garage.gd`). Your tank sits on a turntable pad while the camera slowly circles it. The tank list is on the left, stats and abilities are top right, and the mode selector and PLAY are bottom right (`scripts/ui/main_menu.gd`). To render it: `tests/menu_shot.tscn`, with `TANK=<id>` and `GARAGE_ANGLE=<rad>` to choose the tank and camera angle.
+
+## Loading screen
+PLAY sets `GameConfig.show_loading`, and `main.gd` then builds the match one step per frame (the arena's `build_steps()`, the player, 9 bots, the HUD, then shader warm-up) behind `LoadingScreen` (`scripts/ui/loading_screen.gd`, bar in `loading_bar.gd`), with the tree paused until it's ready. Tests leave the flag off and build in one go. The art is the selected tank jumping a ramp while firing: re-render with `tests/loading_art.tscn` (needs a display), then run `tools/make_loading_art.sh` to write `textures/loading/<id>.jpg`. Add a render for every new tank. `tests/loading_shot.tscn` runs the whole flow.

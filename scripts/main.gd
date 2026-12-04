@@ -16,8 +16,44 @@ var hud: Hud
 func _ready() -> void:
 	arena = Arena.new()
 	arena.name = "Arena"
+	arena.auto_build = false
 	add_child(arena)
+	var steps: Array = arena.build_steps()
+	steps.append([_setup_player, "DEPLOYING YOUR TANK"])
+	for i in 9:
+		steps.append([_setup_bot.bind(i), "DEPLOYING SQUADS"])
+	steps.append([_setup_ui, "LINKING HUD"])
 
+	if not GameConfig.show_loading:
+		for st in steps:
+			st[0].call()
+		_add_quality()
+		_warm_up_shaders()
+		return
+	GameConfig.show_loading = false
+	# Behind the loading screen: one step per frame, so the screen keeps drawing and the bar
+	# moves instead of the window freezing. The match stays paused until it's all ready.
+	get_tree().paused = true
+	var pdata: TankData = load(GameConfig.tank_path) if ResourceLoader.exists(GameConfig.tank_path) else load(GameConfig.TANKS[0])
+	var loading := LoadingScreen.new()
+	loading.setup(pdata, GameConfig.mode_title(GameConfig.mode))
+	add_child(loading)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	for i in steps.size():
+		loading.set_progress(float(i) / steps.size() * 0.94, steps[i][1])
+		await get_tree().process_frame
+		steps[i][0].call()
+	loading.set_progress(0.97, "ARMING SYSTEMS")
+	await _warm_up_shaders()
+	loading.set_progress(1.0, "READY")
+	await loading.wait_full()
+	get_tree().paused = false
+	loading.close()
+	_add_quality()
+
+
+func _setup_player() -> void:
 	game = MatchState.new()
 	game.name = "Match"
 	game.arena = arena
@@ -42,15 +78,21 @@ func _ready() -> void:
 	pc.camera = camera
 	player.add_child(pc)
 
-	# Bots cycle through the tank list (blue starts after the player's tank), each with a role.
-	var blue_slots := [0, 1, 3, 4]
-	var n := GameConfig.TANKS.size()
-	var start := maxi(GameConfig.TANKS.find(GameConfig.tank_path), 0) + 1
-	for i in 4:
-		_spawn_bot(GameConfig.TANKS[(start + i) % n], GameConfig.BOT_ROLES[i], 0, blue_slots[i], 2 + i)
-	for i in 5:
-		_spawn_bot(GameConfig.TANKS[i % n], GameConfig.BOT_ROLES[i], 1, i, 6 + i)
 
+## Bot i of 9: 0-3 are blue teammates, 4-8 red. They cycle through the tank list (blue starts
+## after the player's tank), each with a role.
+func _setup_bot(i: int) -> void:
+	var n := GameConfig.TANKS.size()
+	if i < 4:
+		var blue_slots := [0, 1, 3, 4]
+		var start := maxi(GameConfig.TANKS.find(GameConfig.tank_path), 0) + 1
+		_spawn_bot(GameConfig.TANKS[(start + i) % n], GameConfig.BOT_ROLES[i], 0, blue_slots[i], 2 + i)
+	else:
+		var k := i - 4
+		_spawn_bot(GameConfig.TANKS[k % n], GameConfig.BOT_ROLES[k], 1, k, 6 + k)
+
+
+func _setup_ui() -> void:
 	hud = Hud.new()
 	hud.setup(player, camera)
 	hud.game = game
@@ -75,10 +117,12 @@ func _ready() -> void:
 
 	Events.shell_hit.connect(_on_shell_hit)
 
+
+## Adaptive quality watches the frame rate, so it only starts once the match is running.
+func _add_quality() -> void:
 	var q := Quality.new()
 	q.name = "Quality"
 	add_child(q)
-	_warm_up_shaders()
 
 
 ## The browser compiles each kind of material the first time it's drawn, which shows up as a

@@ -346,4 +346,5 @@ func _select_mode(i: int) -> void:
 
 
 func _deploy() -> void:
+	GameConfig.show_loading = true
 	get_tree().change_scene_to_file("res://scenes/main.tscn")

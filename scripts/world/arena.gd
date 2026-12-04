@@ -89,6 +89,10 @@ var _strap_mat: StandardMaterial3D
 var _star_mat: StandardMaterial3D
 
 
+## When false, the owner runs build_steps() itself (main.gd does, behind the loading screen).
+var auto_build := true
+
+
 func _ready() -> void:
 	_rng.seed = 1944
 	_steel_mat = MeshUtil.material(Color(0.32, 0.34, 0.37), 0.0, 0.55, 0.6)
@@ -101,19 +105,23 @@ func _ready() -> void:
 	_star_mat.albedo_texture = TEX_STAR
 	_star_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 	_star_mat.roughness = 0.8
-	_build_environment()
-	_build_floor()
-	_build_walls()
-	_build_plaza()
-	for t: float in [1.0, -1.0]:
-		_build_half(t)
-	_build_stands()
-	_build_roof()
-	_build_floodlights()
-	_build_scoreboard()
-	_build_skyline()
-	_merge_static()
-	_build_nav()
+	if auto_build:
+		for step in build_steps():
+			step[0].call()
+
+
+## The arena build in order as [step, loading label] pairs, so the loading screen can draw
+## between steps (main.gd runs them itself with auto_build off).
+func build_steps() -> Array:
+	return [
+		[_build_environment, "BUILDING ARENA"], [_build_floor, "BUILDING ARENA"],
+		[_build_walls, "BUILDING ARENA"], [_build_plaza, "BUILDING ARENA"],
+		[_build_half.bind(1.0), "BUILDING BLUE BASE"], [_build_half.bind(-1.0), "BUILDING RED BASE"],
+		[_build_stands, "FILLING THE STANDS"], [_build_roof, "FILLING THE STANDS"],
+		[_build_floodlights, "SWITCHING ON FLOODLIGHTS"], [_build_scoreboard, "SWITCHING ON FLOODLIGHTS"],
+		[_build_skyline, "SWITCHING ON FLOODLIGHTS"],
+		[_merge_static, "OPTIMIZING"], [_build_nav, "PLOTTING BOT ROUTES"],
+	]
 
 
 ## Spawn transform for a team slot, facing the center. Team 0 spawns at +Z, team 1 at -Z.
