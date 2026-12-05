@@ -45,7 +45,7 @@ func _stage(id: String) -> void:
 	tank.process_mode = Node.PROCESS_MODE_DISABLED
 	# Airborne just past the lip, nose up, slight roll.
 	tank.global_transform = Transform3D(Basis.from_euler(Vector3(deg_to_rad(13), deg_to_rad(-8), deg_to_rad(5))), TOP + Vector3(0.5, 2.6 + 1.2, -2.9))
-	tank.turret.rotation.y = deg_to_rad(-14)
+	tank.turret.rotation.y = deg_to_rad(-14) if OS.get_environment("ICON") == "" else deg_to_rad(10)
 	if tank.gun != null:
 		tank.gun.rotation.x = deg_to_rad(-3)
 	await get_tree().process_frame
@@ -86,6 +86,14 @@ func _stage(id: String) -> void:
 	for i in 14:
 		var p := TOP + Vector3(rng.randf_range(-4.0, 4.0), 2.4 + rng.randf_range(0.0, 1.4), rng.randf_range(0.2, 3.5))
 		_smoke(p, rng.randf_range(0.5, 1.2), Color(0.62, 0.58, 0.52), rng.randf_range(0.18, 0.35))
+	if OS.get_environment("ICON") != "":
+		# App icon: from the front and a little above, tight on the tank.
+		cam.fov = 40.0
+		var ff := Vector3(fwd.x, 0, fwd.z).normalized()
+		var rt := ff.cross(Vector3.UP)
+		var c := tank.global_position + Vector3(0, 1.3, 0)
+		cam.look_at_from_position(c + ff * 11.0 - rt * 3.2 + Vector3(0, 4.2, 0), c + ff * 1.2 + Vector3(0, 0.3, 0), Vector3.UP)
+		return
 	cam.look_at_from_position(TOP + Vector3(OS.get_environment("CX").to_float() if OS.get_environment("CX") != "" else 15.0, 1.1, OS.get_environment("CZ").to_float() if OS.get_environment("CZ") != "" else -2.0), TOP + Vector3(0.0, OS.get_environment("TY").to_float() if OS.get_environment("TY") != "" else 3.4, -7.5), Vector3.UP)
 
 

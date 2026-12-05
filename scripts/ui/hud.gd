@@ -506,7 +506,7 @@ func _draw_end_overlay(size: Vector2, c: Vector2) -> void:
 
 func _draw_start_overlay(size: Vector2, c: Vector2) -> void:
 	_canvas.draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0.02, 0.06, 0.7))
-	_text_centered(c + Vector2(0, -150), "TANK ARENA", 64, CYAN)
+	_text_centered(c + Vector2(0, -150), "OVERMATCH", 64, CYAN)
 	_text_centered(c + Vector2(0, -90), "TAP TO DEPLOY" if GameInput.touch_mode else "CLICK TO DEPLOY", 28, Color.WHITE)
 	var lines := [
 		"Left thumb  -  drive (push the stick where you touch)",

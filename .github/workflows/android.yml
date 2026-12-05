@@ -92,6 +92,6 @@ jobs:
         run: |
           gh release delete android-latest --yes --cleanup-tag || true
           gh release create android-latest build/android/TankArena.apk \
-            --title "Tank Arena for Android (latest)" \
+            --title "Overmatch for Android (latest)" \
             --notes "Built from ${GITHUB_SHA::7}. Download TankArena.apk on your phone and open it to install (allow installs from your browser if asked)." \
             --target "$GITHUB_SHA"

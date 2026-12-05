@@ -1,12 +1,12 @@
 ; Engine configuration file.
-; Tank Arena - Godot 4.7, Compatibility renderer so it runs in the browser (WebGL 2).
+; Overmatch - Godot 4.7, Compatibility renderer so it runs in the browser (WebGL 2).
 
 config_version=5
 
 [application]
 
-config/name="Tank Arena"
-config/description="5v5 futuristic tank arena vs bots."
+config/name="Overmatch"
+config/description="Overmatch: 5v5 futuristic tank league vs bots."
 run/main_scene="res://scenes/menu.tscn"
 config/icon="res://icon.png"
 config/features=PackedStringArray("4.7", "GL Compatibility")

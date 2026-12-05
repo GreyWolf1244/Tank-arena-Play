@@ -1,4 +1,6 @@
-# Tank Arena
+# Overmatch
+
+(Formerly Tank Arena. The stadium the matches are played in is still called Tank Arena; the repo and Android package id keep the old name so links and installed copies keep working.)
 
 A browser game made in Godot 4.7: drive a futuristic, brightly colored tank in a 5v5 arena against bots.
 High-action shooter meets tank game, with World of Tanks Blitz style armor.

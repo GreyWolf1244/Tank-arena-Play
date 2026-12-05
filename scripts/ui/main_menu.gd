@@ -63,7 +63,7 @@ func _build() -> void:
 	title_box.add_theme_constant_override("separation", -6)
 	add_child(title_box)
 	var title := Label.new()
-	title.text = "TANK ARENA"
+	title.text = "OVERMATCH"
 	title.add_theme_font_size_override("font_size", 56)
 	title.add_theme_color_override("font_color", CYAN)
 	title_box.add_child(title)
