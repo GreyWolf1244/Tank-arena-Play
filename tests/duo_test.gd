@@ -7,6 +7,7 @@ var duo: Tank
 var enemies: Array[Tank] = []
 var sky_dmg := {"flyby": 0, "gun": 0}
 var marked_seen := false
+var sky_res := {0: 0, 1: 0, 2: 0} ## Skyguard rounds that struck armour: pen / no pen / ricochet
 var heli: Skyguard
 
 func _ready() -> void:
@@ -20,7 +21,8 @@ func _ready() -> void:
 	add_child(duo)
 	for i in 3:
 		var e := Tank.new()
-		e.data = load("res://data/tanks/strongarm.tres")
+		var kinds: PackedStringArray = OS.get_environment("ENEMIES").split(",") if OS.get_environment("ENEMIES") != "" else PackedStringArray(["strongarm", "strongarm", "strongarm"])
+		e.data = load("res://data/tanks/%s.tres" % kinds[i % kinds.size()])
 		e.team = 1
 		e.respawn_delay = 999.0
 		e.transform = Transform3D(Basis(), Vector3(10 + i * 9, 0.2, 92 + i * 8))
@@ -30,6 +32,8 @@ func _ready() -> void:
 	Events.shell_hit.connect(func(info):
 		if info.shooter != duo or info.target == null:
 			return
+		if info.get("source", "") == "skyguard" and info.result >= 0:
+			sky_res[info.result] += 1
 		if info.get("source", "") == "skyguard" and info.damage > 0:
 			sky_dmg["gun" if heli != null and heli._phase >= Skyguard.Phase.GUN else "flyby"] += info.damage
 		elif info.get("source", "") == "":
@@ -67,6 +71,8 @@ func _physics_process(_d: float) -> void:
 		get_viewport().get_texture().get_image().save_png("user://duo_heli_%d.png" % frame)
 	if frame == 1300:
 		print("skyguard damage flyby=%d gun=%d  up=%s" % [sky_dmg.flyby, sky_dmg.gun, duo.kit.skyguard_up()])
+		var tot: int = sky_res[0] + sky_res[1] + sky_res[2]
+		print("skyguard armour hits=%d pen=%d nopen=%d rico=%d  pen rate=%.0f%%" % [tot, sky_res[0], sky_res[1], sky_res[2], 100.0 * sky_res[0] / maxf(tot, 1)])
 		var h := Skyguard.new()
 		h.owner_tank = duo
 		h.team = 0

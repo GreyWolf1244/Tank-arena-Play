@@ -11,7 +11,7 @@ extends Node3D
 ##  3. EXIT: climbs out over the wall and is gone.
 ## Enemies marked by "You can't hide" take 1.5x from its rounds (Shell.marked_bonus).
 ## It can be shot down: shells that hit its body deal their damage to its 800 HP (Hark's call).
-## Hark's numbers: cannon rounds 35 dmg / 120 mm pen, MG rounds 18 dmg / 110 mm pen at 12 a
+## Hark's numbers: cannon rounds 35 dmg / 340 mm pen, MG rounds 18 dmg / 300 mm pen (pen raised 2026-12-05 so 90%+ of hits go through) at 12 a
 ## second for 4 s, flyby ~4.5 s, cruise height 26 m.
 
 signal finished
@@ -53,10 +53,10 @@ var _bank := 0.0
 
 func _ready() -> void:
 	_cannon.shell_damage = 35
-	_cannon.shell_penetration = 120.0
+	_cannon.shell_penetration = 340.0
 	_cannon.shell_caliber = 30.0
 	_mg.shell_damage = 18
-	_mg.shell_penetration = 110.0
+	_mg.shell_penetration = 300.0
 	_mg.shell_caliber = 14.0
 	add_to_group("aircraft")
 	_build_model()

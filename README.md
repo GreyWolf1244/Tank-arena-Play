@@ -47,7 +47,7 @@ HP 1000, damage 45 per round, 0.08 s per round (750 rounds a minute), 50-round b
 
 ### Duo (striker)
 HP 1600, damage 200, reload 2.5 s, top speed 65 km/h (Daniel's numbers). Hark's picks: pen 220 mm, hull armour 120/75/45, turret 180/100/60, roofs 30 mm, hull turn 54°/s, traverse 56°/s. Black with blue and white slashes, sensor boxes round the turret, long gun with white bands.
-- **Power Play: Death from the sky.** Enabled at 3 kills (kills while the Skyguard is up don't count; the count carries over a death, Hark's call). F calls in the Skyguard attack helicopter (800 HP, 120 km/h, 120°/s turn, from its card): it comes over the wall behind you, strafes every enemy on a flyby with cannon rounds (35 each), then hoses one enemy with its machine gun for 4 s (18 a round, 12 a second) and climbs out. Enemy shells can shoot it down.
+- **Power Play: Death from the sky.** Enabled at 3 kills (kills while the Skyguard is up don't count; the count carries over a death, Hark's call). F calls in the Skyguard attack helicopter (800 HP, 120 km/h, 120°/s turn, from its card): it comes over the wall behind you, strafes every enemy on a flyby with cannon rounds (35 each, 340 mm pen), then hoses one enemy with its machine gun for 4 s (18 a round, 300 mm pen, 12 a second); about 96% of its armour hits penetrate, even on Commanders and climbs out. Enemy shells can shoot it down.
 - **Perk: You can't hide.** Any hit from your gun marks that enemy for 1 s on your whole team's screens, through walls; marked enemies take 1.5x from the Skyguard. Test: `tests/duo_test.tscn`.
 
 ## Controls
