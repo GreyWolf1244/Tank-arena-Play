@@ -235,6 +235,7 @@ func _activate() -> void:
 		"duo":
 			marks = 0
 			_call_skyguard()
+	PowerPlayFx.activate(tank, id)
 	Events.ability_used.emit(tank, active_name)
 
 
@@ -311,6 +312,7 @@ func _launch(t: Tank) -> void:
 	marks = 0
 	charge = 0.0
 	active_left = 0.0
+	PowerPlayFx.activate(tank, id)
 	for i in MISSILES:
 		var m := Missile.new()
 		m.owner_tank = tank

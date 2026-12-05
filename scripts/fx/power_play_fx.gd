@@ -1,0 +1,270 @@
+class_name PowerPlayFx
+extends RefCounted
+## What everyone sees when a tank fires its Power Play (Daniel, 2026-12-05):
+##  - every tank: a bright ground shockwave in the tank's own colour, a light pillar off the
+##    turret and a ring of sparks
+##  - Duo: a salvo of signal flares that climb into the sky trailing smoke, calling the
+##    Skyguard in
+## No shaders: unshaded/additive StandardMaterial3D and CPUParticles3D, all short-lived.
+
+const COLORS := {
+	"strongarm": Color(1.0, 0.5, 0.12),
+	"wasp": Color(1.0, 0.85, 0.2),
+	"hamr-9": Color(1.0, 0.22, 0.18),
+	"commander": Color(1.0, 0.62, 0.15),
+	"ripoff": Color(1.0, 0.42, 0.1),
+	"duo": Color(0.3, 0.62, 1.0),
+}
+
+static var _ring_mesh: TorusMesh
+static var _pillar_mesh: CylinderMesh
+static var _flare_mesh: SphereMesh
+static var _smoke_tex: GradientTexture2D
+static var _smoke_mat: StandardMaterial3D
+static var _spark_mat: StandardMaterial3D
+
+
+static func activate(tank: Tank, id: String) -> void:
+	if tank == null or not tank.is_inside_tree():
+		return
+	var parent := tank.get_parent()
+	var col: Color = COLORS.get(id, Color(1, 0.8, 0.4))
+	var base := tank.global_position + Vector3(0, 0.15, 0)
+	_ring(parent, base, col, 14.0, 0.7)
+	_ring(parent, base + Vector3(0, 0.1, 0), col.lerp(Color.WHITE, 0.6), 7.0, 0.4)
+	_pillar(parent, tank.get_center() + Vector3(0, 1.0, 0), col)
+	_sparks(parent, tank.get_center() + Vector3(0, 0.8, 0), col)
+	if id == "duo":
+		flares(tank)
+
+
+static func _add_mat(c: Color, a := 1.0, additive := true) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if additive:
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.albedo_color = Color(c.r, c.g, c.b, a)
+	return m
+
+
+## A flat glowing ring that races out along the ground and fades.
+static func _ring(parent: Node, pos: Vector3, col: Color, radius: float, life: float) -> void:
+	if _ring_mesh == null:
+		_ring_mesh = TorusMesh.new()
+		_ring_mesh.inner_radius = 0.93
+		_ring_mesh.outer_radius = 1.0
+		_ring_mesh.rings = 48
+		_ring_mesh.ring_segments = 4
+	var mi := MeshInstance3D.new()
+	mi.mesh = _ring_mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := _add_mat(col, 0.9, false) # plain alpha keeps the team colour strong on pale ground
+	mi.material_override = mat
+	parent.add_child(mi)
+	mi.global_position = pos
+	mi.scale = Vector3(1.0, 0.25, 1.0)
+	var tw := mi.create_tween().set_parallel(true)
+	tw.tween_property(mi, "scale", Vector3(radius, 0.25, radius), life).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(mat, "albedo_color:a", 0.0, life).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(mi.queue_free)
+
+
+## A tall column of light off the turret that thins out.
+static func _pillar(parent: Node, pos: Vector3, col: Color) -> void:
+	if _pillar_mesh == null:
+		_pillar_mesh = CylinderMesh.new()
+		_pillar_mesh.top_radius = 0.2
+		_pillar_mesh.bottom_radius = 1.0
+		_pillar_mesh.height = 1.0
+		_pillar_mesh.radial_segments = 12
+		_pillar_mesh.rings = 1
+		_pillar_mesh.cap_top = false
+		_pillar_mesh.cap_bottom = false
+	var mi := MeshInstance3D.new()
+	mi.mesh = _pillar_mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := _add_mat(col.lerp(Color.WHITE, 0.25), 0.6, false)
+	mi.material_override = mat
+	parent.add_child(mi)
+	mi.global_position = pos + Vector3(0, 6.0, 0)
+	mi.scale = Vector3(1.6, 12.0, 1.6)
+	var tw := mi.create_tween().set_parallel(true)
+	tw.tween_property(mi, "scale", Vector3(0.15, 16.0, 0.15), 0.55).set_ease(Tween.EASE_IN)
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.55)
+	tw.chain().tween_callback(mi.queue_free)
+
+
+## A one-shot burst of glowing sparks thrown out and up.
+static func _sparks(parent: Node, pos: Vector3, col: Color) -> void:
+	var p := CPUParticles3D.new()
+	p.one_shot = true
+	p.amount = 36
+	p.lifetime = 0.9
+	p.explosiveness = 0.95
+	p.local_coords = false
+	p.direction = Vector3.UP
+	p.spread = 80.0
+	p.initial_velocity_min = 7.0
+	p.initial_velocity_max = 15.0
+	p.gravity = Vector3(0, -14, 0)
+	p.damping_min = 2.0
+	p.damping_max = 4.0
+	p.scale_amount_min = 0.12
+	p.scale_amount_max = 0.25
+	var sm := SphereMesh.new()
+	sm.radius = 0.5
+	sm.height = 1.0
+	sm.radial_segments = 6
+	sm.rings = 3
+	p.mesh = sm
+	var mat := _add_mat(col.lerp(Color.WHITE, 0.35))
+	mat.vertex_color_use_as_albedo = true
+	p.material_override = mat
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array([0.0, 1.0])
+	g.colors = PackedColorArray([Color(1, 1, 1, 1), Color(1, 1, 1, 0)])
+	p.color_ramp = g
+	parent.add_child(p)
+	p.global_position = pos
+	p.emitting = true
+	p.finished.connect(p.queue_free)
+
+
+# ---------------------------------------------------------------- Duo: signal flares
+
+static func flares(tank: Tank) -> void:
+	var parent := tank.get_parent()
+	var back := tank.global_basis.z.normalized()
+	var right := tank.global_basis.x.normalized()
+	var top := tank.turret.global_position + Vector3(0, 1.3, 0)
+	for i in 8:
+		var f := Flare.new()
+		var side := float(i % 2) * 2.0 - 1.0
+		var fan := (float(i / 2) - 1.5) * 0.28
+		var dir := (Vector3.UP * 1.7 + back * (0.55 + fan * 0.5) + right * side * (0.45 + absf(fan))).normalized()
+		f.velocity = dir * randf_range(24.0, 30.0)
+		f.delay = i * 0.07
+		parent.add_child(f)
+		f.global_position = top + right * side * 0.6
+	# Flare pops: the missile-launch whoosh pitched up, twice.
+	Sfx.play_at(parent, Sfx.MISSILE_LAUNCH, top, -2.0, 1.7, 20.0, 220.0)
+	Sfx.play_at(parent, Sfx.MISSILE_LAUNCH, top, -5.0, 2.1, 20.0, 220.0)
+
+
+static func smoke_material() -> StandardMaterial3D:
+	if _smoke_mat == null:
+		_smoke_tex = GradientTexture2D.new()
+		_smoke_tex.fill = GradientTexture2D.FILL_RADIAL
+		_smoke_tex.fill_from = Vector2(0.5, 0.5)
+		_smoke_tex.fill_to = Vector2(1.0, 0.5)
+		_smoke_tex.width = 64
+		_smoke_tex.height = 64
+		var g := Gradient.new()
+		g.offsets = PackedFloat32Array([0.0, 1.0])
+		g.colors = PackedColorArray([Color(1, 1, 1, 0.9), Color(1, 1, 1, 0.0)])
+		_smoke_tex.gradient = g
+		_smoke_mat = StandardMaterial3D.new()
+		_smoke_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_smoke_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_smoke_mat.albedo_texture = _smoke_tex
+		_smoke_mat.vertex_color_use_as_albedo = true
+		# BILLBOARD_ENABLED + keep_scale (not BILLBOARD_PARTICLES): particle billboards rebuild
+		# the basis and show unused particles as black discs on the Compatibility renderer.
+		_smoke_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		_smoke_mat.billboard_keep_scale = true
+		_smoke_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return _smoke_mat
+
+
+class Flare extends Node3D:
+	## One signal flare: a hot white-red ball that climbs, arcs over and burns out, leaving
+	## a lingering white smoke trail (one CPUParticles3D, so one draw call for the trail).
+	const BURN := 3.2
+	var velocity := Vector3.ZERO
+	var delay := 0.0
+	var _t := 0.0
+	var _ball: MeshInstance3D
+	var _glow: MeshInstance3D
+	var _trail: CPUParticles3D
+	var _done := false
+
+	func _ready() -> void:
+		var core := SphereMesh.new()
+		core.radius = 0.5
+		core.height = 1.0
+		core.radial_segments = 8
+		core.rings = 4
+		_ball = MeshInstance3D.new()
+		_ball.mesh = core
+		_ball.scale = Vector3.ONE * 0.6
+		var core_mat := StandardMaterial3D.new()
+		core_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		core_mat.albedo_color = Color(1.0, 0.97, 0.9)
+		_ball.material_override = core_mat
+		_ball.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_ball)
+		_glow = MeshInstance3D.new()
+		_glow.mesh = core
+		_glow.scale = Vector3.ONE * 1.6
+		var glow_mat := StandardMaterial3D.new()
+		glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		glow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		glow_mat.albedo_color = Color(1.0, 0.62, 0.35, 0.7)
+		glow_mat.no_depth_test = false
+		_glow.material_override = glow_mat
+		_glow.sorting_offset = -1.0
+		_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_glow)
+		_trail = CPUParticles3D.new()
+		_trail.local_coords = false
+		_trail.amount = 110
+		_trail.lifetime = 4.0
+		_trail.direction = Vector3.UP
+		_trail.spread = 180.0
+		_trail.initial_velocity_min = 0.2
+		_trail.initial_velocity_max = 0.8
+		_trail.gravity = Vector3(0.6, 0.5, 0)
+		_trail.damping_min = 0.5
+		_trail.damping_max = 1.0
+		var q := QuadMesh.new()
+		q.size = Vector2(1, 1)
+		_trail.mesh = q
+		_trail.material_override = PowerPlayFx.smoke_material()
+		_trail.scale_amount_min = 1.3
+		_trail.scale_amount_max = 1.8
+		var sc := Curve.new()
+		sc.add_point(Vector2(0, 0.6))
+		sc.add_point(Vector2(0.3, 2.2))
+		sc.add_point(Vector2(1, 4.0))
+		_trail.scale_amount_curve = sc
+		var g := Gradient.new()
+		g.offsets = PackedFloat32Array([0.0, 0.1, 0.6, 1.0])
+		g.colors = PackedColorArray([Color(1.0, 0.7, 0.55, 0.95), Color(0.97, 0.97, 0.97, 0.9), Color(0.92, 0.92, 0.94, 0.55), Color(0.85, 0.85, 0.88, 0.0)])
+		_trail.color_ramp = g
+		_trail.emitting = false
+		add_child(_trail)
+		visible = false
+
+	func _process(delta: float) -> void:
+		if delay > 0.0:
+			delay -= delta
+			if delay <= 0.0:
+				visible = true
+				_trail.emitting = true
+			return
+		_t += delta
+		if not _done:
+			velocity += Vector3(0, -7.0, 0) * delta
+			velocity *= 1.0 - 0.35 * delta
+			global_position += velocity * delta
+			var flick := 0.85 + 0.3 * sin(_t * 47.0) * sin(_t * 13.0)
+			_glow.scale = Vector3.ONE * 1.6 * flick
+			if _t > BURN:
+				_done = true
+				_trail.emitting = false
+				_ball.visible = false
+				_glow.visible = false
+		elif _t > BURN + _trail.lifetime + 0.2:
+			queue_free()

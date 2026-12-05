@@ -39,11 +39,14 @@ func _physics_process(_delta: float) -> void:
 	if frame % 600 == 0:
 		var states := {}
 		var stuck := []
+		var parked := 0
 		for t in get_tree().get_nodes_in_group("tanks"):
 			var bot := t.get_node_or_null("Bot") as BotController
 			if bot:
 				var s := bot.get_state_name() if t.alive else "DEAD"
 				states[s] = states.get(s, 0) + 1
+				if still.get(t, 0) >= 4 and t.alive:
+					parked += 1
 				if still.get(t, 0) >= 6 and bot.state != BotController.State.CAPTURE and bot.state != BotController.State.FIGHT:
 					stuck.append("%s@%s" % [t.name, Vector3i(t.global_position)])
 		var where := []
@@ -53,8 +56,8 @@ func _physics_process(_delta: float) -> void:
 			if tk.alive and (Vector2(tk.global_position.x, tk.global_position.z).length() < 14.0 or (bc != null and bc.state == BotController.State.CAPTURE)):
 				where.append("%s@%s%s wp=%s/%s next=%s spd=%.1f" % [tk.name, Vector3i(tk.global_position), "" if bc == null else bc.get_state_name(), bc._path_i if bc else -1, bc._path.size() if bc else -1, (Vector3i(bc._path[bc._path_i]) if bc and bc._path_i < bc._path.size() else null), tk.current_speed])
 		print("capturers ", where)
-		print("t=%ds score=%d-%d kills=%d-%d capture=%.2f owner=%d shots=%d hits=%d states=%s stuck=%s" % [
-			frame / 60, g.score[0], g.score[1], g.kills[0], g.kills[1], g.capture, g.zone_owner, shots, hits, states, stuck])
+		print("t=%ds score=%d-%d kills=%d-%d capture=%.2f owner=%d shots=%d hits=%d states=%s parked=%d stuck=%s" % [
+			frame / 60, g.score[0], g.score[1], g.kills[0], g.kills[1], g.capture, g.zone_owner, shots, hits, states, parked, stuck])
 	if frame >= SIM_SECONDS * 60 or g.over:
 		print("SIM DONE over=", g.over, " winner=", g.winner, " abilities=", abilities)
 		get_tree().quit()

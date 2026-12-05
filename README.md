@@ -96,7 +96,11 @@ audio/SOURCES.md            every sound's source and license
 ## Running locally
 Open the folder in Godot 4.7 and press Play. Headless armor test:
 `godot --headless --path . res://tests/smoke_test.tscn`
-Headless bot match: `godot --headless --path . res://tests/bot_sim.tscn`
+Headless bot match: `godot --headless --path . res://tests/bot_sim.tscn` (prints states as `FIGHT/<tactic>` and how many tanks sat still 4+ s as `parked`).
+
+**Bot fighting (2026-12-05).** Once engaged, a bot remembers its enemy for 6 s after losing sight and picks a tactic every think tick: PEEK (roll out to the last spot it had a shot from, settle, fire), HIDE (reloading or outnumbered: drive to a nearby spot the enemy can't see, found by sampling 30 points and raycasting), STRAFE (clip guns like Ripoff and HAMR-9 keep sliding sideways at fighting range), PUSH (finish a weak enemy, or drive into a zone its team doesn't own while shooting). Low HP retreats into cover instead of running home. In the zone they keep moving between spots instead of parking. Each bot rolls its own aggression.
+
+**Power Play effects.** `scripts/fx/power_play_fx.gd`: every Power Play fires a ground shockwave ring and a light pillar in the tank's colour plus sparks. The Duo also launches 8 signal flares that climb and arc over trailing smoke (one CPUParticles3D per flare). Render with `tests/powerplay_shot.tscn` (`TANK=<id>` for the ring close-up).
 
 ## Milestones
 1. ~~Setup: project, repo, web build~~

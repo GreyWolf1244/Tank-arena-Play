@@ -5,11 +5,18 @@ extends Node
 ##   CAPTURE  drive to the center zone and hold it
 ##   ROAM     flank down a side lane, then head for the zone
 ##   SUPPORT  shadow a teammate a little behind them
-##   FIGHT    an enemy is in sight: keep a preferred range, face the hull at it, shoot
-##   RETREAT  low HP: fall back toward base while still shooting
+##   FIGHT    engaged with an enemy (Daniel, 2026-12-05: fight like a player, never park):
+##            PEEK    roll out from cover to the firing spot, shoot, then duck back
+##            HIDE    reloading or outnumbered: back into the nearest spot the enemy can't see
+##            STRAFE  quick-firing guns: keep sliding sideways at fighting range
+##            PUSH    finish a weak enemy, or drive into a zone we don't own while shooting
+##   RETREAT  low HP: break line of sight into cover, wait, then rejoin
 
 enum State { CAPTURE, ROAM, SUPPORT, FIGHT, RETREAT }
 const STATE_NAMES := ["CAPTURE", "ROAM", "SUPPORT", "FIGHT", "RETREAT"]
+enum Tactic { PEEK, HIDE, STRAFE, PUSH }
+const TACTIC_NAMES := ["PEEK", "HIDE", "STRAFE", "PUSH"]
+const FOE_MEMORY := 6.0 ## seconds a bot keeps fighting an enemy it has lost sight of
 
 const VIEW_RANGE := 190.0
 const RETREAT_HP := 0.3
@@ -43,6 +50,18 @@ var _hold_dir := Vector3.ZERO
 var _preferred_range := 50.0
 var _angle_offset := 0.0
 var _react_t := 0.0 ## delay before the first shot at a newly spotted target
+var foe: Tank = null ## the enemy we're fighting, kept a while after it drops out of sight
+var _foe_t := 0.0
+var tactic := Tactic.STRAFE
+var _tactic_t := 0.0 ## time in the current tactic
+var _cover := Vector3.INF
+var _peek := Vector3.INF ## where we last had a clear shot
+var _strafe_dir := 1.0
+var _strafe_t := 0.0
+var _aggression := 1.0 ## > 1 pushes more, < 1 plays cover more
+var _zone_wander := Vector3.INF
+var _zone_wander_t := 0.0
+var _shots_this_peek := 0
 
 
 func _ready() -> void:
@@ -65,6 +84,9 @@ func _ready() -> void:
 		_:
 			_preferred_range = 45.0
 	_angle_offset *= 1.0 if _rng.randf() < 0.5 else -1.0
+	_aggression = _rng.randf_range(0.8, 1.3) * (1.15 if personality == "capture" else 1.0)
+	_strafe_dir = 1.0 if _rng.randf() < 0.5 else -1.0
+	Events.shot_fired.connect(func(t): if t == tank: _shots_this_peek += 1)
 	tank.respawned.connect(_on_respawned)
 
 
@@ -74,6 +96,9 @@ func _on_respawned() -> void:
 	_path = PackedVector3Array()
 	_goal = Vector3.INF
 	target = null
+	foe = null
+	_cover = Vector3.INF
+	tactic = Tactic.STRAFE
 	state = State.CAPTURE
 
 
@@ -84,6 +109,8 @@ func _physics_process(delta: float) -> void:
 		return
 	_think -= delta
 	_repath -= delta
+	_foe_t -= delta
+	_tactic_t += delta
 	if _think <= 0.0:
 		_think = _rng.randf_range(0.3, 0.55)
 		_decide()
@@ -98,16 +125,26 @@ func _physics_process(delta: float) -> void:
 func _decide() -> void:
 	var prev := target
 	target = _pick_target()
-	if target != null and target != prev:
-		_react_t = _rng.randf_range(0.6, 1.3)
+	if target != null and target != prev and target != foe:
+		_react_t = _rng.randf_range(0.45, 1.0)
 	if target != null:
 		_last_seen = target.global_position
 		_last_seen_t = 4.0
+		if foe != target:
+			foe = target
+			_cover = Vector3.INF
+		_foe_t = FOE_MEMORY
+		_peek = tank.global_position
+	elif foe != null and (not foe.alive or _foe_t <= 0.0):
+		foe = null
 	var hp_frac := float(tank.hp) / float(tank.data.max_hp)
-	if hp_frac < RETREAT_HP and _retreat_t < 10.0 and (target != null or state == State.RETREAT):
+	if hp_frac < RETREAT_HP and _retreat_t < 10.0 and (foe != null or state == State.RETREAT):
+		if state != State.RETREAT:
+			_cover = Vector3.INF
 		state = State.RETREAT
-	elif target != null:
+	elif foe != null:
 		state = State.FIGHT
+		_pick_tactic(hp_frac)
 	else:
 		match personality:
 			"flank":
@@ -138,6 +175,83 @@ func _pick_target() -> Tank:
 		if s < best_score:
 			best_score = s
 			best = t
+	return best
+
+
+## How to fight right now. Re-checked every think tick; a few tactics hold for a minimum time
+## so the bot doesn't dither.
+func _pick_tactic(hp_frac: float) -> void:
+	var prev := tactic
+	var mag := tank.data.magazine_size > 1
+	var long_reload := tank.clip_reloading or (not mag and tank.reload_left > 0.9)
+	var ready_soon := not tank.clip_reloading and tank.reload_left < 0.5
+	var seen := _visible_enemies()
+	var foe_frac := float(foe.hp) / float(foe.data.max_hp)
+	var zone_push := false
+	if game != null and not game.is_tdm():
+		var in_zone := game.is_in_zone(tank.global_position)
+		var dz := _flat(tank.global_position).length()
+		# The zone matters more than any one duel: if we don't own it, get in and fight there.
+		zone_push = not in_zone and dz < 90.0 and game.zone_owner != tank.team and _aggression * hp_frac > 0.45
+	if zone_push:
+		tactic = Tactic.PUSH
+	elif foe_frac < 0.3 * _aggression or (seen <= 1 and hp_frac > 0.7 and foe_frac < 0.55 and _aggression > 1.05):
+		tactic = Tactic.PUSH # smell blood
+	elif long_reload and (hp_frac < 0.9 or seen >= 2):
+		tactic = Tactic.HIDE
+	elif mag and not tank.clip_reloading:
+		tactic = Tactic.STRAFE # quick-firing guns keep moving and keep shooting
+	elif tactic == Tactic.HIDE and (ready_soon or _tactic_t > 5.0):
+		tactic = Tactic.PEEK
+	elif tactic == Tactic.PEEK and _shots_this_peek > 0 and tank.reload_left > 0.5:
+		tactic = Tactic.HIDE # shot fired: duck back
+	elif tactic != Tactic.HIDE and tactic != Tactic.PEEK:
+		tactic = Tactic.STRAFE if seen >= 2 or _rng.randf() < 0.35 else Tactic.PEEK
+	if tactic != prev:
+		_tactic_t = 0.0
+		if tactic == Tactic.HIDE:
+			_cover = Vector3.INF
+		if tactic == Tactic.PEEK:
+			_shots_this_peek = 0
+
+
+func _visible_enemies() -> int:
+	var n := 0
+	var eye := tank.get_sight_position()
+	for e in get_tree().get_nodes_in_group("tanks"):
+		var t := e as Tank
+		if t.alive and t.team != tank.team and eye.distance_to(t.get_center()) < 120.0 and _has_los(eye, t.get_center() + Vector3(0, 0.4, 0)):
+			n += 1
+	return n
+
+
+## A nearby spot the enemy can't see (walls, decks, containers), preferring close spots that
+## don't walk toward the enemy. Falls back to INF when there's nothing within reach.
+func _find_cover(from_p: Vector3, min_r := 7.0, max_r := 22.0) -> Vector3:
+	var me := _flat(tank.global_position)
+	var foe_eye := from_p + Vector3(0, 1.6, 0)
+	var best := Vector3.INF
+	var best_s := INF
+	var away := (me - _flat(from_p)).normalized()
+	var base_a := _rng.randf() * TAU
+	for ri in 3:
+		var r := lerpf(min_r, max_r, ri / 2.0)
+		for k in 10:
+			var a := base_a + k * TAU / 10.0
+			var c := me + Vector3(cos(a), 0, sin(a)) * r
+			if absf(c.x) > Arena.SIZE * 0.5 - 6.0 or absf(c.z) > Arena.SIZE * 0.5 - 6.0:
+				continue
+			if not arena.is_walkable(c):
+				continue
+			if _has_los(foe_eye, c + Vector3(0, 1.4, 0)):
+				continue
+			var toward := Vector3(cos(a), 0, sin(a)).dot(away)
+			var sc := r * (1.4 - 0.6 * toward)
+			if game != null and not game.is_tdm():
+				sc += c.length() * 0.15 # stay near the zone
+			if sc < best_s:
+				best_s = sc
+				best = c
 	return best
 
 
@@ -187,8 +301,14 @@ func _move(delta: float) -> void:
 				_check_stuck(delta)
 				return
 			var zp := _zone_spot()
-			if game != null and game.is_in_zone(tank.global_position) and tank.global_position.distance_to(zp) < Arena.ZONE_RADIUS * 0.8:
-				_hold(_enemy_home())
+			if game != null and game.is_in_zone(tank.global_position):
+				# Don't park in the zone: keep sliding between spots inside it.
+				_zone_wander_t -= delta
+				if _zone_wander == Vector3.INF or _zone_wander_t <= 0.0 or _flat(tank.global_position).distance_to(_zone_wander) < 3.0:
+					var a := _rng.randf() * TAU
+					_zone_wander = Vector3(cos(a), 0, sin(a)) * Arena.ZONE_RADIUS * _rng.randf_range(0.2, 0.75)
+					_zone_wander_t = _rng.randf_range(2.5, 4.5)
+				_steer_to(_zone_wander, 0.55)
 			else:
 				_go(zp, 1.0)
 		State.ROAM:
@@ -212,22 +332,75 @@ func _move(delta: float) -> void:
 			_fight_move()
 		State.RETREAT:
 			_retreat_t += delta
-			_go(_home(), 1.0)
+			# Break line of sight into cover; head home only if there's none near.
+			var threat := foe.global_position if foe != null and foe.alive else _last_seen
+			if _cover == Vector3.INF and threat != Vector3.INF:
+				_cover = _find_cover(threat, 10.0, 30.0)
+			if _cover != Vector3.INF and _flat(tank.global_position).distance_to(_cover) > 2.5:
+				_go(_cover, 1.0)
+			elif _cover != Vector3.INF:
+				_hold(threat if threat != Vector3.INF else _enemy_home())
+			else:
+				_go(_home(), 1.0)
 	_check_stuck(delta)
 
 
 func _fight_move() -> void:
-	if target == null:
+	if foe == null:
 		return
-	var d := tank.global_position.distance_to(target.global_position)
-	if d > _preferred_range * 1.15:
-		_go(target.global_position, 0.9)
-	elif d < _preferred_range * 0.55:
-		# Back off while keeping the front toward them.
-		_face(target.global_position, _angle_offset)
-		tank.intent.throttle = -0.7
-	else:
-		_hold(target.global_position, _angle_offset)
+	var fp := foe.global_position
+	var d := tank.global_position.distance_to(fp)
+	match tactic:
+		Tactic.PUSH:
+			var goal := fp
+			if game != null and not game.is_tdm() and not game.is_in_zone(tank.global_position):
+				goal = _zone_spot()
+			if d < _preferred_range * 0.4 and goal == fp:
+				_strafe(fp, d) # close enough: circle them instead of ramming
+			else:
+				_go(goal, 1.0)
+		Tactic.HIDE:
+			if _cover == Vector3.INF:
+				_cover = _find_cover(fp)
+			if _cover == Vector3.INF:
+				_strafe(fp, d) # nowhere to hide: at least be hard to hit
+			elif _flat(tank.global_position).distance_to(_cover) > 2.5:
+				_go(_cover, 1.0)
+			else:
+				_hold(fp, _angle_offset) # nose toward them, ready to roll out
+		Tactic.PEEK:
+			var spot := _peek if _peek != Vector3.INF else fp
+			if target != null and tank.reload_left <= 0.3:
+				# In the open with a shot: slow right down to settle the aim, but keep rolling.
+				_face(fp, _angle_offset)
+				tank.intent.throttle = 0.15 if d > _preferred_range * 0.6 else -0.2
+			elif target != null:
+				_strafe(fp, d)
+			else:
+				_go(spot if _flat(tank.global_position).distance_to(spot) > 3.0 else fp, 0.9)
+		_:
+			_strafe(fp, d)
+
+
+## Slide sideways round the enemy at fighting range, flipping direction every few seconds or
+## when the way is blocked.
+func _strafe(fp: Vector3, d: float) -> void:
+	_strafe_t -= get_physics_process_delta_time()
+	if _strafe_t <= 0.0:
+		_strafe_t = _rng.randf_range(1.8, 3.6)
+		if _rng.randf() < 0.6:
+			_strafe_dir = -_strafe_dir
+	var to := _flat(fp - tank.global_position)
+	var radial := to.normalized()
+	var side := radial.cross(Vector3.UP) * _strafe_dir
+	var range_fix := clampf((d - _preferred_range) / 20.0, -0.8, 0.8)
+	var dir := (side + radial * range_fix).normalized()
+	var p := _flat(tank.global_position) + dir * 10.0
+	if arena != null and not arena.is_walkable(p):
+		_strafe_dir = -_strafe_dir
+		_strafe_t = _rng.randf_range(1.5, 2.5)
+		p = _flat(tank.global_position) + (radial * range_fix - side).normalized() * 10.0
+	_steer_to(p, 0.85)
 
 
 ## Path to a point, re-planning when the goal moves or every couple of seconds.
@@ -334,7 +507,9 @@ func _aim_and_fire(delta: float) -> void:
 		it.fire = _react_t <= 0.0 and _can_fire()
 	else:
 		var look: Vector3
-		if _last_seen != Vector3.INF and _last_seen_t > 0.0:
+		if foe != null and foe.alive and state != State.CAPTURE:
+			look = _last_seen if _last_seen != Vector3.INF else foe.get_center() # pre-aim where we last saw them
+		elif _last_seen != Vector3.INF and _last_seen_t > 0.0:
 			_last_seen_t -= delta
 			look = _last_seen
 		elif state == State.CAPTURE or state == State.SUPPORT:
@@ -349,7 +524,8 @@ func _aim_and_fire(delta: float) -> void:
 func _can_fire() -> bool:
 	if tank.reload_left > 0.0:
 		return false
-	if tank.dispersion > deg_to_rad(tank.data.base_dispersion) * 2.6:
+	var limit := 2.6 if absf(tank.current_speed) < 3.0 else 3.4 # take snap shots on the move
+	if tank.dispersion > deg_to_rad(tank.data.base_dispersion) * limit:
 		return false
 	var origin := tank.get_muzzle_position()
 	var exclude := tank.armor_rids.duplicate()
@@ -388,4 +564,6 @@ func _want_ability() -> bool:
 
 
 func get_state_name() -> String:
+	if state == State.FIGHT:
+		return "FIGHT/" + TACTIC_NAMES[tactic]
 	return STATE_NAMES[state]
