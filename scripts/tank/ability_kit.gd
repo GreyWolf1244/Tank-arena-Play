@@ -29,6 +29,12 @@ extends Node
 ##              Fast as what?: below 80% HP, three penetrating gun hits give +30% top speed
 ##              for 5 s. Hits only count while below 80% and while the boost is off.
 ##
+##   Duo        Death from the sky: enabled at 3 kills (kills made while the Skyguard is up
+##              don't count). F calls in the Skyguard (scripts/weapons/skyguard.gd): a flyby
+##              scattering cannon rounds, a 4 s machine-gun run on one enemy, then it leaves.
+##              You can't hide: any gun hit (bounces too) marks that enemy for 1 s on every ally's
+##              screen (through walls); marked enemies take 1.5x from the Skyguard.
+##
 ##   Commander  Eat This: charges over time (25 s) and faster with hits (damage dealt). F loads
 ##              a volley: the next shot fires three shells in quick succession (0.12 s apart).
 ##              Loaded volleys wait until you fire (no time limit) and survive nothing: death clears them.
@@ -46,7 +52,19 @@ const INFO := {
 	"hamr-9": ["Lost you... Psych!", "Strike Master", 0.0],
 	"commander": ["Eat This", "Who needs a bullseye?", 25.0],
 	"ripoff": ["Controlled Destruction", "Fast as what?", 0.0],
+	"duo": ["Death from the sky", "You can't hide", 0.0],
 }
+const DUO_KILLS := 3
+const MARK_TIME := 1.0
+const MARK_BONUS := 1.5
+
+## "You can't hide" marks: tank instance id -> engine-clock second the mark ends.
+static var marked_until := {}
+
+
+static func is_marked(t: Node) -> bool:
+	return marked_until.get(t.get_instance_id(), 0.0) > Time.get_ticks_msec() / 1000.0
+
 const RIPOFF_HITS := 24 ## Hark's pick: about one belt of hits fills Controlled Destruction
 const FAST_HP := 0.8
 const FAST_HITS := 3
@@ -113,6 +131,7 @@ var _hit_times: Array[float] = [] ## Commander: times of recent penetrating gun 
 var _clock := 0.0
 var guiding: GuidedMissile ## Ripoff: the missile this tank is flying
 var _fast_hits := 0
+var skyguard: Skyguard ## Duo: the helicopter while it's up
 
 
 func _ready() -> void:
@@ -122,12 +141,13 @@ func _ready() -> void:
 	passive_name = info[1]
 	charge_time = info[2]
 	Events.shell_hit.connect(_on_shell_hit)
+	Events.tank_destroyed.connect(_on_kill)
 	tank.destroyed.connect(_on_destroyed)
 	tank.respawned.connect(_on_respawned)
 
 
 func is_ready() -> bool:
-	return charge >= 1.0 and active_left <= 0.0 and not volley_loaded and not is_guiding()
+	return charge >= 1.0 and active_left <= 0.0 and not volley_loaded and not is_guiding() and not skyguard_up()
 
 
 func is_guiding() -> bool:
@@ -143,11 +163,17 @@ func take_volley() -> int:
 
 
 func uses_marks() -> bool:
-	return id == "strongarm" or id == "hamr-9"
+	return id == "strongarm" or id == "hamr-9" or id == "duo"
 
 
 func mark_goal() -> int:
+	if id == "duo":
+		return DUO_KILLS
 	return STRIKE_MARKS if id == "hamr-9" else RELENTLESS_MARKS
+
+
+func skyguard_up() -> bool:
+	return skyguard != null and is_instance_valid(skyguard) and not skyguard.is_queued_for_deletion()
 
 
 ## True while the fire button belongs to the Power Play (HAMR-9 lock-on, Ripoff missile).
@@ -206,6 +232,9 @@ func _activate() -> void:
 			Effects.flash(tank.get_parent(), d.global_position, Color(1.0, 0.8, 0.2), 2.5, 0.3)
 		"ripoff":
 			_call_missile()
+		"duo":
+			marks = 0
+			_call_skyguard()
 	Events.ability_used.emit(tank, active_name)
 
 
@@ -295,6 +324,18 @@ func _launch(t: Tank) -> void:
 		m.global_position = pod
 	if not tank.is_player:
 		Events.ability_used.emit(tank, active_name)
+
+
+## Death from the sky: the Skyguard comes in over the wall behind the Duo.
+func _call_skyguard() -> void:
+	var h := Skyguard.new()
+	h.owner_tank = tank
+	h.team = tank.team
+	h.focus = engaged_target()
+	tank.get_parent().add_child(h)
+	h.enter_from(tank)
+	skyguard = h
+	Effects.flash(tank.get_parent(), tank.turret.global_position + Vector3(0, 1.4, 0), Color(0.3, 0.6, 1.0), 2.5, 0.4)
 
 
 ## Controlled Destruction: the missile comes in from high above, aimed where the driver looks.
@@ -446,6 +487,10 @@ func _on_shell_hit(info: Dictionary) -> void:
 	if from_gun:
 		_engaged = t
 		_engaged_t = 0.0
+	if id == "duo" and from_gun and info.result != -1:
+		# You can't hide: any hit on the tank marks it (bounces too).
+		marked_until[t.get_instance_id()] = Time.get_ticks_msec() / 1000.0 + MARK_TIME
+		passive_left = MARK_TIME
 	if info.result != ArmorMath.Result.PENETRATION or not from_gun:
 		return
 	if id == "commander":
@@ -456,6 +501,8 @@ func _on_shell_hit(info: Dictionary) -> void:
 		if _hit_times.size() >= BULLSEYE_HITS and passive_cooldown <= 0.0:
 			_hit_times.clear()
 			_launch_rockets(t)
+		return
+	if id == "duo":
 		return
 	if id == "ripoff":
 		if not is_guiding():
@@ -485,6 +532,13 @@ func _on_shell_hit(info: Dictionary) -> void:
 		charge = minf(charge + info.damage * DAMAGE_CHARGE, 1.0)
 
 
+func _on_kill(victim: Node, killer: Node) -> void:
+	if id != "duo" or killer != tank or victim == tank or skyguard_up():
+		return
+	if victim is Tank and (victim as Tank).team != tank.team:
+		marks = mini(marks + 1, DUO_KILLS)
+
+
 func _on_destroyed() -> void:
 	if is_guiding():
 		guiding._detonate = true # the missile goes off where it is
@@ -493,8 +547,9 @@ func _on_destroyed() -> void:
 	locked = null
 	active_left = 0.0
 	passive_left = 0.0
-	marks = 0
-	charge = 0.0
+	if id != "duo": # Duo's kill count carries over a death (Hark's call)
+		marks = 0
+		charge = 0.0
 	speed_marks.clear()
 	volley_loaded = false
 	_hit_times.clear()
@@ -503,8 +558,9 @@ func _on_destroyed() -> void:
 
 func _on_respawned() -> void:
 	passive_used = false
-	marks = 0
-	charge = 0.0
+	if id != "duo":
+		marks = 0
+		charge = 0.0
 
 
 ## Short status for the HUD's Power Play line ("2/4 MARKS", "READY", "3.2 s").
@@ -519,14 +575,18 @@ func get_active_status() -> String:
 		return "LOADED - FIRE!"
 	if is_ready():
 		return "READY"
+	if skyguard_up():
+		return "SKYGUARD INBOUND"
 	if uses_marks():
-		return "%d/%d %s" % [marks, mark_goal(), "HITS" if id == "hamr-9" else "MARKS"]
+		return "%d/%d %s" % [marks, mark_goal(), "KILLS" if id == "duo" else ("HITS" if id == "hamr-9" else "MARKS")]
 	return "%d%%" % int(charge * 100.0)
 
 
 func get_passive_status() -> String:
 	if id == "wasp":
 		return "%d/%d MARKS" % [speed_marks.size(), SPEED_MARKS] + ("  %.0f s" % ceil(passive_left) if passive_left > 0.0 else "")
+	if id == "duo":
+		return "TARGET MARKED" if passive_left > 0.0 else "hits mark enemies"
 	if id == "ripoff":
 		if passive_left > 0.0:
 			return "+30%% SPEED  %.0f s" % ceil(passive_left)

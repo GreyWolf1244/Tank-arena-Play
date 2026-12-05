@@ -168,8 +168,10 @@ func _warm_up_shaders() -> void:
 	m.visible = true
 	for i in 3:
 		await get_tree().process_frame
-	s.queue_free()
-	m.queue_free()
+	if is_instance_valid(s):
+		s.queue_free()
+	if is_instance_valid(m):
+		m.queue_free()
 
 func _spawn_tank(data: TankData, team: int, xform: Transform3D, number := 0) -> Tank:
 	var t := Tank.new()

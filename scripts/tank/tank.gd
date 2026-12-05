@@ -582,6 +582,8 @@ func _build() -> void:
 				mats = CommanderModel.build(self, visual, tvis, gvis)
 			"ripoff":
 				mats = RipoffModel.build(self, visual, tvis, gvis)
+			"duo":
+				mats = DuoModel.build(self, visual, tvis, gvis)
 		_body_mat = mats.body
 		_trim_mat = mats.trim
 		_accent_mat = mats.accent

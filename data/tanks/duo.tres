@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="TankData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/tank/tank_data.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+display_name = "Duo"
+role = "Striker"
+hull_size = Vector3(3.8, 1.15, 7.0)
+turret_size = Vector3(2.8, 0.84, 3.6)
+turret_offset_z = 0.3
+barrel_length = 4.8
+barrel_radius = 0.19
+body_color = Color(0.14, 0.32, 0.88, 1)
+model = "duo"
+gun_pivot = Vector3(0, 0.46, -1.75)
+max_hp = 1600
+forward_speed = 18.06
+reverse_speed = 8.0
+acceleration = 15.0
+hull_turn_rate = 54.0
+turret_traverse = 56.0
+gun_elevation = 16.0
+gun_depression = 8.0
+reload_time = 2.5
+shell_damage = 200
+shell_penetration = 220.0
+shell_caliber = 105.0
+shell_speed = 300.0
+base_dispersion = 0.33
+aim_time = 2.0
+move_bloom = 1.5
+traverse_bloom = 1.0
+armor_hull_front = 120.0
+armor_hull_lower = 100.0
+armor_hull_side = 75.0
+armor_hull_rear = 45.0
+armor_hull_roof = 30.0
+armor_turret_front = 180.0
+armor_turret_side = 100.0
+armor_turret_rear = 60.0
+armor_turret_roof = 30.0

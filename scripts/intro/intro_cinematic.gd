@@ -78,6 +78,7 @@ var _shake := 0.0
 var _rng := RandomNumberGenerator.new()
 var _cam_vel_pos := Vector3.ZERO
 var _last_look := Vector3.ZERO
+var _cam_key_cache := []
 var _arena_sun: DirectionalLight3D
 var _hidden_ui: Array = []
 var _paused_nodes: Array = []
@@ -235,7 +236,7 @@ func _play(stream: AudioStream, db: float) -> void:
 	p.finished.connect(p.queue_free)
 
 
-func _place_cam(pos: Vector3, look: Vector3) -> void:
+func _place_cam(pos: Vector3, look: Vector3, roll := 0.0) -> void:
 	var s := _shake * _shake
 	var off := Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * s * 0.35
 	_cam.global_position = pos + off
@@ -243,7 +244,7 @@ func _place_cam(pos: Vector3, look: Vector3) -> void:
 	if dir.length() < 0.01:
 		return
 	_cam.look_at(pos + off + dir + off * 2.5, Vector3.UP)
-	_cam.rotate_object_local(Vector3.FORWARD, _rng.randf_range(-1, 1) * s * 0.025)
+	_cam.rotate_object_local(Vector3.FORWARD, _rng.randf_range(-1, 1) * s * 0.025 + roll)
 	_last_look = look
 
 
@@ -363,40 +364,97 @@ func _update_heli(t: float) -> void:
 		_heli.rotate_object_local(Vector3.FORWARD, -bank)
 
 
-func _heli_shot(t: float, delta: float) -> void:
+func _heli_shot(t: float, _delta: float) -> void:
 	_cam.environment = null
-	var hp := _heli_pos(t)
-	var pos: Vector3
-	var look: Vector3
-	if t < T_ORBIT:
-		# The heli passes under the camera; the camera drops in behind and above it.
-		var start := CAM_A + Vector3(0, 0, -(T_HELI - T_CUT) * 2.5)
-		var k := smoothstep(T_HELI + 0.6, T_HELI + 2.4, t)
-		var dir := (_heli_pos(t + 0.3) - hp).normalized()
-		var chase := hp - dir * 17.0 + Vector3(0, 6.5, 0)
-		pos = start.lerp(chase, k)
-		var still_look := start + Vector3(0, -22, -40)
-		look = still_look.lerp(hp + dir * 8.0, smoothstep(T_HELI - 0.2, T_HELI + 1.4, t))
-	elif t < T_VEER:
-		# Swing from behind to alongside (outer side, arena behind the heli).
-		var phi := _heli_phi(t)
-		var s := smoothstep(T_ORBIT, T_SIDE, t)
-		var behind_phi := phi + 0.2
-		var cam_phi := lerpf(behind_phi, phi - 0.03, s)
-		var r := lerpf(ORBIT_R + 2.0, ORBIT_R + 15.0, s)
-		pos = Vector3(sin(cam_phi) * r, ORBIT_Y + lerpf(6.0, 1.5, s), cos(cam_phi) * r)
-		look = hp + Vector3(0, 0.5, 0)
-	else:
-		# The camera keeps its course round the bowl, drops lower and turns to the battle.
-		var phi_v := _heli_phi(T_VEER) - 0.03
-		var k := clampf((t - T_VEER) / (T_END - T_VEER), 0.0, 1.0)
-		var ease := 1.0 - pow(1.0 - k, 2.2)
-		var cam_phi := lerpf(phi_v, CAM_END_PHI, ease)
-		var r := lerpf(ORBIT_R + 15.0, 84.0, smoothstep(0.25, 1.0, k))
-		pos = Vector3(sin(cam_phi) * r, lerpf(ORBIT_Y + 1.5, 19.0, smoothstep(0.0, 0.7, k)), cos(cam_phi) * r)
-		var turn := smoothstep(T_VEER + 0.4, T_BATTLE, t)
-		look = (hp + Vector3(0, 0.5, 0)).lerp(BATTLE_C + Vector3(0, 2.0, 0), turn)
-	_place_cam(pos, look)
+	# The camera flies its own smooth path (a time-keyed spline, see _cam_keys) and is never
+	# attached to the heli: it only turns to keep the heli framed, banks into its own turns,
+	# and widens its lens when it dives. Everything is a pure function of t, so seeking works.
+	var pos := _cam_path(t)
+	var look_dir := _heli_look(t)
+	# Out of the jets shot: keep looking ahead and down until the heli has passed under us,
+	# then swing onto it, turning the view direction (not the look point) so it never snaps.
+	var jet_dir := Vector3(0, tan(deg_to_rad(-16.0)) * 40.0, -40.0).normalized()
+	var pick := smoothstep(T_HELI + 0.55, T_HELI + 1.9, t)
+	var dir := jet_dir.slerp(look_dir, pick)
+	# Toward the end, ease off the heli and onto the staged battle.
+	var battle_dir := (BATTLE_C + Vector3(0, 2.0, 0) - pos).normalized()
+	dir = dir.slerp(battle_dir, smoothstep(T_VEER + 0.6, T_BATTLE + 0.6, t))
+	# Bank: roll into the camera's own turn (from how fast its heading swings).
+	var h0 := _cam_path(t - 0.25) - _cam_path(t - 0.5)
+	var h1 := _cam_path(t + 0.25) - _cam_path(t)
+	var yaw_rate := 0.0
+	if Vector2(h0.x, h0.z).length() > 0.05 and Vector2(h1.x, h1.z).length() > 0.05:
+		yaw_rate = wrapf(atan2(-h1.x, -h1.z) - atan2(-h0.x, -h0.z), -PI, PI) / 0.5
+	var roll := clampf(-yaw_rate * 0.42, -0.38, 0.38) * (1.0 - smoothstep(T_BATTLE, T_END - 1.0, t))
+	roll += sin(t * 0.9) * 0.015 # a breath of handheld sway
+	var speed := (_cam_path(t + 0.1) - _cam_path(t - 0.1)).length() / 0.2
+	_cam.fov = clampf(52.0 + (speed - 14.0) * 0.3, 52.0, 64.0)
+	_place_cam(pos, pos + dir * 30.0, roll)
+
+
+## The camera's flight after the jets: over the south roof, a dive into the bowl behind and
+## inside the heli, a curving run that slides past it on the lap, and a long low sweep round
+## to the east side where it settles on the staged battle. [time, position]
+func _cam_keys() -> Array:
+	if not _cam_key_cache.is_empty():
+		return _cam_key_cache
+	var keys := []
+	keys.append([T_HELI - 0.5, CAM_A + Vector3(0, 0, -(T_HELI - 0.5 - T_CUT) * 2.5)])
+	keys.append([T_HELI, CAM_A + Vector3(0, 0, -(T_HELI - T_CUT) * 2.5)])
+	keys.append([19.9, Vector3(-7, 49.5, 133)])
+	keys.append([21.0, Vector3(-15, 42, 121)])
+	keys.append([22.3, Vector3(-19, 33, 104)])
+	# On the lap: its own arc inside the heli's, starting behind it and drifting ahead.
+	var arc := [[23.6, 0.55, 64.0, 26.0], [25.0, 0.42, 60.0, 21.0], [26.5, 0.2, 58.0, 16.0],
+		[28.0, -0.02, 62.0, 12.5], [29.5, -0.2, 66.0, 13.5], [30.9, -0.3, 64.0, 17.0]]
+	for a in arc:
+		var phi: float = _heli_phi(a[0]) + a[1]
+		keys.append([a[0], Vector3(sin(phi) * a[2], a[3], cos(phi) * a[2])])
+	# Peel off with the heli climbing out, then a long sweep to the east side.
+	var end_pos := Vector3(sin(CAM_END_PHI) * 84.0, 19.0, cos(CAM_END_PHI) * 84.0)
+	var phi_v := _heli_phi(T_VEER) - 0.3
+	keys.append([32.6, Vector3(sin(phi_v - 0.35) * 66.0, 22.0, cos(phi_v - 0.35) * 66.0)])
+	keys.append([35.0, Vector3(sin(lerpf(phi_v - 0.35, CAM_END_PHI, 0.7)) * 78.0, 21.0, cos(lerpf(phi_v - 0.35, CAM_END_PHI, 0.7)) * 78.0)])
+	keys.append([T_END, end_pos])
+	keys.append([T_END + 1.0, end_pos + (end_pos - Vector3(0, 19.0, 0)).normalized() * 1.5])
+	_cam_key_cache = keys
+	return keys
+
+
+## Cubic Hermite through the keys with time-based tangents: smooth position and speed.
+func _cam_path(t: float) -> Vector3:
+	var k := _cam_keys()
+	t = clampf(t, k[0][0], k[k.size() - 1][0])
+	var i := 0
+	while i < k.size() - 2 and t > k[i + 1][0]:
+		i += 1
+	var t0: float = k[i][0]
+	var t1: float = k[i + 1][0]
+	var p0: Vector3 = k[i][1]
+	var p1: Vector3 = k[i + 1][1]
+	var m0 := _cam_tangent(k, i)
+	var m1 := _cam_tangent(k, i + 1)
+	var h := t1 - t0
+	var u := (t - t0) / h
+	var u2 := u * u
+	var u3 := u2 * u
+	return p0 * (2 * u3 - 3 * u2 + 1) + m0 * h * (u3 - 2 * u2 + u) + p1 * (-2 * u3 + 3 * u2) + m1 * h * (u3 - u2)
+
+
+func _cam_tangent(k: Array, i: int) -> Vector3:
+	var a: int = maxi(i - 1, 0)
+	var b: int = mini(i + 1, k.size() - 1)
+	return (k[b][1] - k[a][1]) / (k[b][0] - k[a][0])
+
+
+## Where to look to keep the heli framed: a short running average of its path, a touch ahead
+## of it, so the frame leads it and doesn't twitch with its sway.
+func _heli_look(t: float) -> Vector3:
+	var acc := Vector3.ZERO
+	for i in 9:
+		acc += _heli_pos(t - 0.3 + i * 0.1)
+	var target := acc / 9.0 + Vector3(0, 0.6, 0)
+	return (target - _cam_path(t)).normalized()
 
 
 # ---------------------------------------------------------------- the staged battle

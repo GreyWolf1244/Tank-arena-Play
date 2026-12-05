@@ -127,6 +127,7 @@ func _on_draw() -> void:
 		_draw_lock_markers(camera)
 	elif AbilityKit.revealed_for(tank.team):
 		_draw_lock_markers(camera)
+	_draw_marked(camera)
 	if tank.alive and not guiding:
 		_draw_gun_marker(camera)
 
@@ -419,6 +420,28 @@ func _draw_guidance(size: Vector2, c: Vector2) -> void:
 	_text_centered(Vector2(c.x, size.y - 166), "CONTROLLED DESTRUCTION  -  %d m" % int(gm.global_position.y), 18, col)
 	var how := "Steer with the stick - tap FIRE to detonate" if GameInput.touch_mode else "Steer with the mouse or WASD - click to detonate"
 	_text_centered(Vector2(c.x, size.y - 124), how, 14, Color(1, 1, 1, 0.8))
+
+
+## "You can't hide": enemies a Duo on your team just hit, through walls, as a target reticle.
+func _draw_marked(camera: Camera3D) -> void:
+	if AbilityKit.marked_until.is_empty():
+		return
+	for n in tank.get_tree().get_nodes_in_group("tanks"):
+		var t := n as Tank
+		if not t.alive or t.team == tank.team or not AbilityKit.is_marked(t):
+			continue
+		var c3 := t.get_center() + Vector3(0, 0.6, 0)
+		if camera.is_position_behind(c3):
+			continue
+		var p := camera.unproject_position(c3)
+		var d := camera.global_position.distance_to(c3)
+		var r := clampf(1200.0 / maxf(d, 1.0), 16.0, 46.0)
+		var col := Color(1.0, 0.25, 0.2, 0.9)
+		_canvas.draw_arc(p, r, 0.0, TAU, 32, col, 2.0, true)
+		for k in 4:
+			var dv := Vector2.from_angle(k * PI * 0.5)
+			_canvas.draw_line(p + dv * r * 0.55, p + dv * r * 1.35, col, 2.0)
+		_text_centered(p + Vector2(0, r + 14.0), "MARKED", 11, col)
 
 
 ## HAMR-9 lock-on: red brackets on every enemy, walls or not; the selected one locks solid.

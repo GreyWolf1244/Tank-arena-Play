@@ -382,6 +382,8 @@ func _want_ability() -> bool:
 			return true # missiles fly over cover: fire as soon as they're ready
 		"ripoff":
 			return true # the guided missile finds its own way
+		"duo":
+			return true # the Skyguard finds its own targets
 	return false
 
 

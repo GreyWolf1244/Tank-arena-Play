@@ -43,6 +43,11 @@ HP 1000, damage 45 per round, 0.3 s per round, 20-round belt, 7 s belt reload, t
 - **Power Play: Controlled Destruction.** Charges from penetrating gun hits (24 fill it, Hark's pick). F calls in a missile from high above that you steer yourself (mouse or WASD, click to detonate early, 12 s of fuel); 1000 damage at the blast, down to 30% at 10 m. Your tank sits still while you fly it. While it flies, your whole team sees lock icons on every enemy, through walls, until 3 s after it explodes.
 - **Perk: Fast as what?** Below 80% HP, 3 penetrating hits give +30% top speed for 5 s. Test: `tests/ripoff_test.tscn`.
 
+### Duo (striker)
+HP 1600, damage 200, reload 2.5 s, top speed 65 km/h (Daniel's numbers). Hark's picks: pen 220 mm, hull armour 120/75/45, turret 180/100/60, roofs 30 mm, hull turn 54°/s, traverse 56°/s. Black with blue and white slashes, sensor boxes round the turret, long gun with white bands.
+- **Power Play: Death from the sky.** Enabled at 3 kills (kills while the Skyguard is up don't count; the count carries over a death, Hark's call). F calls in the Skyguard attack helicopter (800 HP, 120 km/h, 120°/s turn, from its card): it comes over the wall behind you, strafes every enemy on a flyby with cannon rounds (35 each), then hoses one enemy with its machine gun for 4 s (18 a round, 12 a second) and climbs out. Enemy shells can shoot it down.
+- **Perk: You can't hide.** Any hit from your gun marks that enemy for 1 s on your whole team's screens, through walls; marked enemies take 1.5x from the Skyguard. Test: `tests/duo_test.tscn`.
+
 ## Controls
 | Input | Action |
 |---|---|
@@ -131,7 +136,9 @@ Every bot match opens with a broadcast-style intro (`scripts/intro/`): a dark ga
 five tanks (yours last), the door light, a hard cut on the music's first big hit to three jets
 trailing gold, white and black smoke, then the GSL News helicopter dropping through the open
 roof for a lap of the arena before the camera turns to the battle already under way (tanks are
-invulnerable until the reset). Timeline constants sit at the top of `intro_cinematic.gd`; the
+invulnerable until the reset). From the heli's entrance on, the camera flies its own spline
+(`_cam_keys()`, a time-keyed Hermite path) instead of riding the heli: it only turns to keep
+the heli framed, banks into its own turns and widens its lens in the dive. Timeline constants sit at the top of `intro_cinematic.gd`; the
 clock follows the music. It can't be skipped the first time; after that Space, Enter, Esc, a
 click or a tap skips (count kept in `user://progress.cfg`). `INTRO=0` turns it off;
 `tests/intro_shot.tscn` (SHOTS, INTRO_START, INTRO_FIXED_DT) grabs frames.

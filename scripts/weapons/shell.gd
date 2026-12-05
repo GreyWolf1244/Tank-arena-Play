@@ -14,6 +14,7 @@ var penetration := 0.0
 var caliber := 0.0
 var source := "" ## "" for the tank's gun, "drone" for a Wasp drone's rounds
 var tracer_scale := 1.0
+var marked_bonus := false ## Skyguard rounds: 1.5x on enemies marked by "You can't hide"
 
 var _life := 0.0
 var _ricochets := 0
@@ -98,6 +99,17 @@ func _handle_hit(hit: Dictionary) -> void:
 		_exclude.append(hit.collider.get_rid())
 		global_position = pos + dir * 0.05
 		return
+	if zone == null and hit.collider is Node and hit.collider.has_meta("aircraft"):
+		# An aircraft (Duo's Skyguard): enemies' shells damage it, friendly ones pass through.
+		var air: Node = hit.collider.get_meta("aircraft")
+		if is_instance_valid(air) and air.team != shooter.team:
+			air.take_hit(damage, shooter)
+			Effects.flash(get_parent(), pos, Color(1.0, 0.6, 0.2), 1.4, 0.2)
+			queue_free()
+			return
+		_exclude.append(hit.collider.get_rid())
+		global_position = pos + dir * 0.05
+		return
 	if zone == null or zone.tank == null or not zone.tank.alive:
 		# Terrain, cover, or a wreck.
 		Effects.flash(get_parent(), pos, Color(1.0, 0.75, 0.4), 1.4, 0.2)
@@ -132,6 +144,8 @@ func _handle_hit(hit: Dictionary) -> void:
 			queue_free()
 		_:
 			var dmg := ArmorMath.roll_damage(damage)
+			if marked_bonus and AbilityKit.is_marked(zone.tank):
+				dmg = int(dmg * AbilityKit.MARK_BONUS)
 			info.damage = dmg
 			Effects.flash(get_parent(), pos, Color(1.0, 0.5, 0.15), 2.4, 0.3)
 			zone.tank.apply_hit(dmg, shooter)
