@@ -1,0 +1,44 @@
+[gd_resource type="Resource" script_class="TankData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/tank/tank_data.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+display_name = "Ripoff"
+role = "Light"
+hull_size = Vector3(3.8, 1.1, 7.0)
+turret_size = Vector3(2.4, 0.66, 2.8)
+turret_offset_z = 0.4
+barrel_length = 3.1
+barrel_radius = 0.24
+body_color = Color(0.93, 0.32, 0.1, 1)
+model = "ripoff"
+gun_pivot = Vector3(0, 0.42, -1.25)
+max_hp = 1000
+forward_speed = 19.45
+reverse_speed = 10.0
+acceleration = 24.0
+hull_turn_rate = 76.0
+turret_traverse = 80.0
+gun_elevation = 18.0
+gun_depression = 9.0
+reload_time = 0.3
+magazine_size = 20
+clip_reload = 7.0
+shell_damage = 45
+shell_penetration = 130.0
+shell_caliber = 30.0
+shell_speed = 420.0
+base_dispersion = 0.5
+aim_time = 1.0
+move_bloom = 1.0
+traverse_bloom = 0.7
+armor_hull_front = 60.0
+armor_hull_lower = 50.0
+armor_hull_side = 40.0
+armor_hull_rear = 25.0
+armor_hull_roof = 20.0
+armor_turret_front = 80.0
+armor_turret_side = 50.0
+armor_turret_rear = 30.0
+armor_turret_roof = 20.0

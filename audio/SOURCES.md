@@ -33,3 +33,7 @@ Generated in ElevenLabs by Daniel and supplied on 2026-12-04: narrator_1 (male, 
 
 ## Intro sound effects (made in code)
 sfx_jet_flyby.ogg, sfx_heli_loop.ogg and sfx_garage_door.ogg are synthesised from noise and tones by tools/make_intro_sfx.py (no outside source).
+
+## Ripoff chain gun (2026-12-04)
+- `chaingun_shot.ogg`: the first round of "autocannon 20MM" by DennisH18 (https://pixabay.com/sound-effects/film-special-effects-autocannon-20mm-143113/), trimmed to 0.78 s with a fade, normalised to -14 LUFS. Played per round at a slightly raised pitch. Pixabay Content License.
+- `chaingun_spindown.ogg`: "minigun_Overheat" from freesound_community on Pixabay (https://pixabay.com/sound-effects/search/minigun/, item 84899), faded, -18 LUFS. Plays when the barrels wind down after a burst. Pixabay Content License.

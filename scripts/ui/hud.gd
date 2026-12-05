@@ -113,15 +113,21 @@ func _on_draw() -> void:
 	if _hit_flash > 0.0:
 		_canvas.draw_rect(Rect2(Vector2.ZERO, size), Color(1, 0.1, 0.1, 0.25 * _hit_flash))
 
-	if cam.zoomed and tank.alive:
+	var guiding := tank.kit != null and tank.kit.is_guiding()
+	if guiding:
+		_draw_guidance(size, center)
+	elif cam.zoomed and tank.alive:
 		_draw_sight(size, center)
 	elif tank.alive:
 		_draw_aim_cross(center, 7.0, Color(1, 1, 1, 0.85))
 
-	_draw_tank_markers(camera)
+	if not guiding:
+		_draw_tank_markers(camera)
 	if tank.kit != null and tank.kit.targeting:
 		_draw_lock_markers(camera)
-	if tank.alive:
+	elif AbilityKit.revealed_for(tank.team):
+		_draw_lock_markers(camera)
+	if tank.alive and not guiding:
 		_draw_gun_marker(camera)
 
 	_draw_status(size)
@@ -397,17 +403,38 @@ func _draw_tank_markers(camera: Camera3D) -> void:
 			_text_centered(p - Vector2(0, 6), t.data.display_name, 12, Color(col, 0.9))
 
 
+## Ripoff steering its missile: a nose reticle, the controls and the fuel left.
+func _draw_guidance(size: Vector2, c: Vector2) -> void:
+	var gm: GuidedMissile = tank.kit.guiding
+	var col := Color(1.0, 0.45, 0.12)
+	_canvas.draw_arc(c, 26.0, 0.0, TAU, 40, col, 2.0, true)
+	for k in 4:
+		var d := Vector2.from_angle(k * PI * 0.5)
+		_canvas.draw_line(c + d * 34.0, c + d * 60.0, col, 2.0)
+	_canvas.draw_circle(c, 2.5, col)
+	var left := clampf(1.0 - gm._life / GuidedMissile.MAX_LIFE, 0.0, 1.0)
+	var bar := Rect2(Vector2(c.x - 160, size.y - 150), Vector2(320, 8))
+	_canvas.draw_rect(bar, Color(0, 0, 0, 0.5))
+	_canvas.draw_rect(Rect2(bar.position, Vector2(bar.size.x * left, bar.size.y)), col)
+	_text_centered(Vector2(c.x, size.y - 166), "CONTROLLED DESTRUCTION  -  %d m" % int(gm.global_position.y), 18, col)
+	var how := "Steer with the stick - tap FIRE to detonate" if GameInput.touch_mode else "Steer with the mouse or WASD - click to detonate"
+	_text_centered(Vector2(c.x, size.y - 124), how, 14, Color(1, 1, 1, 0.8))
+
+
 ## HAMR-9 lock-on: red brackets on every enemy, walls or not; the selected one locks solid.
 func _draw_lock_markers(camera: Camera3D) -> void:
 	var t_now := Time.get_ticks_msec() / 1000.0
-	for t in tank.kit.enemies():
+	for n in tank.get_tree().get_nodes_in_group("tanks"):
+		var t := n as Tank
+		if not t.alive or t.team == tank.team:
+			continue
 		var c3 := t.get_center() + Vector3(0, 0.6, 0)
 		if camera.is_position_behind(c3):
 			continue
 		var p := camera.unproject_position(c3)
 		var d := camera.global_position.distance_to(c3)
 		var sz := clampf(1400.0 / maxf(d, 1.0), 18.0, 60.0)
-		var sel := t == tank.kit.locked
+		var sel := tank.kit != null and t == tank.kit.locked
 		var col := RED if sel else Color(RED, 0.65)
 		var w := 3.0 if sel else 2.0
 		var spin := t_now * 2.0 if not sel else 0.0

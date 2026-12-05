@@ -53,6 +53,9 @@ func _physics_process(delta: float) -> void:
 		return
 
 	var goal: Vector3
+	if _diving and target == null:
+		_explode() # its target is gone: blow up where it is
+		return
 	if _diving:
 		goal = target.get_center()
 		if global_position.distance_to(goal) < 2.5:

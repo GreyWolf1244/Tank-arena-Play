@@ -380,6 +380,8 @@ func _want_ability() -> bool:
 			return target != null and d < 130.0 and tank.reload_left < 0.6
 		"hamr-9":
 			return true # missiles fly over cover: fire as soon as they're ready
+		"ripoff":
+			return true # the guided missile finds its own way
 	return false
 
 

@@ -16,6 +16,12 @@ func _physics_process(_delta: float) -> void:
 		it.clear()
 		camera.zoomed = false
 		return
+	if tank.kit != null and tank.kit.is_guiding():
+		# Steering Controlled Destruction: the tank sits still, the missile takes the input.
+		it.clear()
+		it.has_aim = false
+		camera.zoomed = false
+		return
 	var active := camera.is_input_active()
 	if GameInput.touch_mode:
 		it.throttle = -GameInput.touch_move.y if active else 0.0

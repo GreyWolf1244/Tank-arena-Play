@@ -22,6 +22,13 @@ extends Node
 ##              Bots pick their target and launch at once. Not fired in time = marks kept.
 ##              Strike Master: a missile kill instantly refills the clip.
 ##
+##   Ripoff     Controlled Destruction: charges from penetrating chain-gun hits (24 fill it,
+##              Hark's pick). F calls in a GuidedMissile from high above that the driver steers
+##              (the tank sits still meanwhile); 1000 damage. While it flies, every enemy shows a
+##              lock icon to the whole team, until 3 s after it explodes (reveal_until).
+##              Fast as what?: below 80% HP, three penetrating gun hits give +30% top speed
+##              for 5 s. Hits only count while below 80% and while the boost is off.
+##
 ##   Commander  Eat This: charges over time (25 s) and faster with hits (damage dealt). F loads
 ##              a volley: the next shot fires three shells in quick succession (0.12 s apart).
 ##              Loaded volleys wait until you fire (no time limit) and survive nothing: death clears them.
@@ -38,7 +45,23 @@ const INFO := {
 	"wasp": ["Swarm of Angry Bees", "Speed Demon", 20.0],
 	"hamr-9": ["Lost you... Psych!", "Strike Master", 0.0],
 	"commander": ["Eat This", "Who needs a bullseye?", 25.0],
+	"ripoff": ["Controlled Destruction", "Fast as what?", 0.0],
 }
+const RIPOFF_HITS := 24 ## Hark's pick: about one belt of hits fills Controlled Destruction
+const FAST_HP := 0.8
+const FAST_HITS := 3
+const FAST_TIME := 5.0
+const FAST_BONUS := 1.3
+const REVEAL_AFTER := 3.0
+
+## Controlled Destruction's lock icons, per team: seconds (engine clock) until they go away.
+static var reveal_until: Array[float] = [0.0, 0.0]
+
+
+static func revealed_for(team: int) -> bool:
+	return Time.get_ticks_msec() / 1000.0 < reveal_until[team]
+
+
 const DAMAGE_CHARGE := 1.0 / 1000.0 ## time-charged Power Plays: charge per point of damage dealt
 
 const RELENTLESS_MARKS := 4
@@ -88,6 +111,8 @@ var _hold_fire := false ## swallow the rest of the click that launched the missi
 var volley_loaded := false ## Commander: the next shot is a three-shell volley
 var _hit_times: Array[float] = [] ## Commander: times of recent penetrating gun hits
 var _clock := 0.0
+var guiding: GuidedMissile ## Ripoff: the missile this tank is flying
+var _fast_hits := 0
 
 
 func _ready() -> void:
@@ -102,7 +127,11 @@ func _ready() -> void:
 
 
 func is_ready() -> bool:
-	return charge >= 1.0 and active_left <= 0.0 and not volley_loaded
+	return charge >= 1.0 and active_left <= 0.0 and not volley_loaded and not is_guiding()
+
+
+func is_guiding() -> bool:
+	return guiding != null and is_instance_valid(guiding) and not guiding.is_queued_for_deletion()
 
 
 ## Tank calls this when it fires: returns how many extra shells to follow (Eat This).
@@ -121,8 +150,11 @@ func mark_goal() -> int:
 	return STRIKE_MARKS if id == "hamr-9" else RELENTLESS_MARKS
 
 
-## True while the fire button belongs to the Power Play (HAMR-9 lock-on).
+## True while the fire button belongs to the Power Play (HAMR-9 lock-on, Ripoff missile).
 func blocks_gun() -> bool:
+	if is_guiding():
+		_hold_fire = tank.is_player
+		return true
 	if _hold_fire and not tank.intent.fire:
 		_hold_fire = false # the launch click was released
 	return targeting or _hold_fire
@@ -172,6 +204,8 @@ func _activate() -> void:
 			d.global_position = tank.get_center() + Vector3(0, 2.5, 0) + tank.global_basis.z * 1.5
 			_drone = d
 			Effects.flash(tank.get_parent(), d.global_position, Color(1.0, 0.8, 0.2), 2.5, 0.3)
+		"ripoff":
+			_call_missile()
 	Events.ability_used.emit(tank, active_name)
 
 
@@ -263,6 +297,29 @@ func _launch(t: Tank) -> void:
 		Events.ability_used.emit(tank, active_name)
 
 
+## Controlled Destruction: the missile comes in from high above, aimed where the driver looks.
+func _call_missile() -> void:
+	var gm := GuidedMissile.new()
+	gm.owner_tank = tank
+	gm.player_controlled = tank.is_player
+	gm.target = engaged_target() if not tank.is_player else null
+	if gm.target == null and not tank.is_player:
+		gm.target = nearest_enemy(400.0)
+	tank.get_parent().add_child(gm)
+	var aim_dir := -tank.turret.global_basis.z
+	if tank.intent.has_aim:
+		aim_dir = tank.intent.aim_point - tank.global_position
+	if gm.target != null:
+		aim_dir = gm.target.global_position - tank.global_position
+	gm.launch_from(tank, aim_dir)
+	guiding = gm
+	reveal_until[tank.team] = INF
+	var team := tank.team
+	gm.exploded.connect(func() -> void:
+		reveal_until[team] = Time.get_ticks_msec() / 1000.0 + REVEAL_AFTER)
+	Effects.flash(tank.get_parent(), tank.turret.global_position + Vector3(0, 1.6, 0), Color(0.3, 0.9, 1.0), 2.5, 0.4)
+
+
 ## Who needs a bullseye?: six HE rockets from the roof pods at `t`.
 func _launch_rockets(t: Tank) -> void:
 	passive_left = 2.5 # flash the perk on the HUD
@@ -336,6 +393,9 @@ func _tick_passive(delta: float) -> void:
 				passive_left = VETERAN_TIME
 				Effects.flash(tank.get_parent(), tank.get_center(), Color(0.95, 0.85, 0.3), 5.0, 0.4)
 				Events.ability_used.emit(tank, passive_name)
+		"ripoff":
+			if tank.hp > tank.data.max_hp * FAST_HP:
+				_fast_hits = 0
 		"wasp":
 			for i in range(speed_marks.size() - 1, -1, -1):
 				speed_marks[i] -= delta
@@ -357,6 +417,9 @@ func _apply_modifiers() -> void:
 		if passive_left > 0.0:
 			armor *= VETERAN_BONUS
 			speed *= VETERAN_BONUS
+	if id == "ripoff" and passive_left > 0.0:
+		speed *= FAST_BONUS
+		glow = 1.8
 	if id == "wasp":
 		var n := speed_marks.size()
 		speed *= 1.0 + 0.1 * n
@@ -394,6 +457,17 @@ func _on_shell_hit(info: Dictionary) -> void:
 			_hit_times.clear()
 			_launch_rockets(t)
 		return
+	if id == "ripoff":
+		if not is_guiding():
+			charge = minf(charge + 1.0 / RIPOFF_HITS, 1.0)
+		if passive_left <= 0.0 and tank.hp <= tank.data.max_hp * FAST_HP:
+			_fast_hits += 1
+			if _fast_hits >= FAST_HITS:
+				_fast_hits = 0
+				passive_left = FAST_TIME
+				Effects.flash(tank.get_parent(), tank.get_center(), Color(1.0, 0.45, 0.1), 5.0, 0.4)
+				Events.ability_used.emit(tank, passive_name)
+		return
 	if id == "wasp":
 		if speed_marks.size() < SPEED_MARKS:
 			speed_marks.append(SPEED_MARK_TIME)
@@ -412,6 +486,9 @@ func _on_shell_hit(info: Dictionary) -> void:
 
 
 func _on_destroyed() -> void:
+	if is_guiding():
+		guiding._detonate = true # the missile goes off where it is
+	_fast_hits = 0
 	targeting = false
 	locked = null
 	active_left = 0.0
@@ -432,6 +509,8 @@ func _on_respawned() -> void:
 
 ## Short status for the HUD's Power Play line ("2/4 MARKS", "READY", "3.2 s").
 func get_active_status() -> String:
+	if is_guiding():
+		return "STEERING  %.0f s" % ceil(GuidedMissile.MAX_LIFE - guiding._life)
 	if targeting:
 		return ("LOCKED - FIRE!" if locked != null else "AIM AT A TARGET") + "  %.0f s" % ceil(active_left)
 	if active_left > 0.0:
@@ -448,6 +527,12 @@ func get_active_status() -> String:
 func get_passive_status() -> String:
 	if id == "wasp":
 		return "%d/%d MARKS" % [speed_marks.size(), SPEED_MARKS] + ("  %.0f s" % ceil(passive_left) if passive_left > 0.0 else "")
+	if id == "ripoff":
+		if passive_left > 0.0:
+			return "+30%% SPEED  %.0f s" % ceil(passive_left)
+		if tank.hp > tank.data.max_hp * FAST_HP:
+			return "below 80% HP"
+		return "%d/%d HITS" % [_fast_hits, FAST_HITS]
 	if passive_left > 0.0:
 		if id == "commander":
 			return "ROCKETS AWAY"

@@ -54,6 +54,8 @@ func _ready() -> void:
 
 
 func get_active_camera() -> Camera3D:
+	if target != null and target.kit != null and target.kit.is_guiding():
+		return get_viewport().get_camera_3d()
 	return _scope_cam if zoomed else _tp_cam
 
 
@@ -96,6 +98,8 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(_delta: float) -> void:
 	if target == null:
 		return
+	if target.kit != null and target.kit.is_guiding():
+		return # the missile's own camera is live
 	if zoomed:
 		pitch = clampf(pitch, SCOPE_PITCH_MIN, SCOPE_PITCH_MAX)
 	else:

@@ -84,6 +84,9 @@ var _track_scroll := 0.0
 var _paint_color := Color.WHITE
 ## The intro's staged battle: hits land and show, but nobody loses HP.
 var invulnerable := false
+var _barrel_spin := 0.0 ## Ripoff: rotary barrel speed, rad/s
+var _spun_up := false
+var _barrels: Node3D
 
 
 func _ready() -> void:
@@ -117,6 +120,8 @@ func _physics_process(delta: float) -> void:
 		_track_scroll = fmod(_track_scroll + current_speed * delta * _track_mat.uv1_scale.z, 1.0)
 		_track_mat.uv1_offset = Vector3(0, -_track_scroll, -_track_scroll)
 	_update_engine(delta)
+	if data.model == "ripoff":
+		_update_barrels(delta)
 	if alive:
 		_drive(delta)
 		_aim_turret(delta)
@@ -288,13 +293,36 @@ func _launch_shell() -> void:
 	if data.model == "hamr":
 		Sfx.play_at(get_parent(), Sfx.CANNON_LIGHT, muzzle.global_position, 1.0 if is_player else -1.0, 0.8, 18.0)
 		spin_drum()
+	elif data.model == "ripoff":
+		Sfx.play_at(get_parent(), Sfx.CHAINGUN, muzzle.global_position, 0.0 if is_player else -3.0, randf_range(1.05, 1.2), 16.0, 220.0)
+		_barrel_spin = maxf(_barrel_spin, 20.0)
+		_spun_up = true
 	elif data.role == "Light":
 		Sfx.play_at(get_parent(), Sfx.CANNON_LIGHT, muzzle.global_position, 2.0 if is_player else 0.0, 1.0, 20.0)
 	else:
 		Sfx.play_at(get_parent(), Sfx.CANNON, muzzle.global_position, 3.0 if is_player else 1.0, 1.0, 22.0)
-	_kick_gun()
+	if data.model != "ripoff":
+		_kick_gun()
 	fired.emit()
 	Events.shot_fired.emit(self)
+
+
+## Ripoff's rotary chain gun: the barrels keep turning while the trigger is held with rounds
+## in the belt, then wind down with a whine.
+func _update_barrels(delta: float) -> void:
+	if _barrels == null:
+		_barrels = gun.get_node_or_null("GunVisual/Barrels") as Node3D
+		if _barrels == null:
+			return
+	var firing := alive and intent.fire and not clip_reloading and (kit == null or not kit.blocks_gun())
+	if firing:
+		_barrel_spin = move_toward(_barrel_spin, 20.0, delta * 60.0)
+	else:
+		if _spun_up:
+			_spun_up = false
+			Sfx.play_at(get_parent(), Sfx.CHAINGUN_SPINDOWN, muzzle.global_position, -4.0 if is_player else -9.0, 1.0, 8.0, 80.0)
+		_barrel_spin = move_toward(_barrel_spin, 0.0, delta * 14.0)
+	_barrels.rotation.z += _barrel_spin * delta
 
 
 ## Rotary drum (HAMR-9): a quick half turn brings the next barrel to the top after a shot.
@@ -552,6 +580,8 @@ func _build() -> void:
 				mats = HamrModel.build(self, visual, tvis, gvis)
 			"commander":
 				mats = CommanderModel.build(self, visual, tvis, gvis)
+			"ripoff":
+				mats = RipoffModel.build(self, visual, tvis, gvis)
 		_body_mat = mats.body
 		_trim_mat = mats.trim
 		_accent_mat = mats.accent
