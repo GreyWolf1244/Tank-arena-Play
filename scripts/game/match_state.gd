@@ -27,6 +27,10 @@ var in_zone: Array[int] = [0, 0]
 var over := false
 var winner := -1
 var kill_feed: Array[Dictionary] = [] ## {killer, victim, killer_team, victim_team, time}
+## Per-tank numbers for the MVP: Tank -> {kills, zone} (zone = seconds alive in the zone).
+var stats := {}
+## The end-of-match cinematic takes over the exit; tests without it go back after a delay.
+var auto_restart := true
 
 
 func _ready() -> void:
@@ -46,6 +50,7 @@ func _physics_process(delta: float) -> void:
 		var tank := t as Tank
 		if tank.alive and is_in_zone(tank.global_position):
 			in_zone[tank.team] += 1
+			_stat(tank).zone += delta
 	contested = in_zone[0] > 0 and in_zone[1] > 0
 	if not contested:
 		if in_zone[0] > 0:
@@ -79,6 +84,7 @@ func _on_destroyed(victim: Node, killer: Node) -> void:
 		kt = killer.team
 	if kt >= 0 and kt != vt:
 		kills[kt] += 1
+		_stat(killer).kills += 1
 		score[kt] += 1.0 if mode == GameConfig.MODE_TDM else KILL_POINTS
 	kill_feed.append({
 		"killer": killer.name if kt >= 0 else "", "victim": victim.name,
@@ -94,15 +100,46 @@ func _end() -> void:
 		winner = -1
 	else:
 		winner = 0 if score[0] > score[1] else 1
-	match_ended.emit(winner)
 	get_tree().paused = true
-	get_tree().create_timer(RESTART_DELAY, true).timeout.connect(_restart)
+	match_ended.emit(winner)
+	if auto_restart:
+		get_tree().create_timer(RESTART_DELAY, true).timeout.connect(_restart)
 
 
 func _restart() -> void:
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().change_scene_to_file("res://scenes/menu.tscn")
+
+
+func _stat(t: Node) -> Dictionary:
+	if not stats.has(t):
+		stats[t] = {"kills": 0, "zone": 0.0}
+	return stats[t]
+
+
+## A tank's MVP score: kills in deathmatch; in zone control kills are worth KILL_POINTS and
+## every second in the zone is a point (the zone is how the match is won).
+func personal_score(t: Node) -> int:
+	var st: Dictionary = stats.get(t, {"kills": 0, "zone": 0.0})
+	if is_tdm():
+		return st.kills
+	return int(round(st.kills * KILL_POINTS + st.zone))
+
+
+## Best tank on a team (ties go to more kills, then the player).
+func mvp(team: int) -> Tank:
+	var best: Tank = null
+	var best_s := -1.0
+	for n in get_tree().get_nodes_in_group("tanks"):
+		var t := n as Tank
+		if t.team != team:
+			continue
+		var s: float = personal_score(t) + stats.get(t, {"kills": 0}).kills * 0.01 + (0.001 if t.is_player else 0.0)
+		if s > best_s:
+			best_s = s
+			best = t
+	return best
 
 
 func is_tdm() -> bool:

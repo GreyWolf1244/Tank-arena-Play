@@ -1,0 +1,168 @@
+{
+ "size": [
+  1643,
+  543
+ ],
+ "parts": [
+  {
+   "file": "part_01.png",
+   "kind": "letter",
+   "rect": [
+    275,
+    238,
+    464,
+    214
+   ]
+  },
+  {
+   "file": "part_02.png",
+   "kind": "letter",
+   "rect": [
+    757,
+    240,
+    287,
+    211
+   ]
+  },
+  {
+   "file": "part_03.png",
+   "kind": "letter",
+   "rect": [
+    981,
+    240,
+    334,
+    211
+   ]
+  },
+  {
+   "file": "part_04.png",
+   "kind": "band",
+   "rect": [
+    42,
+    150,
+    1505,
+    325
+   ]
+  },
+  {
+   "file": "part_05.png",
+   "kind": "band",
+   "rect": [
+    1117,
+    286,
+    110,
+    44
+   ]
+  },
+  {
+   "file": "part_06.png",
+   "kind": "band",
+   "rect": [
+    1412,
+    359,
+    144,
+    115
+   ]
+  },
+  {
+   "file": "part_07.png",
+   "kind": "band",
+   "rect": [
+    186,
+    487,
+    1167,
+    40
+   ]
+  },
+  {
+   "file": "part_08.png",
+   "kind": "stripe",
+   "rect": [
+    637,
+    0,
+    346,
+    176
+   ]
+  },
+  {
+   "file": "part_09.png",
+   "kind": "stripe",
+   "rect": [
+    0,
+    127,
+    660,
+    222
+   ]
+  },
+  {
+   "file": "part_10.png",
+   "kind": "stripe",
+   "rect": [
+    982,
+    127,
+    490,
+    58
+   ]
+  },
+  {
+   "file": "part_11.png",
+   "kind": "stripe",
+   "rect": [
+    678,
+    184,
+    262,
+    15
+   ]
+  },
+  {
+   "file": "part_12.png",
+   "kind": "stripe",
+   "rect": [
+    958,
+    187,
+    685,
+    163
+   ]
+  },
+  {
+   "file": "part_13.png",
+   "kind": "stripe",
+   "rect": [
+    6,
+    217,
+    1586,
+    287
+   ]
+  },
+  {
+   "file": "part_14.png",
+   "kind": "stripe",
+   "rect": [
+    194,
+    501,
+    368,
+    23
+   ]
+  },
+  {
+   "file": "part_15.png",
+   "kind": "stripe",
+   "rect": [
+    1037,
+    500,
+    387,
+    24
+   ]
+  },
+  {
+   "file": "part_16.png",
+   "kind": "stripe",
+   "rect": [
+    582,
+    524,
+    435,
+    19
+   ]
+  }
+ ]
+}

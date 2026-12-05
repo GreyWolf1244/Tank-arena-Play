@@ -1,0 +1,208 @@
+{
+ "size": [
+  2000,
+  355
+ ],
+ "parts": [
+  {
+   "file": "part_01.png",
+   "kind": "letter",
+   "rect": [
+    329,
+    92,
+    268,
+    177
+   ]
+  },
+  {
+   "file": "part_02.png",
+   "kind": "letter",
+   "rect": [
+    587,
+    92,
+    246,
+    177
+   ]
+  },
+  {
+   "file": "part_03.png",
+   "kind": "letter",
+   "rect": [
+    816,
+    92,
+    241,
+    177
+   ]
+  },
+  {
+   "file": "part_04.png",
+   "kind": "letter",
+   "rect": [
+    1035,
+    92,
+    231,
+    176
+   ]
+  },
+  {
+   "file": "part_05.png",
+   "kind": "letter",
+   "rect": [
+    1249,
+    93,
+    242,
+    176
+   ]
+  },
+  {
+   "file": "part_06.png",
+   "kind": "letter",
+   "rect": [
+    1504,
+    93,
+    212,
+    176
+   ]
+  },
+  {
+   "file": "part_07.png",
+   "kind": "band",
+   "rect": [
+    1762,
+    33,
+    238,
+    275
+   ]
+  },
+  {
+   "file": "part_08.png",
+   "kind": "band",
+   "rect": [
+    0,
+    53,
+    1890,
+    255
+   ]
+  },
+  {
+   "file": "part_09.png",
+   "kind": "band",
+   "rect": [
+    411,
+    131,
+    113,
+    97
+   ]
+  },
+  {
+   "file": "part_10.png",
+   "kind": "band",
+   "rect": [
+    1360,
+    132,
+    52,
+    61
+   ]
+  },
+  {
+   "file": "part_11.png",
+   "kind": "stripe",
+   "rect": [
+    138,
+    0,
+    1774,
+    48
+   ]
+  },
+  {
+   "file": "part_12.png",
+   "kind": "stripe",
+   "rect": [
+    1668,
+    5,
+    332,
+    304
+   ]
+  },
+  {
+   "file": "part_13.png",
+   "kind": "stripe",
+   "rect": [
+    0,
+    10,
+    137,
+    29
+   ]
+  },
+  {
+   "file": "part_14.png",
+   "kind": "stripe",
+   "rect": [
+    0,
+    61,
+    286,
+    246
+   ]
+  },
+  {
+   "file": "part_15.png",
+   "kind": "stripe",
+   "rect": [
+    1034,
+    91,
+    234,
+    178
+   ]
+  },
+  {
+   "file": "part_16.png",
+   "kind": "stripe",
+   "rect": [
+    1818,
+    99,
+    182,
+    209
+   ]
+  },
+  {
+   "file": "part_17.png",
+   "kind": "stripe",
+   "rect": [
+    684,
+    125,
+    139,
+    50
+   ]
+  },
+  {
+   "file": "part_18.png",
+   "kind": "stripe",
+   "rect": [
+    167,
+    300,
+    1747,
+    54
+   ]
+  },
+  {
+   "file": "part_19.png",
+   "kind": "stripe",
+   "rect": [
+    0,
+    322,
+    164,
+    33
+   ]
+  },
+  {
+   "file": "part_20.png",
+   "kind": "stripe",
+   "rect": [
+    1918,
+    325,
+    82,
+    24
+   ]
+  }
+ ]
+}

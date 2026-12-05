@@ -22,11 +22,52 @@ var _t := 0.0
 var _target := 0.0
 var _shown := 0.0
 var _root: Control
+var _kicker := "DEPLOYING"
+var _slide_in := false
+
+## The loading screen that covers the trip back to the garage (survives the scene change).
+static var returning: LoadingScreen = null
 
 
-func setup(data: TankData, mode_title: String) -> void:
+func setup(data: TankData, mode_title: String, kicker := "DEPLOYING") -> void:
 	_data = data
 	_mode_title = mode_title
+	_kicker = kicker
+
+
+## Leave the match for the garage behind a loading screen, so the scene swap and garage build
+## don't show as a frozen frame. The menu closes it once the garage has drawn (MainMenu._ready).
+## slide: the screen slides in from the right (end-of-match cinematic) instead of cutting in.
+static func back_to_garage(tree: SceneTree, data: TankData, slide := false) -> void:
+	if returning != null and is_instance_valid(returning):
+		return
+	var ls := LoadingScreen.new()
+	ls.setup(data, "THE GARAGE", "RETURNING TO")
+	ls._slide_in = slide
+	returning = ls
+	tree.root.add_child(ls)
+	ls.set_progress(0.25, "LEAVING THE ARENA")
+	Music.play("loading", 0.4)
+	if slide:
+		await tree.create_timer(0.55, true, false, true).timeout
+	for i in 3:
+		await tree.process_frame
+	ls.set_progress(0.45, "PARKING THE TANKS")
+	await tree.process_frame
+	tree.paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	tree.change_scene_to_file("res://scenes/menu.tscn")
+
+
+## Called by the menu once its garage is built: fill the bar over a few frames, then fade.
+func finish_return() -> void:
+	set_progress(0.8, "OPENING THE GARAGE")
+	for i in 4:
+		await get_tree().process_frame
+	set_progress(1.0, "READY")
+	await wait_full()
+	returning = null
+	close()
 
 
 func _ready() -> void:
@@ -114,7 +155,7 @@ func _ready() -> void:
 	info.alignment = BoxContainer.ALIGNMENT_END
 	_root.add_child(info)
 	var dep := Label.new()
-	dep.text = "DEPLOYING"
+	dep.text = _kicker
 	dep.add_theme_font_size_override("font_size", 18)
 	dep.add_theme_color_override("font_color", CYAN)
 	info.add_child(dep)
@@ -146,6 +187,11 @@ func _ready() -> void:
 	_white.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_white)
 	create_tween().tween_property(_white, "color:a", 0.0, 0.45)
+	if _slide_in:
+		_white.color.a = 0.0
+		_root.position.x = 2400.0
+		var tw := create_tween()
+		tw.tween_property(_root, "position:x", 0.0, 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 func set_progress(p: float, stage: String) -> void:

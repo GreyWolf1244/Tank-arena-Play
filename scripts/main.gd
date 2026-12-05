@@ -131,6 +131,23 @@ func _setup_ui() -> void:
 	add_child(crew)
 
 	Events.shell_hit.connect(_on_shell_hit)
+	game.auto_restart = OS.get_environment("OUTRO") == "0"
+	game.match_ended.connect(_on_match_ended)
+
+
+## The end-of-match cinematic (scripts/intro/end_cinematic.gd) takes it from here and hands
+## over to the loading screen back to the garage. OUTRO=0 keeps the old 9 s results screen.
+func _on_match_ended(_winner: int) -> void:
+	if game.auto_restart:
+		return
+	await get_tree().create_timer(1.2, true, false, true).timeout # let the final kill land
+	var end := EndCinematic.new()
+	end.name = "Outro"
+	end.main = self
+	end.arena = arena
+	end.game = game
+	end.player = player
+	add_child(end)
 
 
 ## Adaptive quality watches the frame rate, so it only starts once the match is running.
@@ -204,9 +221,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func back_to_menu() -> void:
-	get_tree().paused = false
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	get_tree().change_scene_to_file("res://scenes/menu.tscn")
+	LoadingScreen.back_to_garage(get_tree(), player.data if player != null else null)
 
 
 ## Floating combat text for hits the player lands or takes.

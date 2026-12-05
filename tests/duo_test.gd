@@ -1,5 +1,5 @@
 extends Node3D
-## Dev: Duo. Gun hits mark the target (You can't hide), 3 kills arm Death from the sky, and the
+## Dev: Duo. Gun hits mark the target (You can't hide), 10 hits arm Death from the sky, and the
 ## Skyguard flies its flyby, gun run and exit against three Strongarms. Then a second Skyguard
 ## is shot down. Headless is fine. SHOTS=1 with a display saves a few frames of the heli.
 var frame := 0

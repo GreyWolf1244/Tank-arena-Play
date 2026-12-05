@@ -29,8 +29,8 @@ extends Node
 ##              Fast as what?: below 80% HP, three penetrating gun hits give +30% top speed
 ##              for 5 s. Hits only count while below 80% and while the boost is off.
 ##
-##   Duo        Death from the sky: enabled at 3 kills (kills made while the Skyguard is up
-##              don't count). F calls in the Skyguard (scripts/weapons/skyguard.gd): a flyby
+##   Duo        Death from the sky: enabled at 10 penetrating gun hits (Daniel's doc,
+##              2026-12-05; hits while the Skyguard is up don't count; they carry over death). F calls in the Skyguard (scripts/weapons/skyguard.gd): a flyby
 ##              scattering cannon rounds, a 4 s machine-gun run on one enemy, then it leaves.
 ##              You can't hide: any gun hit (bounces too) marks that enemy for 1 s on every ally's
 ##              screen (through walls); marked enemies take 1.5x from the Skyguard.
@@ -54,7 +54,7 @@ const INFO := {
 	"ripoff": ["Controlled Destruction", "Fast as what?", 0.0],
 	"duo": ["Death from the sky", "You can't hide", 0.0],
 }
-const DUO_KILLS := 3
+const DUO_HITS := 10
 const MARK_TIME := 1.0
 const MARK_BONUS := 1.5
 
@@ -168,7 +168,7 @@ func uses_marks() -> bool:
 
 func mark_goal() -> int:
 	if id == "duo":
-		return DUO_KILLS
+		return DUO_HITS
 	return STRIKE_MARKS if id == "hamr-9" else RELENTLESS_MARKS
 
 
@@ -505,6 +505,8 @@ func _on_shell_hit(info: Dictionary) -> void:
 			_launch_rockets(t)
 		return
 	if id == "duo":
+		if not skyguard_up():
+			marks = mini(marks + 1, DUO_HITS)
 		return
 	if id == "ripoff":
 		if not is_guiding():
@@ -535,10 +537,7 @@ func _on_shell_hit(info: Dictionary) -> void:
 
 
 func _on_kill(victim: Node, killer: Node) -> void:
-	if id != "duo" or killer != tank or victim == tank or skyguard_up():
-		return
-	if victim is Tank and (victim as Tank).team != tank.team:
-		marks = mini(marks + 1, DUO_KILLS)
+	pass # Duo used to charge on kills; it charges on hits since 2026-12-05
 
 
 func _on_destroyed() -> void:
@@ -549,7 +548,7 @@ func _on_destroyed() -> void:
 	locked = null
 	active_left = 0.0
 	passive_left = 0.0
-	if id != "duo": # Duo's kill count carries over a death (Hark's call)
+	if id != "duo": # Duo's hit count carries over a death (Hark's call)
 		marks = 0
 		charge = 0.0
 	speed_marks.clear()
