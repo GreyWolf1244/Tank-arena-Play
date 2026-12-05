@@ -67,6 +67,11 @@ var _floor_mat: StandardMaterial3D
 var _garage_env: Environment
 var _jets: Array[FighterJet] = []
 var _heli: NewsHeli
+var _heli_t := -1.0 ## last timeline time the heli's attitude was smoothed at
+var _heli_yaw := 0.0
+var _heli_yaw_rate := 0.0
+var _heli_pitch := 0.0
+var _heli_bank := 0.0
 var _ui: CanvasLayer
 var _fade: ColorRect
 var _skip_label: Label
@@ -307,14 +312,14 @@ func _heli_pos(t: float) -> Vector3:
 	if t < T_ROOF:
 		# From behind the camera, under it, toward the south roof edge.
 		var k := (t - T_HELI) / (T_ROOF - T_HELI)
-		return Vector3(3, 37, 152).lerp(Vector3(1, 32, 118), k)
+		return Vector3(6, 37, 152).lerp(Vector3(12, 32, 118), k)
 	if t < T_ORBIT:
 		# Down through the open roof, curving left onto the lap.
 		var k := (t - T_ROOF) / (T_ORBIT - T_ROOF)
-		var p0 := Vector3(1, 33, 118)
-		var p1 := p0 + Vector3(0, -6, -20)
+		var p0 := Vector3(12, 32, 118) # same point the approach ends on, so there's no hop
+		var p1 := p0 + Vector3(3, -4, -17) # carries the approach's heading on, then one long left turn
 		var p3 := Vector3(0, ORBIT_Y, ORBIT_R)
-		var p2 := p3 + Vector3(22, 3, 0)
+		var p2 := p3 + Vector3(18, 2, 0)
 		var u := 1.0 - k
 		return p0 * u * u * u + p1 * 3.0 * u * u * k + p2 * 3.0 * u * k * k + p3 * k * k * k
 	if t < T_VEER:
@@ -345,21 +350,35 @@ func _update_heli(t: float) -> void:
 	if not on:
 		return
 	var p := _heli_pos(t)
-	var ahead := _heli_pos(t + 0.15)
 	_heli.global_position = p
-	var v := ahead - p
-	if v.length() > 0.01:
-		var flat := Vector3(v.x, 0, v.z)
-		_heli.look_at(p + flat.normalized(), Vector3.UP)
-		# Nose down when fast, bank into turns, nose up when climbing out.
-		var pitch := -clampf(flat.length() / 0.15 / 45.0, 0.0, 1.0) * 0.16 + clampf(v.y / 0.15 / 12.0, -0.3, 0.45)
-		var bank := 0.0
-		if t >= T_ORBIT and t < T_VEER:
-			bank = 0.32
-		elif t >= T_VEER:
-			bank = lerpf(0.32, -0.55, clampf((t - T_VEER) / 1.5, 0.0, 1.0))
-		_heli.rotate_object_local(Vector3.RIGHT, pitch)
-		_heli.rotate_object_local(Vector3.FORWARD, -bank)
+	# Attitude is smoothed, never snapped (Daniel, 2026-12-05): heading follows a wide-window
+	# velocity, the bank comes from how fast that heading is actually turning (a coordinated
+	# turn), and every angle eases toward its target so it rolls in and out of turns.
+	var v := (_heli_pos(t + 0.3) - _heli_pos(t - 0.3)) / 0.6
+	var flat := Vector3(v.x, 0, v.z)
+	var dt := t - _heli_t
+	var reset := _heli_t < 0.0 or dt <= 0.0 or dt > 0.25
+	_heli_t = t
+	if flat.length() < 0.5:
+		return
+	var yaw_target := atan2(-flat.x, -flat.z)
+	var pitch_target := -clampf(flat.length() / 45.0, 0.0, 1.0) * 0.16 + clampf(v.y / 12.0, -0.3, 0.45)
+	if reset:
+		_heli_yaw = yaw_target
+		_heli_pitch = pitch_target
+		_heli_yaw_rate = 0.0
+		_heli_bank = 0.0
+	else:
+		var prev := _heli_yaw
+		_heli_yaw = lerp_angle(_heli_yaw, yaw_target, 1.0 - exp(-dt * 4.0))
+		var rate := wrapf(_heli_yaw - prev, -PI, PI) / dt
+		_heli_yaw_rate = lerpf(_heli_yaw_rate, rate, 1.0 - exp(-dt * 3.0))
+		_heli_pitch = lerpf(_heli_pitch, pitch_target, 1.0 - exp(-dt * 2.5))
+		var bank_target := clampf(-_heli_yaw_rate * 0.55, -0.55, 0.55)
+		_heli_bank = lerpf(_heli_bank, bank_target, 1.0 - exp(-dt * 2.2))
+	if OS.get_environment("HELI_DEBUG") != "" and int(t * 4.0) != int((t - dt) * 4.0):
+		print("HELI t=%.2f yaw=%.2f target=%.2f bank=%.2f pitch=%.2f" % [t, _heli_yaw, yaw_target, _heli_bank, _heli_pitch])
+	_heli.global_basis = Basis(Vector3.UP, _heli_yaw) * Basis(Vector3.RIGHT, _heli_pitch) * Basis(Vector3.FORWARD, -_heli_bank)
 
 
 func _heli_shot(t: float, _delta: float) -> void:
