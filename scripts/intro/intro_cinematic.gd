@@ -70,7 +70,6 @@ var _heli: NewsHeli
 var _ui: CanvasLayer
 var _fade: ColorRect
 var _skip_label: Label
-var _live_bug: Control
 var _done := false
 var _played := {}
 var _unpaused := false
@@ -190,7 +189,6 @@ func _update(delta: float) -> void:
 	elif t > T_END - 0.6:
 		a = clampf((t - (T_END - 0.6)) / 0.6, 0.0, 1.0)
 	_fade.color.a = a
-	_live_bug.visible = t > T_CUT + 0.6 and t < T_END - 0.6
 	# Duck the music a little under the narrators.
 	var talking := false
 	for v in _voices:
@@ -389,6 +387,7 @@ func _heli_shot(t: float, _delta: float) -> void:
 	roll += sin(t * 0.9) * 0.015 # a breath of handheld sway
 	var speed := (_cam_path(t + 0.1) - _cam_path(t - 0.1)).length() / 0.2
 	_cam.fov = clampf(52.0 + (speed - 14.0) * 0.3, 52.0, 64.0)
+	roll = 0.0 # bank turned off for now (Daniel, 2026-12-05); delete this line to bring it back
 	_place_cam(pos, pos + dir * 30.0, roll)
 
 
@@ -579,29 +578,6 @@ func _build_ui() -> void:
 		bar.offset_top = 0 if top else -86
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_ui.add_child(bar)
-	# Broadcast bug: GSL logo and a red LIVE tag, top left inside the letterbox.
-	_live_bug = HBoxContainer.new()
-	_live_bug.position = Vector2(36, 104)
-	_live_bug.add_theme_constant_override("separation", 10)
-	var logo := TextureRect.new()
-	logo.texture = preload("res://textures/intro/gsl_news.png")
-	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
-	logo.custom_minimum_size = Vector2(150, 56)
-	_live_bug.add_child(logo)
-	var live := Label.new()
-	live.text = " LIVE "
-	live.add_theme_font_size_override("font_size", 24)
-	live.add_theme_color_override("font_color", Color.WHITE)
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.85, 0.08, 0.08)
-	sb.content_margin_left = 6
-	sb.content_margin_right = 6
-	live.add_theme_stylebox_override("normal", sb)
-	live.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_live_bug.add_child(live)
-	_live_bug.visible = false
-	_ui.add_child(_live_bug)
 	_skip_label = Label.new()
 	_skip_label.text = "TAP TO SKIP" if GameInput.touch_mode else "SPACE  SKIP"
 	_skip_label.add_theme_font_size_override("font_size", 22)

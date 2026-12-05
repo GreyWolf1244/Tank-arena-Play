@@ -65,7 +65,7 @@ static var marked_until := {}
 static func is_marked(t: Node) -> bool:
 	return marked_until.get(t.get_instance_id(), 0.0) > Time.get_ticks_msec() / 1000.0
 
-const RIPOFF_HITS := 24 ## Hark's pick: about one belt of hits fills Controlled Destruction
+const RIPOFF_HITS := 40 ## Hark's pick: most of one 50-round belt landing fills Controlled Destruction
 const FAST_HP := 0.8
 const FAST_HITS := 3
 const FAST_TIME := 5.0

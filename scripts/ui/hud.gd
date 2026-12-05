@@ -277,8 +277,10 @@ func _draw_status(size: Vector2) -> void:
 	if d.magazine_size > 1:
 		reload_text = ("CLIP RELOAD %.1f s" % tank.reload_left) if tank.clip_reloading else "AMMO %d / %d" % [tank.ammo, d.magazine_size]
 		# One pip per round.
+		# Pips shrink for long belts so the row stays clear of the ability ring.
+		var step := minf(18.0, 280.0 / d.magazine_size)
 		for k in d.magazine_size:
-			var pr := Rect2(bc + Vector2(-d.magazine_size * 9.0 + k * 18.0 + 2.0, 12), Vector2(14, 6))
+			var pr := Rect2(bc + Vector2(-d.magazine_size * step * 0.5 + k * step + 1.0, 12), Vector2(maxf(step - 2.0, 2.0), 6))
 			_canvas.draw_rect(pr, YELLOW if k < tank.ammo else Color(1, 1, 1, 0.18))
 	_text_centered(bc, reload_text, 22, GREEN if tank.reload_left <= 0.0 else Color.WHITE)
 	_draw_ability(Vector2(size.x * 0.5 + 170, size.y - 66))

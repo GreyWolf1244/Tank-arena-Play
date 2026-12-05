@@ -85,6 +85,7 @@ var _paint_color := Color.WHITE
 ## The intro's staged battle: hits land and show, but nobody loses HP.
 var invulnerable := false
 var _barrel_spin := 0.0 ## Ripoff: rotary barrel speed, rad/s
+var _mg_shot := 0
 var _spun_up := false
 var _barrels: Node3D
 
@@ -294,8 +295,11 @@ func _launch_shell() -> void:
 		Sfx.play_at(get_parent(), Sfx.CANNON_LIGHT, muzzle.global_position, 1.0 if is_player else -1.0, 0.8, 18.0)
 		spin_drum()
 	elif data.model == "ripoff":
-		Sfx.play_at(get_parent(), Sfx.CHAINGUN, muzzle.global_position, 0.0 if is_player else -3.0, randf_range(1.05, 1.2), 16.0, 220.0)
-		_barrel_spin = maxf(_barrel_spin, 20.0)
+		# Minigun: 0.08 s a round. One sound every other round keeps the web audio voices down.
+		_mg_shot += 1
+		if _mg_shot % 2 == 0:
+			Sfx.play_at(get_parent(), Sfx.CHAINGUN, muzzle.global_position, 0.0 if is_player else -3.0, randf_range(1.15, 1.3), 16.0, 220.0)
+		_barrel_spin = maxf(_barrel_spin, 30.0)
 		_spun_up = true
 	elif data.role == "Light":
 		Sfx.play_at(get_parent(), Sfx.CANNON_LIGHT, muzzle.global_position, 2.0 if is_player else 0.0, 1.0, 20.0)
@@ -316,7 +320,7 @@ func _update_barrels(delta: float) -> void:
 			return
 	var firing := alive and intent.fire and not clip_reloading and (kit == null or not kit.blocks_gun())
 	if firing:
-		_barrel_spin = move_toward(_barrel_spin, 20.0, delta * 60.0)
+		_barrel_spin = move_toward(_barrel_spin, 30.0, delta * 80.0)
 	else:
 		if _spun_up:
 			_spun_up = false

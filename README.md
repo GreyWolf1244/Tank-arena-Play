@@ -41,8 +41,8 @@ HP 1800, damage 120, reload 2 s, top speed 60 km/h (Daniel's numbers). Hark's pi
 - **Perk: Who needs a bullseye?** Land 3 penetrating gun hits within 7 s and the roof pods fire six HE rockets (90 each, small splash) at the tank you just hit. Then the pods reload for 12 s. Test: `tests/commander_test.tscn`.
 
 ### Ripoff (light)
-HP 1000, damage 45 per round, 0.3 s per round, 20-round belt, 7 s belt reload, top speed 70 km/h (Daniel's numbers). Hark's picks: pen 130 mm, hull armour 60/40/25, turret 80/50/30, roofs 20 mm, hull turn 76°/s, traverse 80°/s. Black with orange and white slashes, 07 and GSL on the flanks, a six-barrel rotary chain gun that spins up while you fire and winds down with a whine.
-- **Power Play: Controlled Destruction.** Charges from penetrating gun hits (24 fill it, Hark's pick). F calls in a missile from high above that you steer yourself (mouse or WASD, click to detonate early, 12 s of fuel); 1000 damage at the blast, down to 30% at 10 m. Your tank sits still while you fly it. While it flies, your whole team sees lock icons on every enemy, through walls, until 3 s after it explodes.
+HP 1000, damage 45 per round, 0.08 s per round (750 rounds a minute), 50-round belt, 10 s belt reload, top speed 70 km/h (Daniel's numbers, 2026-12-05 doc). Hark's picks: pen 130 mm, hull armour 60/40/25, turret 80/50/30, roofs 20 mm, hull turn 76°/s, traverse 80°/s. Black with orange and white slashes, 07 and GSL on the flanks, a six-barrel minigun that spins up while you fire and winds down with a whine.
+- **Power Play: Controlled Destruction.** Charges from penetrating gun hits (40 fill it, Hark's pick). F calls in a missile from high above that you steer yourself (mouse or WASD, click to detonate early, 12 s of fuel); 1000 damage at the blast, down to 30% at 10 m. Your tank sits still while you fly it. While it flies, your whole team sees lock icons on every enemy, through walls, until 3 s after it explodes.
 - **Perk: Fast as what?** Below 80% HP, 3 penetrating hits give +30% top speed for 5 s. Test: `tests/ripoff_test.tscn`.
 
 ### Duo (striker)
