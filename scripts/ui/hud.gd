@@ -150,7 +150,7 @@ func _on_draw() -> void:
 			_draw_end_overlay(size, center)
 			return
 
-	if not GameInput.is_live():
+	if not GameInput.is_live() and (game == null or not game.over):
 		_draw_start_overlay(size, center)
 
 
@@ -403,7 +403,7 @@ func _draw_tank_markers(camera: Camera3D) -> void:
 		_canvas.draw_rect(Rect2(p - Vector2(bw * 0.5, 0), Vector2(bw, 5)), Color(0, 0, 0, 0.55))
 		_canvas.draw_rect(Rect2(p - Vector2(bw * 0.5, 0), Vector2(bw * frac, 5)), col)
 		if d < 120.0:
-			_text_centered(p - Vector2(0, 6), t.data.display_name, 12, Color(col, 0.9))
+			_text_centered(p - Vector2(0, 6), t.tag(), 12, Color(col, 0.9))
 
 
 ## Ripoff steering its missile: a nose reticle, the controls and the fuel left.

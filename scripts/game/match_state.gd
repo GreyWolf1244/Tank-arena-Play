@@ -87,7 +87,7 @@ func _on_destroyed(victim: Node, killer: Node) -> void:
 		_stat(killer).kills += 1
 		score[kt] += 1.0 if mode == GameConfig.MODE_TDM else KILL_POINTS
 	kill_feed.append({
-		"killer": killer.name if kt >= 0 else "", "victim": victim.name,
+		"killer": _tag(killer) if kt >= 0 else "", "victim": _tag(victim),
 		"killer_team": kt, "victim_team": vt, "time": Time.get_ticks_msec() / 1000.0,
 	})
 	if kill_feed.size() > 5:
@@ -110,6 +110,10 @@ func _restart() -> void:
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().change_scene_to_file("res://scenes/menu.tscn")
+
+
+func _tag(t: Node) -> String:
+	return t.tag() if t is Tank else String(t.name)
 
 
 func _stat(t: Node) -> Dictionary:

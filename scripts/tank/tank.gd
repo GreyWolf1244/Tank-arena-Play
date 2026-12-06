@@ -35,6 +35,9 @@ const GRAVITY := 30.0
 @export var team := 0
 @export var respawn_delay := 4.0
 @export var is_player := false
+## The name shown in the kill feed and over the tank (a random gamer tag for bots, "YOU"
+## for the player). Empty falls back to the node name.
+var username := ""
 @export var number_index := 0 ## which hull number the model paints on (see gen_tank_textures.py)
 
 var intent := TankIntent.new()
@@ -729,3 +732,8 @@ func _add_mesh(parent: Node3D, mesh: Mesh, pos: Vector3, mat: Material, rot := V
 	parent.add_child(mi)
 	_visual_meshes.append(mi)
 	return mi
+
+
+## Name for the kill feed and name tags.
+func tag() -> String:
+	return username if username != "" else String(name)

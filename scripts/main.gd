@@ -11,6 +11,7 @@ var game: MatchState
 var player: Tank
 var camera: TankCamera
 var hud: Hud
+var _names := Usernames.new()
 
 
 func _ready() -> void:
@@ -80,6 +81,7 @@ func _setup_player() -> void:
 	var pdata: TankData = load(GameConfig.tank_path)
 	player = _spawn_tank(pdata, 0, arena.get_spawn(0, 2), GameConfig.PLAYER_NUMBERS.get(pdata.display_name.to_lower(), 0))
 	player.name = "You"
+	player.username = "YOU"
 	player.is_player = true
 
 	camera = TankCamera.new()
@@ -140,6 +142,11 @@ func _setup_ui() -> void:
 func _on_match_ended(_winner: int) -> void:
 	if game.auto_restart:
 		return
+	# Straight into the cinematic: no results overlay, no click-to-deploy screen.
+	hud.visible = false
+	var touch := get_node_or_null("TouchControls")
+	if touch != null:
+		touch.visible = false
 	await get_tree().create_timer(1.2, true, false, true).timeout # let the final kill land
 	var end := EndCinematic.new()
 	end.name = "Outro"
@@ -204,6 +211,7 @@ func _spawn_bot(path: String, role: String, team: int, slot: int, number: int) -
 	var data: TankData = load(path)
 	var t := _spawn_tank(data, team, arena.get_spawn(team, slot), number)
 	t.name = "%s %s %d" % [TEAM_NAMES[team], data.display_name, slot + 1]
+	t.username = _names.pick()
 	var bot := BotController.new()
 	bot.name = "Bot"
 	bot.tank = t

@@ -365,7 +365,7 @@ func _build_banner() -> void:
 	var away := team_c - CAM_START
 	away.y = 0.0
 	var at := team_c + away.normalized() * BANNER_BACK
-	at.y = 9.0
+	at.y = 13.0 # high enough that the lettering clears the frozen team (Daniel, 2026-12-06)
 	_banner.global_position = at
 	var to_cam := CAM_START - at
 	to_cam.y = 0.0
@@ -503,7 +503,7 @@ func _build_ui() -> void:
 	_mvp_box.add_child(_mvp_label)
 	var name_label := Label.new()
 	name_label.name = "Who"
-	name_label.text = ("YOU  /  " if _mvp != null and _mvp.is_player else "") + (_mvp.data.display_name.to_upper() if _mvp != null else "")
+	name_label.text = ("%s  /  %s" % [_mvp.tag(), _mvp.data.display_name.to_upper()]) if _mvp != null else ""
 	name_label.add_theme_font_size_override("font_size", 26)
 	name_label.add_theme_color_override("font_color", Color(1.0, 0.82, 0.25))
 	name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))

@@ -154,3 +154,4 @@ click or a tap skips (count kept in `user://progress.cfg`). `INTRO=0` turns it o
 - Banner pieces: `python3 tools/split_banner.py <image> <name>` writes `textures/banners/<name>/` (parts.json + one PNG per piece).
 - Going back to the garage (after a match, or Q) shows the loading screen ("RETURNING TO THE GARAGE") until the garage has drawn (`LoadingScreen.back_to_garage`).
 - Check: `tests/outro_shot.tscn` (run with `--fixed-fps 15`; LOSE=1, MODE=tdm).
+- Bots carry random gamer tags (`scripts/game/usernames.gd`, unique per match); the kill feed and name tags use `Tank.tag()`, the player shows as YOU. When the match ends the HUD hides at once, so neither the results overlay nor the click-to-deploy screen shows before the cinematic.
