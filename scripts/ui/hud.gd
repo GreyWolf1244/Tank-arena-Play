@@ -18,6 +18,7 @@ const RED_UI := Color(1.0, 0.35, 0.3)
 
 var _canvas: Control
 var _font: Font
+var _hp_ghost := {} ## tank id -> [ghost frac, last frac, last hit time] for the health plates
 var _gun_point := Vector3.ZERO
 var _gun_zone: ArmorZone = null
 var _gun_normal := Vector3.UP
@@ -397,13 +398,67 @@ func _draw_tank_markers(camera: Camera3D) -> void:
 			if not space.intersect_ray(q).is_empty():
 				continue
 		var p := camera.unproject_position(head)
-		var col := _team_ui(t.team)
-		var bw := clampf(70.0 - d * 0.15, 36.0, 70.0)
-		var frac := float(t.hp) / float(t.data.max_hp)
-		_canvas.draw_rect(Rect2(p - Vector2(bw * 0.5, 0), Vector2(bw, 5)), Color(0, 0, 0, 0.55))
-		_canvas.draw_rect(Rect2(p - Vector2(bw * 0.5, 0), Vector2(bw * frac, 5)), col)
-		if d < 120.0:
-			_text_centered(p - Vector2(0, 6), t.tag(), 12, Color(col, 0.9))
+		_draw_health_plate(t, p, d)
+
+
+## Sports-broadcast style plate over a tank (Daniel, 2026-12-06): a slanted bar with a team
+## tab, 250 HP segment ticks, a white chunk that drains after a hit, and the player's tag.
+func _draw_health_plate(t: Tank, p: Vector2, d: float) -> void:
+	var col := _team_ui(t.team)
+	var now := Time.get_ticks_msec() / 1000.0
+	var frac := clampf(float(t.hp) / float(t.data.max_hp), 0.0, 1.0)
+	var id := t.get_instance_id()
+	var g: Array = _hp_ghost.get(id, [frac, frac, now, now]) # [ghost, last frac, hit time, last draw]
+	var dt := clampf(now - g[3], 0.0, 0.1)
+	if frac < g[1]:
+		g[2] = now
+	if frac > g[0]:
+		g[0] = frac
+	g[1] = frac
+	g[3] = now
+	if now - g[2] > 0.4: # hold the white chunk a beat, then drain it fast
+		g[0] = maxf(frac, g[0] - dt * 0.9)
+	_hp_ghost[id] = g
+	var scale := clampf(1.15 - d / 260.0, 0.6, 1.0)
+	var bw := 84.0 * scale
+	var bh := 8.0 * scale
+	var sk := bh * 0.6 # slant
+	var x0 := p.x - bw * 0.5
+	var y0 := p.y - bh
+	var tab := 6.0 * scale
+	# dark backing with a thin rim
+	_skew_rect(x0 - tab - 3.0, y0 - 2.0, bw + tab + 6.0, bh + 4.0, sk, Color(0.02, 0.03, 0.06, 0.78))
+	# team tab on the left
+	_skew_rect(x0 - tab - 1.0, y0, tab - 1.0, bh, sk, col)
+	# ghost chunk, then the fill
+	if g[0] > frac:
+		_skew_rect(x0 + bw * frac, y0, bw * (g[0] - frac), bh, sk, Color(1, 1, 1, 0.85))
+	if frac > 0.0:
+		var fill := col if frac > 0.3 else col.lerp(Color(1.0, 0.25, 0.2), 0.6)
+		_skew_rect(x0, y0, bw * frac, bh, sk, fill)
+		_skew_rect(x0, y0, bw * frac, bh * 0.35, sk * 0.35, Color(1, 1, 1, 0.28))
+	# segment ticks every 250 HP
+	var seg := 250.0 / float(t.data.max_hp)
+	var s := seg
+	while s < 0.999:
+		var x := x0 + bw * s
+		_canvas.draw_line(Vector2(x + sk, y0), Vector2(x, y0 + bh), Color(0.02, 0.03, 0.06, 0.9), maxf(1.5 * scale, 1.0))
+		s += seg
+	if d < 140.0:
+		var fs := maxi(int(round(14.0 * scale)), 11)
+		var label := t.tag().to_upper()
+		var w := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var lx := p.x - w * 0.5
+		_canvas.draw_string_outline(_font, Vector2(lx, y0 - 5.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 2, Color(0, 0, 0, 0.9))
+		_canvas.draw_string(_font, Vector2(lx, y0 - 5.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE.lerp(col, 0.25))
+
+
+## Parallelogram leaning right, top edge shifted by `sk`.
+func _skew_rect(x: float, y: float, w: float, h: float, sk: float, c: Color) -> void:
+	if w <= 0.0:
+		return
+	_canvas.draw_colored_polygon(PackedVector2Array([
+		Vector2(x + sk, y), Vector2(x + w + sk, y), Vector2(x + w, y + h), Vector2(x, y + h)]), c)
 
 
 ## Ripoff steering its missile: a nose reticle, the controls and the fuel left.

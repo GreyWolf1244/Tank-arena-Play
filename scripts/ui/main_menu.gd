@@ -25,6 +25,8 @@ var _bar_values := {}
 var _abilities: RichTextLabel
 var _mode_name: Label
 var _mode_desc: Label
+var _tag_button: Button
+var _tag_popup: Control
 
 ## Stat bars: label, getter, and whether lower is better. Bars are scaled to the best tank.
 const STATS: Array = [
@@ -52,6 +54,8 @@ func _ready() -> void:
 	Music.play("garage", 1.5)
 	if LoadingScreen.returning != null and is_instance_valid(LoadingScreen.returning):
 		LoadingScreen.returning.finish_return()
+	if GameConfig.player_tag() == "" and OS.get_environment("NO_TAG_PROMPT") != "1":
+		_open_tag_popup(true)
 
 
 func _build() -> void:
@@ -74,6 +78,17 @@ func _build() -> void:
 	sub.add_theme_font_size_override("font_size", 20)
 	sub.add_theme_color_override("font_color", Color(1, 1, 1, 0.6))
 	title_box.add_child(sub)
+	_tag_button = Button.new()
+	_tag_button.flat = true
+	_tag_button.focus_mode = Control.FOCUS_NONE
+	_tag_button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_tag_button.add_theme_font_size_override("font_size", 16)
+	_tag_button.add_theme_color_override("font_color", Color(1, 1, 1, 0.85))
+	_tag_button.add_theme_color_override("font_hover_color", CYAN)
+	_tag_button.tooltip_text = "Change your tag"
+	_tag_button.pressed.connect(_open_tag_popup.bind(false))
+	title_box.add_child(_tag_button)
+	_refresh_tag()
 
 	# Tank list, left side.
 	var list := VBoxContainer.new()
@@ -353,3 +368,92 @@ func _select_mode(i: int) -> void:
 func _deploy() -> void:
 	GameConfig.show_loading = true
 	get_tree().change_scene_to_file("res://scenes/main.tscn")
+
+
+func _refresh_tag() -> void:
+	var t := GameConfig.player_tag()
+	_tag_button.text = ("PLAYER  %s   [ EDIT ]" % t) if t != "" else "PLAYER  -   [ SET TAG ]"
+
+
+## Tag prompt (Daniel, 2026-12-06): on first launch the player picks the name everyone sees
+## in the kill feed and over their tank. Ready for multiplayer later.
+func _open_tag_popup(first_time: bool) -> void:
+	if _tag_popup != null:
+		return
+	var veil := ColorRect.new()
+	veil.color = Color(0, 0.01, 0.04, 0.72)
+	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	veil.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(veil)
+	_tag_popup = veil
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	veil.add_child(center)
+	var panel := PanelContainer.new()
+	var box := _box(PANEL, CYAN.darkened(0.2), 3)
+	box.content_margin_left = 36
+	box.content_margin_right = 36
+	box.content_margin_top = 28
+	box.content_margin_bottom = 28
+	panel.add_theme_stylebox_override("panel", box)
+	center.add_child(panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	v.custom_minimum_size = Vector2(440, 0)
+	panel.add_child(v)
+	var h := Label.new()
+	h.text = "WELCOME TO OVERMATCH" if first_time else "CHANGE YOUR TAG"
+	h.add_theme_font_size_override("font_size", 30)
+	h.add_theme_color_override("font_color", CYAN)
+	v.add_child(h)
+	var sub := Label.new()
+	sub.text = "Pick your tag. It shows over your tank and in the kill feed."
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD
+	sub.add_theme_font_size_override("font_size", 16)
+	sub.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
+	v.add_child(sub)
+	var edit := LineEdit.new()
+	edit.placeholder_text = "Your tag"
+	edit.max_length = 16
+	edit.text = GameConfig.player_tag()
+	edit.add_theme_font_size_override("font_size", 24)
+	edit.custom_minimum_size = Vector2(0, 52)
+	edit.add_theme_stylebox_override("normal", _box(Color(0.02, 0.04, 0.08, 0.95), Color(1, 1, 1, 0.2), 2))
+	edit.add_theme_stylebox_override("focus", _box(Color(0.02, 0.04, 0.08, 0.95), CYAN, 2))
+	v.add_child(edit)
+	var err := Label.new()
+	err.text = "3 to 16 characters: letters, numbers, _ - ."
+	err.add_theme_font_size_override("font_size", 14)
+	err.add_theme_color_override("font_color", Color(1, 1, 1, 0.5))
+	v.add_child(err)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_END
+	row.add_theme_constant_override("separation", 12)
+	v.add_child(row)
+	if not first_time:
+		var cancel := _card_button("CANCEL", Color(0.6, 0.6, 0.65), Vector2(130, 48))
+		cancel.toggle_mode = false
+		cancel.pressed.connect(_close_tag_popup)
+		row.add_child(cancel)
+	var ok := _card_button("SAVE TAG" if not first_time else "LET'S GO", CYAN, Vector2(160, 48))
+	ok.toggle_mode = false
+	row.add_child(ok)
+	var submit := func(_t: String) -> void:
+		var tag := edit.text.strip_edges()
+		var problem := GameConfig.tag_problem(tag)
+		if problem != "":
+			err.text = problem
+			err.add_theme_color_override("font_color", Color(1, 0.45, 0.4))
+			return
+		GameConfig.set_player_tag(tag)
+		_refresh_tag()
+		_close_tag_popup()
+	ok.pressed.connect(submit.bind(""))
+	edit.text_submitted.connect(submit)
+	edit.call_deferred("grab_focus")
+
+
+func _close_tag_popup() -> void:
+	if _tag_popup != null:
+		_tag_popup.queue_free()
+		_tag_popup = null

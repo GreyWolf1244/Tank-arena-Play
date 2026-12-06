@@ -32,6 +32,36 @@ static var mode := MODE_ZONE
 static var show_loading := false
 
 
+const PROFILE_FILE := "user://progress.cfg"
+
+
+## The player's tag, picked on first launch (empty until then). Kept for multiplayer later.
+static func player_tag() -> String:
+	var cfg := ConfigFile.new()
+	if cfg.load(PROFILE_FILE) != OK:
+		return ""
+	return String(cfg.get_value("player", "tag", ""))
+
+
+static func set_player_tag(tag: String) -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(PROFILE_FILE)
+	cfg.set_value("player", "tag", tag)
+	cfg.save(PROFILE_FILE)
+
+
+## Empty when the tag is fine, else what is wrong with it.
+static func tag_problem(tag: String) -> String:
+	if tag.length() < 3:
+		return "At least 3 characters"
+	if tag.length() > 16:
+		return "16 characters at most"
+	var re := RegEx.create_from_string("^[A-Za-z0-9_\\-\\.]+$")
+	if re.search(tag) == null:
+		return "Letters, numbers, _ - . only"
+	return ""
+
+
 static func mode_title(m: String) -> String:
 	for e in MODES:
 		if e[0] == m:

@@ -81,7 +81,7 @@ func _setup_player() -> void:
 	var pdata: TankData = load(GameConfig.tank_path)
 	player = _spawn_tank(pdata, 0, arena.get_spawn(0, 2), GameConfig.PLAYER_NUMBERS.get(pdata.display_name.to_lower(), 0))
 	player.name = "You"
-	player.username = "YOU"
+	player.username = GameConfig.player_tag() if GameConfig.player_tag() != "" else "YOU"
 	player.is_player = true
 
 	camera = TankCamera.new()
