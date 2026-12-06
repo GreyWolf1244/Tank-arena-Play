@@ -6,10 +6,10 @@ extends Node3D
 ##   4.6  the camera pulls away: the logo is stencilled on the side of the player's tank, which
 ##        waits in a dark bay behind a single closed garage door
 ##   7.6  the door rolls up, daylight floods in, and the tank rolls out into the light
-##  12.02 the music's drop: white flash, then rapid trailer cuts of the arena on the beat
-##        (120 BPM, 0.5 s a beat) - ramp jumps, skid stops and shots, explosions, a charge
-##  30.2  the music breaks, the last shot fades
-##  31.02 the final hit: OVERMATCH title card with the GSL logo, then fade into the garage
+##  12.02 the music's drop: white flash, the tank flies off a ramp; on the beats (12.52, 13.02,
+##        13.52) the screen blinks black and the camera comes back closer; it lands, drifts to a
+##        stop firing, the camera sweeps round to its front
+##  16.42 fade (picture and music) into the garage menu
 ## Music: "Cinematic Action Rock Trailer Intro" by Loka_music (Pixabay), audio/music/boot.ogg.
 ## The timeline follows the music's playback position so the cuts stay on the beat.
 ## Skippable (any key, click or tap) once it has been watched through once.
@@ -30,9 +30,19 @@ const T_DOOR := 7.6 ## door starts rolling up
 const T_ROLL := 9.4 ## tank starts rolling
 const T_DROP := 12.02 ## the music's hit: trailer cuts begin
 const BEAT := 0.5
-const T_BREAK := 30.2 ## the music drops out
-const T_TITLE := 31.02 ## final hit: title card
-const T_END := 35.6
+const T_FADE := T_DROP + 4.4 ## screen and music start fading into the garage menu
+const T_END := T_DROP + 6.3
+## Short version (Daniel, 2026-12-06): after the drop it's one continuous ramp jump. On the
+## beats while the tank is in the air the screen blinks black and the camera comes back closer;
+## it lands, drifts to a stop firing, the camera sweeps round to its front, then everything
+## fades into the menu. The longer cut list (_shots) and the title card stay in the file but
+## aren't used for now.
+const PUNCH_BEATS := [0.5, 1.0, 1.5] ## seconds after the drop (12.52, 13.02, 13.52)
+const BLINK := 0.07 ## black blink on each beat
+const AIR_SLOW := 0.8 ## the jump runs at 80% speed
+const LAND_SPEED := 0.55 ## share of horizontal speed kept on touchdown
+const SKID_DECEL := 10.0
+const DRIFT_YAW := -0.95
 
 const GARAGE_O := Vector3(0, -420, 0) ## the bay lives far under the arena
 const DOOR_Z := -9.0 ## the door, in front of the tank (tanks face -Z)
@@ -178,29 +188,22 @@ func _finish() -> void:
 	IntroCinematic.mark_seen_key("boot")
 	var tw := create_tween()
 	tw.tween_property(_fade, "color:a", 1.0, 0.35)
-	tw.parallel().tween_property(_music, "volume_db", -40.0, 0.5)
+	tw.parallel().tween_property(_music, "volume_db", -60.0, 0.5)
 	tw.tween_callback(func() -> void: finished.emit())
 
 
 # ---------------------------------------------------------------- timeline
 
 func _update(delta: float) -> void:
-	_fade.color.a = 1.0 - smoothstep(0.0, 0.5, _t) if _t < T_BREAK else smoothstep(T_BREAK, T_TITLE - 0.1, _t)
-	if _t >= T_TITLE:
-		_fade.color.a = 0.0
+	_fade.color.a = 1.0 - smoothstep(0.0, 0.5, _t) if _t < T_FADE else smoothstep(T_FADE, T_END - 0.3, _t)
+	if _t >= T_FADE and _music.playing:
+		_music.volume_db = lerpf(-4.0, -60.0, pow(clampf((_t - T_FADE) / (T_END - T_FADE), 0.0, 1.0), 0.6))
 	if _t < T_DROP:
 		_garage_part(_t)
-	elif _t < T_TITLE:
-		var idx := 0
-		for i in _shots.size():
-			if _t >= _shots[i][0]:
-				idx = i
-		if idx != _shot:
-			_enter_shot(idx)
-		var lt: float = _t - _shots[idx][0]
-		_shots[idx][1].call(lt)
 	else:
-		_title_part(_t - T_TITLE)
+		if _shot < 0:
+			_enter_shot(0)
+		_jump_sequence(_t - T_DROP)
 	# camera shake
 	if _shake > 0.0:
 		_cam.h_offset = _rng.randf_range(-1.0, 1.0) * _shake * 0.12
@@ -210,7 +213,7 @@ func _update(delta: float) -> void:
 		_cam.h_offset = 0.0
 		_cam.v_offset = 0.0
 	_flash.color.a = maxf(_flash.color.a - maxf(delta, _fixed_dt) * 3.0, 0.0)
-	_skip_label.visible = can_skip and _t > 0.8 and _t < T_TITLE
+	_skip_label.visible = can_skip and _t > 0.8 and _t < T_FADE
 
 
 func _enter_shot(i: int) -> void:
@@ -325,7 +328,107 @@ func _place(pos: Vector3, look: Vector3) -> void:
 		_cam.look_at(look, Vector3.UP)
 
 
-# ---------------------------------------------------------------- the trailer cuts
+# ---------------------------------------------------------------- the jump (short version)
+
+var _blink: ColorRect
+var _cam_stage := -1
+var _land_lt := -1.0
+var _land_pos := Vector3.ZERO
+var _land_v := 0.0
+var _sweep_from := Vector3.ZERO
+
+
+## Time since the lip in jump time for drop-relative time lt.
+func _tl(lt: float) -> float:
+	return lt * AIR_SLOW - 0.45
+
+
+func _air_time() -> float:
+	var vy := 22.0 * sin(_theta)
+	return (vy + sqrt(vy * vy + 2.0 * G * RAMP_H)) / G
+
+
+## The hero's pose: the ramp and the flight, then the touchdown and a drift to a stop.
+func _jump_pose(lt: float) -> Transform3D:
+	var land_lt := (_air_time() + 0.45) / AIR_SLOW
+	if lt < land_lt:
+		var tr := _ramp_pose(LIP, -1.0, _tl(lt), 0.0, 22.0)
+		tr.origin.x = -2.0
+		return tr
+	var landed := _ramp_pose(LIP, -1.0, _air_time(), 0.0, 22.0)
+	var since := lt - land_lt
+	var v0 := 22.0 * cos(_theta) * LAND_SPEED
+	var stop := v0 / SKID_DECEL
+	var s := minf(since, stop)
+	var dist := v0 * s - 0.5 * SKID_DECEL * s * s
+	var yaw := DRIFT_YAW * smoothstep(0.0, stop * 0.9, since)
+	var travel := Vector3(-sin(yaw * 0.3), 0, -cos(yaw * 0.3))
+	var pos := Vector3(-2.0, 0.0, landed.origin.z) + travel * dist
+	var land_pitch := _theta - _air_time() * 0.42
+	var pitch := land_pitch * exp(-since * 9.0) - 0.06 * sin(clampf(since * 6.0, 0.0, PI)) * exp(-since * 2.0)
+	var dip := -0.22 * sin(clampf(since * 7.0, 0.0, PI)) * exp(-since * 3.0)
+	var roll := 0.06 * sin(clampf(since * 3.0, 0.0, PI)) * (1.0 - s / stop)
+	return Transform3D(Basis.from_euler(Vector3(pitch, yaw, roll)), pos + Vector3(0, dip, 0))
+
+
+func _jump_sequence(lt: float) -> void:
+	var tk := _show_hero()
+	tk.global_transform = _jump_pose(lt)
+	var land_lt := (_air_time() + 0.45) / AIR_SLOW
+	var since := lt - land_lt
+	# The gun stays on the line of travel while the hull swings round, then fires mid-drift.
+	tk.turret.rotation.y = lerpf(-tk.rotation.y * 0.85, -0.2, smoothstep(0.95, 1.9, since))
+	var c := tk.global_position + Vector3(0, 1.2, 0)
+	# Which camera: wide, then one step closer on each beat (behind a black blink).
+	var stage := 0
+	for b in PUNCH_BEATS:
+		if lt >= b + BLINK:
+			stage += 1
+	_blink.visible = false
+	for b in PUNCH_BEATS:
+		if lt >= b and lt < b + BLINK:
+			_blink.visible = true
+	var offsets := [Vector3(-16.0, 0.4, -12.0), Vector3(-10.0, 0.0, -5.0), Vector3(-6.5, -0.6, -2.0), Vector3(-4.6, -0.4, -3.4)]
+	var pos: Vector3
+	if stage < 3:
+		pos = c + offsets[stage]
+		if stage == 0:
+			pos = Vector3(-18.0, 1.6, 76.0)
+	elif since < 0.0:
+		pos = c + offsets[3]
+		_sweep_from = pos - c
+	else:
+		# Sweep round to the tank's front-left quarter as it drifts to a stop.
+		var fwd := -tk.global_basis.z
+		fwd.y = 0.0
+		fwd = fwd.normalized()
+		var right := fwd.cross(Vector3.UP)
+		var goal := fwd * 7.0 + right * 2.0 + Vector3(0, 0.3, 0)
+		var k := smoothstep(0.0, 2.0, since)
+		var a0 := atan2(_sweep_from.x, _sweep_from.z)
+		var a1 := atan2(goal.x, goal.z)
+		var da := wrapf(a1 - a0, -PI, PI)
+		var a := a0 + da * k
+		var r := lerpf(Vector2(_sweep_from.x, _sweep_from.z).length(), Vector2(goal.x, goal.z).length(), k)
+		var h := lerpf(_sweep_from.y, goal.y, k)
+		pos = c + Vector3(sin(a) * r, h, cos(a) * r)
+	pos.y = maxf(pos.y, 0.45)
+	if OS.get_environment("BOOT_DEBUG") == "1":
+		print("cam ", snappedf(lt, 0.01), " ", pos, " tank ", tk.global_position)
+	_cam.fov = 50.0 if stage == 0 else 56.0
+	_place(pos, c)
+	if since >= 0.0:
+		_once("land", func() -> void:
+			_shake = 0.45
+			_dust.emitting = true)
+		_dust.global_position = tk.global_position
+		var v0 := 22.0 * cos(_theta) * LAND_SPEED
+		_dust.emitting = since < v0 / SKID_DECEL
+	if since >= 0.7:
+		_once("drift_fire", func() -> void: _fire(tk, 1.1))
+
+
+# ---------------------------------------------------------------- the longer trailer cuts (unused for now)
 
 ## Ramp jump from the side, low: the hero hits the lip at 0.5 s and flies.
 func _shot_ramp_side(lt: float) -> void:
@@ -565,7 +668,7 @@ func _title_part(lt: float) -> void:
 	_title_label.scale = Vector2.ONE * lerpf(1.6, 1.0, 1.0 - pow(1.0 - k2, 3.0))
 	_title_label.modulate.a = k2
 	_title_sub.modulate.a = smoothstep(0.7, 1.3, lt)
-	_title.modulate.a = 1.0 - smoothstep(T_END - T_TITLE - 0.9, T_END - T_TITLE - 0.1, lt)
+	_title.modulate.a = 1.0 - smoothstep(3.7, 4.5, lt)
 
 
 # ---------------------------------------------------------------- building
@@ -799,6 +902,12 @@ func _build_ui() -> void:
 	_ui = CanvasLayer.new()
 	_ui.layer = 50
 	add_child(_ui)
+	_blink = ColorRect.new()
+	_blink.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_blink.color = Color(0, 0, 0, 1)
+	_blink.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_blink.visible = false
+	_ui.add_child(_blink)
 	_flash = ColorRect.new()
 	_flash.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_flash.color = Color(1, 1, 1, 0)
