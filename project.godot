@@ -7,7 +7,7 @@ config_version=5
 
 config/name="Overmatch"
 config/description="Overmatch: 5v5 futuristic tank league vs bots."
-run/main_scene="res://scenes/menu.tscn"
+run/main_scene="res://scenes/boot.tscn"
 config/icon="res://icon.png"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 

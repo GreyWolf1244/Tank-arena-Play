@@ -96,6 +96,21 @@ static func times_seen() -> int:
 	return int(cfg.get_value("intro", "seen", 0))
 
 
+## Watch counts for other cinematics (the boot trailer uses "boot").
+static func times_seen_key(key: String) -> int:
+	var cfg := ConfigFile.new()
+	if cfg.load(PROGRESS_FILE) != OK:
+		return 0
+	return int(cfg.get_value(key, "seen", 0))
+
+
+static func mark_seen_key(key: String) -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(PROGRESS_FILE)
+	cfg.set_value(key, "seen", int(cfg.get_value(key, "seen", 0)) + 1)
+	cfg.save(PROGRESS_FILE)
+
+
 static func mark_seen() -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(PROGRESS_FILE)
