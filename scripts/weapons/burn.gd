@@ -18,6 +18,7 @@ static var total_damage := 0
 var target: Tank
 var attacker: Node
 var left := DURATION
+var net_visual := false ## online client: flames only, the host deals the damage and ends it
 var dealt := 0 ## HP this burn has taken off so far
 var _acc := 0.0
 var _flames: CPUParticles3D
@@ -161,6 +162,10 @@ func _physics_process(delta: float) -> void:
 	_t += delta
 	if target == null or not is_instance_valid(target) or not target.alive:
 		_end()
+		return
+	if net_visual:
+		if _light != null:
+			_light.light_energy = 2.2 + 0.9 * sin(_t * 23.0) * sin(_t * 7.0)
 		return
 	var step := minf(delta, left)
 	left -= delta

@@ -248,6 +248,14 @@ var aps_fired := 0 ## Relentless: chain-gun rounds fired in total (tests)
 var aps_bursts := 0 ## Relentless: bursts fired (tests)
 var _aps_t := 0.0
 var _aps_round: TankData
+## Online client: the host runs every Power Play and Perk; this copy only shows the state the
+## host sends (Net applies it) and keeps the speed/reload modifiers in step for driving.
+var net_passive := false
+
+
+## A person drives this tank: the player here, or another player over the network.
+func _human() -> bool:
+	return tank.is_player or tank.net_human
 
 
 func _ready() -> void:
@@ -345,7 +353,7 @@ func skyguard_up() -> bool:
 ## True while the fire button belongs to the Power Play (HAMR-9 lock-on, Ripoff missile).
 func blocks_gun() -> bool:
 	if is_guiding():
-		_hold_fire = tank.is_player
+		_hold_fire = _human()
 		return true
 	if _hold_fire and not tank.intent.fire:
 		_hold_fire = false # the launch click was released
@@ -353,6 +361,9 @@ func blocks_gun() -> bool:
 
 
 func _physics_process(delta: float) -> void:
+	if net_passive:
+		_apply_modifiers()
+		return
 	if not tank.alive:
 		return
 	if charge_time > 0.0 and cloak_left <= 0.0:
@@ -426,7 +437,7 @@ func _activate() -> void:
 
 
 func _start_targeting() -> void:
-	if not tank.is_player:
+	if not _human():
 		# Bots skip the lock-on screen: hit whoever they're fighting, else the nearest enemy.
 		var t := engaged_target()
 		if t == null:
@@ -492,7 +503,7 @@ func nearest_enemy(max_d: float) -> Tank:
 
 
 func _launch(t: Tank) -> void:
-	_hold_fire = tank.is_player
+	_hold_fire = _human()
 	targeting = false
 	locked = null
 	marks = 0
@@ -510,7 +521,7 @@ func _launch(t: Tank) -> void:
 		tank.get_parent().add_child(m)
 		var pod := tank.turret.global_transform * Vector3(m.side * 0.62, 1.3, 0.3 + HamrModel.TURRET_SHIFT)
 		m.global_position = pod
-	if not tank.is_player:
+	if not _human():
 		Events.ability_used.emit(tank, active_name)
 
 
@@ -921,9 +932,10 @@ func _call_skyguard() -> void:
 func _call_missile() -> void:
 	var gm := GuidedMissile.new()
 	gm.owner_tank = tank
-	gm.player_controlled = tank.is_player
-	gm.target = engaged_target() if not tank.is_player else null
-	if gm.target == null and not tank.is_player:
+	gm.player_controlled = tank.is_player and tank.net_mode == Tank.NetMode.NONE and tank.get_node_or_null("PlayerController") != null
+	gm.remote = tank.net_mode == Tank.NetMode.REMOTE
+	gm.target = engaged_target() if not _human() else null
+	if gm.target == null and not _human():
 		gm.target = nearest_enemy(400.0)
 	tank.get_parent().add_child(gm)
 	var aim_dir := -tank.turret.global_basis.z
@@ -1109,6 +1121,8 @@ func _apply_modifiers() -> void:
 # ---------------------------------------------------------------- events
 
 func _on_shell_hit(info: Dictionary) -> void:
+	if net_passive:
+		return
 	if cloak_left > 0.0 and info.target == tank and info.get("result", -1) != -1 and info.shooter is Node \
 			and is_instance_valid(info.shooter) and info.shooter.get("team") != tank.team:
 		break_cloak("hit") # The Unseen: anything that lands on the Ghost gives it away

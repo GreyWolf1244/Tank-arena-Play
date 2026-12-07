@@ -57,6 +57,8 @@ const STATS: Array = [
 
 
 func _ready() -> void:
+	if Net.online():
+		Net.leave() # back from an online match
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().paused = false
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -264,6 +266,20 @@ func _build() -> void:
 	_mode_desc.add_theme_font_size_override("font_size", 13)
 	_mode_desc.add_theme_color_override("font_color", Color(1, 1, 1, 0.6))
 	mv.add_child(_mode_desc)
+
+	# ONLINE (Daniel, 2026-12-07): the online lobby, next to PLAY.
+	var online := Button.new()
+	online.text = "ONLINE"
+	online.custom_minimum_size = Vector2(190, 92)
+	online.focus_mode = Control.FOCUS_NONE
+	online.add_theme_font_size_override("font_size", 30)
+	online.add_theme_color_override("font_color", CYAN)
+	online.add_theme_color_override("font_hover_color", Color.WHITE)
+	online.add_theme_stylebox_override("normal", _box(PANEL, CYAN, 3))
+	online.add_theme_stylebox_override("hover", _box(PANEL.lightened(0.1), CYAN.lightened(0.3), 3))
+	online.add_theme_stylebox_override("pressed", _box(CYAN.darkened(0.6), CYAN, 3))
+	online.pressed.connect(open_online)
+	bottom.add_child(online)
 
 	var play := Button.new()
 	play.text = "PLAY"
@@ -562,6 +578,17 @@ func _select_mode(i: int) -> void:
 	GameConfig.mode = GameConfig.MODES[_mode_index][0]
 	_mode_name.text = GameConfig.MODES[_mode_index][1]
 	_mode_desc.text = GameConfig.MODES[_mode_index][2]
+
+
+## The online screen over the garage (scripts/ui/online_lobby.gd).
+func open_online() -> OnlineLobby:
+	var existing := get_node_or_null("Online") as OnlineLobby
+	if existing != null:
+		return existing
+	var o := OnlineLobby.new()
+	o.name = "Online"
+	add_child(o)
+	return o
 
 
 func _deploy() -> void:

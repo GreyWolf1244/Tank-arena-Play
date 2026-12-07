@@ -1,0 +1,339 @@
+extends Node
+## Online end-to-end test (relay + several Godot instances). Each instance runs this scene with
+##   NET_ROLE=host|client  NET_RELAY=ws://127.0.0.1:PORT  NET_MODE=tdm|zone  NET_HUMANS=n
+##   NET_BOTS=1|0 (host: what to set the toggle to; clients: what they must see)
+##   NET_NAME=tag  NET_SCENARIO=bots|duel  NET_SHOT=path.png (optional lobby still, needs a display)
+## and prints PASS/FAIL lines, then "NET_TEST DONE pass=N fail=M".
+##   bots:  host + 2 clients. 5v5 with bots, teams by join order, client input moves its tank
+##          on the host, snapshots move tanks on the clients, then the host quits mid-match
+##          and both clients must be told and leave the match.
+##   duel:  host + 1 client, bots off = 1v1 of humans only. Client shot damages the host's
+##          tank and the client sees the HP; score syncs; the client's last kill wins the
+##          match and the end reaches both; the client is paid GSL Credits locally.
+## The harness lives under the root (main.tscn replaces this scene), drives "your" tank itself
+## (NET_TEST_BOT=drive: no PlayerController) and quits when done.
+
+var role := OS.get_environment("NET_ROLE")
+var scenario := OS.get_environment("NET_SCENARIO")
+var humans := int(OS.get_environment("NET_HUMANS")) if OS.get_environment("NET_HUMANS") != "" else 2
+var want_bots := OS.get_environment("NET_BOTS") != "0"
+var n_pass := 0
+var n_fail := 0
+var t := 0.0 ## seconds since this instance started
+var tm := -1.0 ## seconds since the match began here
+var phase := "lobby"
+var started_sent := false
+var bots_set_t := -1.0
+var lobby_bots_seen := {}
+var _rec := {}
+var _done := false
+var _checked := {}
+var _host_tank_max := 0
+var _hit_seen := false
+var _hp_low_set := false
+var _end_t := -1.0
+var _score_seen := false
+
+
+func _ready() -> void:
+	if get_parent() != get_tree().root or name != "NetHarness":
+		# Re-home under the root so the scene change into main.tscn keeps the harness.
+		var h := Node.new()
+		h.set_script(get_script())
+		h.name = "NetHarness"
+		h.process_mode = Node.PROCESS_MODE_ALWAYS
+		get_tree().root.add_child.call_deferred(h)
+		set_process(false)
+		return
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	Credits.file = "user://net_test_%s_%s.cfg" % [role, OS.get_environment("NET_NAME")]
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Credits.file))
+	GameConfig.tank_path = "res://data/tanks/%s.tres" % (OS.get_environment("NET_TANK") if OS.get_environment("NET_TANK") != "" else "strongarm")
+	Net.changed.connect(_on_changed)
+	print("NET_TEST start role=", role, " scenario=", scenario, " relay=", Net.relay_url())
+	var m := OS.get_environment("NET_MODE") if OS.get_environment("NET_MODE") != "" else "tdm"
+	var room := OS.get_environment("NET_ROOM_FILE") # private room: host makes it, clients read the code
+	if room == "":
+		Net.join(m)
+	elif role == "host":
+		DirAccess.remove_absolute(room)
+		Net.join(m, "new")
+	else:
+		while not FileAccess.file_exists(room) or FileAccess.get_file_as_string(room).strip_edges().length() != 4:
+			await get_tree().create_timer(0.5).timeout
+		var code := FileAccess.get_file_as_string(room).strip_edges()
+		print("NET_TEST client joining room ", code)
+		# Lowercase on purpose: codes aren't case sensitive. Mode "zone" on purpose: the room's wins.
+		Net.join("zone" if m == "tdm" else "tdm", code.to_lower())
+
+
+func ok(what: String, cond: bool, detail := "") -> void:
+	if _checked.has(what):
+		return
+	_checked[what] = true
+	if cond:
+		n_pass += 1
+		print("PASS ", role, " ", what, ("  " + detail) if detail != "" else "")
+	else:
+		n_fail += 1
+		print("FAIL ", role, " ", what, ("  " + detail) if detail != "" else "")
+
+
+func _on_changed() -> void:
+	if Net.state == "lobby":
+		lobby_bots_seen[Net.bots] = true
+
+
+func _process(delta: float) -> void:
+	if _done:
+		return
+	t += delta
+	if t > 150.0:
+		ok("finished in time", false, "phase=" + phase + " net=" + Net.state)
+		_finish()
+		return
+	if phase == "lobby":
+		_lobby()
+	elif phase == "match":
+		tm += delta
+		if role == "host":
+			_host_match()
+		else:
+			_client_match()
+	elif phase == "after":
+		if t - _end_t > 4.0:
+			_finish()
+
+
+func _lobby() -> void:
+	if Net.failed:
+		ok("connect", false, Net.status)
+		_finish()
+		return
+	if Net.state == "match":
+		phase = "match"
+		tm = 0.0
+		ok("lobby -> match", true)
+		_on_match_start()
+		return
+	if Net.state != "lobby":
+		return
+	if role == "host":
+		ok("host is lobby host", Net.am_lobby_host())
+		var room := OS.get_environment("NET_ROOM_FILE")
+		if room != "" and not _rec.has("room"):
+			_rec["room"] = true
+			ok("private room has a code", Net.room_code.length() == 4, Net.room_code)
+			var f := FileAccess.open(room, FileAccess.WRITE)
+			f.store_string(Net.room_code)
+			f.close()
+		if Net.roster.size() >= humans and bots_set_t < 0.0:
+			# Flip it the other way first, so clients really see a change come through.
+			bots_set_t = t + 0.6
+			Net.set_bots(not want_bots)
+			await get_tree().create_timer(0.6).timeout
+			Net.set_bots(want_bots)
+		if bots_set_t > 0.0 and t - bots_set_t > 2.5 and not started_sent:
+			started_sent = true
+			_lobby_shot()
+			print("NET_TEST host roster=", Net.roster)
+			Net.start()
+	else:
+		ok("client is not lobby host", not Net.am_lobby_host())
+		if OS.get_environment("NET_ROOM_FILE") != "":
+			var want := OS.get_environment("NET_MODE") if OS.get_environment("NET_MODE") != "" else "tdm"
+			ok("joined the room by code, room's mode", Net.room_code != "" and Net.mode == want, "code=%s mode=%s" % [Net.room_code, Net.mode])
+
+
+func _lobby_shot() -> void:
+	pass
+
+
+func _on_match_start() -> void:
+	var expected := 10 if want_bots else humans
+	var n := 0
+	var humans_seen := 0
+	for e in Net.plan:
+		n += 1
+		if int(e[4]) != 0:
+			humans_seen += 1
+	ok("tank count", Net.tanks.size() == expected and n == expected, "tanks=%d expected=%d (humans %d)" % [Net.tanks.size(), expected, humans_seen])
+	ok("humans in plan", humans_seen == humans)
+	var me: Tank = Net._me()
+	ok("my tank spawned", me != null and is_instance_valid(me), "nid=%d" % Net.my_nid)
+	if role == "client":
+		ok("client toggle state seen", lobby_bots_seen.has(want_bots) and Net.bots == want_bots, "bots=%s seen=%s" % [Net.bots, lobby_bots_seen.keys()])
+	# Teams by join order: roster[i] -> team i % 2.
+	var team_ok := true
+	for i in Net.roster.size():
+		if int(Net.roster[i][2]) != i % 2:
+			team_ok = false
+	ok("teams by join order", team_ok, str(Net.roster))
+	if me != null:
+		print("NET_TEST ", role, " my team=", me.team, " nid=", me.net_id, " mode=", me.net_mode)
+
+
+func _tank_of(pid: int) -> Tank:
+	return Net.tank_of_peer(pid)
+
+
+func _other_peer() -> int:
+	for e in Net.roster:
+		if int(e[0]) != Net.my_id:
+			return int(e[0])
+	return 0
+
+
+func _first_client_peer() -> int:
+	for e in Net.roster:
+		if int(e[0]) != Net.host_id:
+			return int(e[0])
+	return 0
+
+
+# ------------------------------------------------------------------- host
+
+func _host_match() -> void:
+	var g: MatchState = Net.main.game if Net.main != null else null
+	var me: Tank = Net._me()
+	var cpeer := _first_client_peer()
+	var ct := _tank_of(cpeer)
+	if me == null or ct == null or g == null:
+		return
+	# Input: clients drive forward 1-4.5 s; the host sees the tank move.
+	if tm > 0.9 and not _rec.has("c0"):
+		_rec["c0"] = ct.global_position
+	if tm > 5.2 and not _rec.has("c1"):
+		_rec["c1"] = ct.global_position
+		var d: float = (_rec["c1"] - _rec["c0"]).length()
+		ok("client input moves its tank on the host", d > 4.0, "moved %.1f m, intents=%d" % [d, Net.stats.intents])
+		print("NET_TEST host snapshot bytes avg=%d max=%d over %d snaps (%.1f KB/s per client)" % [
+			Net.stats.bytes / maxi(Net.stats.sent, 1), Net.stats.bytes_max, Net.stats.sent, Net.stats.bytes / maxf(tm, 0.1) / 1024.0])
+	if scenario == "bots":
+		if tm > 3.0 and not _rec.has("b0"):
+			_rec["b0"] = _bot_positions()
+		if tm > 9.0 and not _rec.has("b1"):
+			_rec["b1"] = true
+			var moved := _bots_moved(_rec["b0"])
+			ok("bots run on the host", moved >= 6, "%d of 8 bots moved > 5 m" % moved)
+		var hold := float(OS.get_environment("NET_HOLD")) if OS.get_environment("NET_HOLD") != "" else 12.0
+		if tm > hold and not _rec.has("leave"):
+			_rec["leave"] = true
+			print("NET_TEST host leaving mid-match")
+			Net.leave()
+			_end_t = t
+			phase = "after"
+		return
+	# duel: park the host's tank broadside 32 m in front of the client's, still.
+	if tm > 5.4 and not _rec.has("placed"):
+		_rec["placed"] = true
+		var f := -ct.global_basis.z
+		f.y = 0.0
+		f = f.normalized()
+		var p := ct.global_position + f * 32.0
+		p.y = ct.global_position.y + 0.3
+		var x := Transform3D(Basis.looking_at(f.cross(Vector3.UP), Vector3.UP), p)
+		me.global_transform = x
+		me._yaw = x.basis.get_euler().y
+		me.velocity = Vector3.ZERO
+		me.current_speed = 0.0
+		_host_tank_max = me.data.max_hp
+		print("NET_TEST host placed its tank at ", p, " client at ", ct.global_position)
+	if _rec.has("placed") and not _hit_seen and me.hp < _host_tank_max:
+		_hit_seen = true
+		print("NET_TEST host: client shot hit, host tank hp=", me.hp)
+	if _hit_seen and not _hp_low_set and tm > 0.0:
+		# Next kill wins it: client's team on 11 kills, host's tank on its last HP.
+		_hp_low_set = true
+		await get_tree().create_timer(1.5).timeout
+		g.kills[ct.team] = 11
+		g.score[ct.team] = 11.0
+		me.hp = 1
+		me.hp_changed.emit(1, me.data.max_hp)
+		print("NET_TEST host set kills=11 for team ", ct.team, " and host tank hp=1")
+	if g.over and _end_t < 0.0:
+		_end_t = t
+		ok("host match over, client's team won", g.winner == ct.team, "winner=%d client team=%d kills=%s" % [g.winner, ct.team, g.kills])
+		phase = "after"
+
+
+func _bot_positions() -> Dictionary:
+	var d := {}
+	for tk in Net.tanks:
+		if is_instance_valid(tk) and not tk.net_human:
+			d[tk.net_id] = tk.global_position
+	return d
+
+
+func _bots_moved(before: Dictionary) -> int:
+	var n := 0
+	for tk in Net.tanks:
+		if is_instance_valid(tk) and before.has(tk.net_id) and tk.global_position.distance_to(before[tk.net_id]) > 5.0:
+			n += 1
+	return n
+
+
+# ------------------------------------------------------------------- client
+
+func _client_match() -> void:
+	var me: Tank = Net._me()
+	var g: MatchState = Net.main.game if Net.main != null and is_instance_valid(Net.main) else null
+	if Net.state == "idle":
+		# The match was ended for us (host left).
+		if scenario == "bots":
+			ok("host leave ends the match for the client", _rec.has("ended_msg") and tm > 8.0, "after %.1f s" % tm)
+			_end_t = t
+			phase = "after"
+		return
+	if me == null or g == null:
+		return
+	if tm < 1.0:
+		me.intent.throttle = 0.0
+	elif tm < 4.5:
+		me.intent.throttle = 1.0
+		me.intent.steer = 0.0
+	else:
+		me.intent.throttle = 0.0
+	if scenario == "bots":
+		if tm > 3.0 and not _rec.has("b0"):
+			_rec["b0"] = _bot_positions()
+		if tm > 9.0 and not _rec.has("b1"):
+			_rec["b1"] = true
+			var moved := _bots_moved(_rec["b0"])
+			ok("snapshots move bot tanks on the client", moved >= 6, "%d of 8 bots moved > 5 m, snaps=%d" % [moved, Net.stats.snaps])
+			ok("timer syncs", g.time_left < MatchState.DURATION - 5.0, "time_left=%.1f" % g.time_left)
+		if Net._ending:
+			_rec["ended_msg"] = true
+		return
+	# duel
+	var host := _tank_of(Net.host_id)
+	if host == null:
+		return
+	if tm > 7.0:
+		me.intent.aim_point = host.global_position + Vector3(0, 1.3, 0)
+		me.intent.has_aim = true
+		me.intent.fire = true
+	if host.hp < host.data.max_hp and host.hp > 1 and not _rec.has("hp"):
+		_rec["hp"] = true
+		ok("client sees the HP its shot took off the host's tank", true, "host tank hp=%d/%d at %.1f s" % [host.hp, host.data.max_hp, tm])
+	if g.kills[me.team] == 11 or g.score[me.team] >= 11.0:
+		_score_seen = true
+	if g.over and _end_t < 0.0:
+		_end_t = t
+		ok("score synced to the client", _score_seen and g.kills[me.team] >= 12, "kills=%s score=%s" % [g.kills, g.score])
+		ok("match end reached the client, its team won", g.winner == me.team, "winner=%d my team=%d" % [g.winner, me.team])
+		await get_tree().create_timer(0.5).timeout
+		ok("client paid GSL Credits locally", g.credits_result.get("total", 0) > 0 and Credits.total() > 0,
+			"credits=%s total=%d" % [g.credits_result.get("total", 0), Credits.total()])
+		phase = "after"
+
+
+func _finish() -> void:
+	if _done:
+		return
+	_done = true
+	if role == "client" and scenario == "duel" and not _rec.has("hp"):
+		ok("client sees the HP its shot took off the host's tank", false)
+	print("NET_TEST stats ", Net.stats)
+	print("NET_TEST DONE role=%s pass=%d fail=%d" % [role, n_pass, n_fail])
+	get_tree().quit(1 if n_fail > 0 else 0)

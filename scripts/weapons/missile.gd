@@ -37,7 +37,12 @@ var _trail_t := 0.0
 var _turn_t := 0.0
 
 
+var net_visual := false ## online client copy: shows only, no damage
+
+
 func _ready() -> void:
+	if Net.is_host() and not net_visual:
+		Net.track(self, "rocket" if direct else "missile")
 	_build_model()
 	scale = Vector3.ONE * model_scale
 	visible = delay <= 0.0
@@ -125,7 +130,7 @@ func _explode(at: Vector3) -> void:
 	Effects.flash(get_parent(), at, Color(1.0, 0.95, 0.75), 3.0 if big else 1.8, 0.25)
 	Sfx.play_at(get_parent(), Sfx.EXPLOSION, at, 3.0 if big else -3.0, randf_range(0.9, 1.05) if big else randf_range(1.15, 1.35), 22.0, 300.0)
 	Events.explosion.emit(at, 0.55 if big else 0.3)
-	if owner_tank != null and is_instance_valid(owner_tank):
+	if owner_tank != null and is_instance_valid(owner_tank) and not net_visual:
 		for n in get_tree().get_nodes_in_group("tanks"):
 			var t := n as Tank
 			if not t.alive or t.team == owner_tank.team:

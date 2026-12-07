@@ -67,8 +67,13 @@ static func ballistic(from: Vector3, to: Vector3, v: float, g: float) -> Vector3
 	return flat.normalized() * cos(ang) * v + Vector3.UP * sin(ang) * v
 
 
+var net_visual := false ## online client copy: Net poses it, it does nothing
+
+
 func _ready() -> void:
 	_build_model()
+	if Net.is_host() and not net_visual:
+		Net.track(self, "mine")
 
 
 func _physics_process(delta: float) -> void:

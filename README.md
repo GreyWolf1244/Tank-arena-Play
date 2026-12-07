@@ -9,7 +9,26 @@ High-action shooter meets tank game, with World of Tanks Blitz style armor.
 
 ## Main menu
 
-Pick a tank and a mode: **Zone Control** (hold the center, first to 100) or **Team Deathmatch** (first team to 12 kills). Both are 5v5 with bots; bots drive the tanks in the roster.
+Pick a tank and a mode: **Zone Control** (hold the center, first to 100) or **Team Deathmatch** (first team to 12 kills). Both are 5v5 with bots; bots drive the tanks in the roster. **ONLINE** plays the same modes against other people (see Online below).
+
+## Online (2026-12-07)
+
+**ONLINE** next to PLAY in the garage opens the online screen: pick Team Deathmatch or Zone Control, then **QUICK MATCH** (drops you into an open lobby for that mode, or opens one), **CREATE ROOM** (a private room with a 4-letter code to share) or type a code and **JOIN**. You play as your gamer tag in the tank selected in the garage.
+
+The lobby lists both teams (team colour, tier badge, tag, tank). Teams go by join order (1st blue, 2nd red, 3rd blue...), up to 10 players. The first player in is the host: they see **Fill empty slots with bots** (on by default) and **START** (needs 2+ players). Bots on: empty slots up to 5v5 are bots. Bots off: humans only, so two players is a 1v1. Everyone else sees the toggle read-only.
+
+How it works (the same model as Oxide): the host's game runs the whole match (bots, shells, armour, damage, Power Plays, perks, the zone, the score, the clock). Clients send their controls 20 times a second and drive their own hull locally so it answers at once; the host follows that hull and fires, aims and scores it. The host sends 15 snapshots a second (every tank's pose, turret, HP; shells, hits, kills, Power Play effects, drones/missiles/mines/clamps/the Skyguard, statuses like clamp, shock, cloak, burn and EMP), and clients draw everything 0.13 s behind, interpolated. About 14 KB/s per client in a full 5v5. The loading screen stays (it waits for every player, "WAITING FOR PLAYERS"); the broadcast and team intros are skipped online because their staged battles can't be kept in step. The end-of-match cinematic and the GSL Credits payout run on each player's own machine. If the host leaves, everyone else gets "Host left the match" and goes back to the garage (no host migration). A client who leaves mid-match is taken over by a bot. Offline PLAY is untouched and never touches the network. The Android build now asks for the INTERNET permission (needed for online).
+
+Code: `scripts/autoload/net.gd` (Net autoload), `scripts/ui/online_lobby.gd` (the screen), relay in `server/` (Node + ws, `/status` health check). The relay address is `Net.RELAY_URL` (default `wss://overmatch-relay.onrender.com`). Override it for testing with `?relay=ws://localhost:8080` on the web build, or `OVERMATCH_RELAY=ws://...` / `--relay=ws://...` on desktop. While the free server is asleep the game shows "Server waking up... N s" (up to a minute), then "Can't reach server" after 100 s.
+
+Test: start the relay (`cd server && npm ci && PORT=8090 node server.js`), then run `tests/net_test.tscn` headless once per player with `NET_ROLE=host|client OVERMATCH_RELAY=ws://127.0.0.1:8090 NET_SCENARIO=bots|duel NET_HUMANS=3|2 NET_BOTS=1|0 NET_TEST_BOT=drive NET_NAME=<tag>` (host first; `NET_MODE=zone` for Zone Control, `NET_ROOM_FILE=<path>` to go through a private room code instead of Quick Match). `bots` = 3 players, 5v5 with bots, host quits mid-match; `duel` = 1v1 humans only, a client shot damages the host, score and match end sync, credits paid. Stills: `tests/online_shot.tscn` (`SHOT=choose|waking|host|client`, needs a display).
+
+### Deploying the relay on Render (one time, Daniel)
+The relay isn't live yet; until it is, ONLINE shows "Server waking up..." and then "Can't reach server". `render.yaml` in the repo root describes the service.
+1. Sign in at https://render.com with GitHub and let Render see the `GreyWolf1244/Tank-arena-Play` repo.
+2. **New > Blueprint**, pick the repo; Render reads `render.yaml` and creates the free web service **overmatch-relay** (Node, root `server/`, `npm ci`, `node server.js`, health check `/status`). Press **Apply**.
+3. When it's live, check `https://overmatch-relay.onrender.com/status` shows `{"lobbies":0,"waiting":0}`. If Render gave the service a different address, put it in `Net.RELAY_URL` (as `wss://...`) and push.
+The free tier sleeps after ~15 minutes without players; the first player after that waits up to a minute while it wakes.
 
 ## Sound
 Cannon shots (heavy for Strongarm, sharper for Wasp), drone machine-gun bursts, destruction booms and a looping engine whose pitch and volume follow speed and throttle. All positional 3D audio from Pixabay; see audio/SOURCES.md. Code: scripts/fx/sfx.gd.

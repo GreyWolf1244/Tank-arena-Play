@@ -41,6 +41,8 @@ static var _spark_mat: StandardMaterial3D
 static func activate(tank: Tank, id: String) -> void:
 	if tank == null or not tank.is_inside_tree():
 		return
+	if Net.is_host():
+		Net.power_play(tank, id)
 	var parent := tank.get_parent()
 	var col: Color = COLORS.get(id, Color(1, 0.8, 0.4))
 	var base := tank.global_position + Vector3(0, 0.15, 0)
@@ -158,6 +160,8 @@ static var _disc_mesh: CylinderMesh
 static func heal_pulse(tank: Tank, radius: float) -> void:
 	if tank == null or not tank.is_inside_tree():
 		return
+	if Net.is_host():
+		Net.fx("heal", tank, tank.global_position, radius)
 	var parent := tank.get_parent()
 	var col: Color = COLORS["pulse"]
 	var base := tank.global_position + Vector3(0, 0.2, 0)
@@ -198,6 +202,8 @@ static var _dome_mesh: SphereMesh
 static func emp_blast(tank: Tank, radius: float, dome_on := true) -> void:
 	if tank == null or not tank.is_inside_tree():
 		return
+	if Net.is_host():
+		Net.fx("emp", tank, tank.global_position, radius)
 	var parent := tank.get_parent()
 	var col: Color = COLORS["relentless_tank"]
 	var white := Color(0.85, 0.94, 1.0)
@@ -267,6 +273,8 @@ static func emp_blast(tank: Tank, radius: float, dome_on := true) -> void:
 static func mine_blast(parent: Node, at: Vector3, radius: float) -> void:
 	if parent == null or not parent.is_inside_tree():
 		return
+	if Net.is_host():
+		Net.fx("mine", null, at, radius)
 	var col: Color = COLORS["vehement"]
 	Effects.flash(parent, at, Color(1.0, 0.5, 0.12, 0.8), 5.5, 0.4)
 	Effects.flash(parent, at, Color(1.0, 0.95, 0.75), 3.2, 0.18)

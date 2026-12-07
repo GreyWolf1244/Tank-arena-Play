@@ -29,7 +29,12 @@ var _burst_left := 0
 var _burst_t := 0.0
 
 
+var net_visual := false ## online client copy: shows only, no damage
+
+
 func _ready() -> void:
+	if Net.is_host() and not net_visual:
+		Net.track(self, "drone")
 	_round.shell_damage = 9
 	_round.shell_penetration = 75.0
 	_round.shell_caliber = 25.0
@@ -140,7 +145,7 @@ func _explode() -> void:
 	Effects.flash(get_parent(), c, Color(1.0, 0.7, 0.15), 6.0, 0.45)
 	Effects.flash(get_parent(), c, Color(1.0, 0.95, 0.7), 2.5, 0.25)
 	Sfx.play_at(get_parent(), Sfx.CANNON_LIGHT, c, 2.0, 0.7, 18.0)
-	if owner_tank != null and is_instance_valid(owner_tank):
+	if owner_tank != null and is_instance_valid(owner_tank) and not net_visual:
 		for n in get_tree().get_nodes_in_group("tanks"):
 			var t := n as Tank
 			if not t.alive or t.team == owner_tank.team:

@@ -1,0 +1,14 @@
+# Render Blueprint for the Overmatch online relay (server/). Free web service; it sleeps when
+# idle and wakes on the first request (the game shows "Server waking up..." meanwhile).
+# Deploy: Render dashboard -> New -> Blueprint -> pick GreyWolf1244/Tank-arena-Play.
+services:
+  - type: web
+    name: overmatch-relay
+    runtime: node
+    plan: free
+    region: ohio
+    rootDir: server
+    buildCommand: npm ci
+    startCommand: node server.js
+    healthCheckPath: /status
+    autoDeploy: true

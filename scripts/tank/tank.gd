@@ -131,6 +131,20 @@ var _cloak_clock := 0.0
 var _cloak_look := -1 ## 0 normal materials, 1 cloak copies (applied), -1 not built yet
 var _cloak_copies := {} ## original material -> its cloak copy
 var _orig_mats: Array = [] ## material_override of each of _visual_meshes, in order
+## Online play (scripts/autoload/net.gd). NONE: offline, or a host-side bot.
+## REMOTE: host side of another player's tank: hull follows what their game reports, the turret,
+## gun, Power Play and damage run here. PUPPET: client side of every tank but your own: Net
+## sets its pose from the host's snapshots. LOCAL: your own tank on a client: you drive it
+## here (so it answers at once), the host fires and scores it.
+enum NetMode { NONE, REMOTE, PUPPET, LOCAL }
+var net_mode := NetMode.NONE
+var net_id := -1
+var net_human := false ## a person drives this tank (here or over the network)
+var life := 0 ## counts respawns, so stale network reports from a past life are ignored
+var net_pos := Vector3.ZERO
+var net_quat := Quaternion.IDENTITY
+var net_speed := 0.0
+var net_has := false
 
 
 func _ready() -> void:
@@ -168,15 +182,22 @@ func _physics_process(delta: float) -> void:
 		_update_cloak(delta)
 	if data.model == "ripoff":
 		_update_barrels(delta)
+	if net_mode == NetMode.PUPPET:
+		return # Net poses it from the host's snapshots
 	if alive:
 		_tick_status(delta)
-		_drive(delta)
+		if net_mode == NetMode.REMOTE:
+			_net_follow(delta)
+		else:
+			_drive(delta)
 		if stunned_left <= 0.0:
 			_aim_turret(delta)
 		else:
 			_gun_turn_rate = 0.0
 		_update_dispersion(delta)
 		reload_left = maxf(reload_left - delta, 0.0)
+		if net_mode == NetMode.LOCAL:
+			return # the host fires it; reload and ammo come back in snapshots
 		if clip_reloading and reload_left <= 0.0:
 			_finish_clip()
 		var gun_blocked := (kit != null and kit.blocks_gun()) or stunned_left > 0.0
@@ -197,6 +218,21 @@ func _physics_process(delta: float) -> void:
 		velocity.z = 0.0
 		_apply_gravity(delta)
 		move_and_slide()
+
+
+## REMOTE (host): glide the hull to where the driver's game says it is.
+func _net_follow(delta: float) -> void:
+	if not net_has:
+		return
+	var k := 1.0 - exp(-18.0 * delta)
+	if global_position.distance_to(net_pos) > 8.0:
+		k = 1.0
+	var q := global_basis.get_rotation_quaternion().slerp(net_quat, k)
+	global_transform = Transform3D(Basis(q), global_position.lerp(net_pos, k))
+	_yaw = global_basis.get_euler().y
+	_up = global_basis.y
+	current_speed = net_speed
+	velocity = -global_basis.z * current_speed
 
 
 ## Engine loop: idles low, revs up with speed and throttle, fades out when the tank dies.
@@ -363,6 +399,12 @@ func _launch_shell() -> void:
 			shell._color = Color(1.0, 0.5, 0.1)
 	get_parent().add_child(shell)
 	shell.global_position = muzzle.global_position
+	shot_fx()
+
+
+## Muzzle flash, sound and recoil for one shot (clients call it when the host's shell shows up).
+func shot_fx() -> void:
+	var heavy := data.model == "vehement"
 	dispersion = maxf(dispersion, deg_to_rad(data.base_dispersion) * 3.0)
 	Effects.flash(get_parent(), muzzle.global_position, Color(1.0, 0.85, 0.5), 1.2, 0.12)
 	if heavy:
@@ -584,7 +626,7 @@ func _die(killer: Node) -> void:
 	Sfx.play_at(get_parent(), Sfx.CANNON, center, 4.0, 0.55, 26.0, 320.0)
 	destroyed.emit()
 	Events.tank_destroyed.emit(self, killer)
-	if respawn_delay > 0.0:
+	if respawn_delay > 0.0 and net_mode != NetMode.PUPPET and net_mode != NetMode.LOCAL:
 		# Paused with the match (cinematics pause it), so no respawn lands mid-cinematic.
 		_respawn_timer = get_tree().create_timer(respawn_delay, false)
 		_respawn_timer.timeout.connect(_respawn)
@@ -619,6 +661,7 @@ func reset_for_match() -> void:
 	_volley_left = 0
 	hp = data.max_hp
 	alive = true
+	life += 1
 	invulnerable = false
 	intent.clear()
 	_apply_colors()
@@ -650,7 +693,9 @@ func _respawn() -> void:
 	clip_reloading = false
 	hp = data.max_hp
 	alive = true
+	life += 1
 	_apply_colors()
+	net_has = false
 	_engine_rev = 0.0
 	dispersion = deg_to_rad(data.base_dispersion) * 2.0
 	clear_status()

@@ -46,7 +46,12 @@ func launch(t: Tank, dir: Vector3) -> void:
 	Sfx.play_at(get_parent(), Sfx.CLAMP_FIRE, global_position, 2.0 if t.is_player else -1.0, 0.85, 18.0, 220.0)
 
 
+var net_visual := false ## online client copy: Net poses it, it does nothing
+
+
 func _ready() -> void:
+	if Net.is_host() and not net_visual:
+		Net.track(self, "clamp")
 	_body = Node3D.new()
 	add_child(_body)
 	_build_jaws(_body, 0.75, false)

@@ -24,6 +24,15 @@ const SPAWN_HEIGHT := 75.0
 var owner_tank: Tank
 var target: Tank ## bots only
 var player_controlled := false
+## Online: `remote` = the host flies it for a player on another machine, steered by the nose
+## angles their game sends (net_yaw/net_pitch/net_det). `net_visual` = a copy that only shows
+## (the client's own missile, or another player's): it never deals damage.
+var remote := false
+var net_visual := false
+var net_yaw := 0.0
+var net_pitch := 0.0
+var net_got := false
+var net_det := false
 
 var _yaw := 0.0
 var _pitch := -0.6
@@ -40,6 +49,8 @@ var _sound: AudioStreamPlayer3D
 
 func _ready() -> void:
 	_build_model()
+	if Net.is_host() and not net_visual:
+		Net.track(self, "guided")
 	if player_controlled:
 		_cam = Camera3D.new()
 		_cam.fov = 78.0
@@ -88,6 +99,12 @@ func _physics_process(delta: float) -> void:
 		_speed = move_toward(_speed, BOOST_SPEED, delta * 12.0)
 	if player_controlled:
 		_steer_player(delta)
+	elif remote:
+		if net_got:
+			_yaw = net_yaw
+			_pitch = net_pitch
+		if net_det and _life > 0.3:
+			_detonate = true
 	else:
 		_steer_bot(delta)
 	_pitch = clampf(_pitch, -1.5, 0.35)
@@ -174,7 +191,7 @@ func _explode(at: Vector3) -> void:
 	Effects.flash(get_parent(), at + Vector3(0, 3, 0), Color(0.3, 0.28, 0.26, 0.6), 9.0, 1.4)
 	Sfx.play_at(get_parent(), Sfx.EXPLOSION, at, 8.0, 0.75, 40.0, 500.0)
 	Events.explosion.emit(at, 1.0)
-	if owner_tank != null and is_instance_valid(owner_tank):
+	if owner_tank != null and is_instance_valid(owner_tank) and not net_visual:
 		for n in get_tree().get_nodes_in_group("tanks"):
 			var t := n as Tank
 			if not t.alive or t.team == owner_tank.team:

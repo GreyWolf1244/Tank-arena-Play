@@ -1,8 +1,10 @@
 // Overmatch relay: matchmaking + message forwarding for online TDM and Zone Control.
 // The host (first player in a lobby) runs the real match; this only passes messages.
 // Protocol (JSON text unless noted):
-//   client -> relay  {t:"join", mode:"tdm"|"zone", name, tank}        first message
-//   relay -> client  {t:"welcome", id, host, team, mode, bots, roster:[[id,name,team,tank]]}
+//   client -> relay  {t:"join", mode:"tdm"|"zone", name, tank, code?}  first message
+//                    no code = quick match (any open public lobby of that mode);
+//                    code:"new" = make a private room; code:"ABCD" = join that room
+//   relay -> client  {t:"welcome", id, host, team, mode, bots, code, roster:[[id,name,team,tank]]}
 //   relay -> all     {t:"joined", id, name, team, tank} / {t:"left", id} / {t:"lobby", bots, roster}
 //   host  -> relay   {t:"bots", on:bool}   toggle filling empty slots with bots (lobby only)
 //   host  -> relay   {t:"start"}           start (needs 2+ humans)
@@ -37,12 +39,28 @@ function rebalance(lb) {
   let i = 0;
   for (const p of lb.players.values()) p.team = i++ % 2;
 }
-function openLobby(mode) {
-  for (const lb of lobbies.values())
-    if (lb.mode === mode && !lb.started && !lb.closed && lb.players.size < MAX_HUMANS) return lb;
-  const lb = { id: nextLobby++, mode, host: 0, bots: true, players: new Map(), started: false, closed: false };
+function newLobby(mode, code) {
+  const lb = { id: nextLobby++, mode, host: 0, bots: true, players: new Map(), started: false, closed: false, code };
   lobbies.set(lb.id, lb);
   return lb;
+}
+function openLobby(mode) {
+  for (const lb of lobbies.values())
+    if (lb.mode === mode && !lb.code && !lb.started && !lb.closed && lb.players.size < MAX_HUMANS) return lb;
+  return newLobby(mode, "");
+}
+// Room codes: 4 letters, no look-alikes (no I, O, 0, 1).
+const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+function freshCode() {
+  for (;;) {
+    let c = "";
+    for (let i = 0; i < 4; i++) c += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
+    if (![...lobbies.values()].some((lb) => lb.code === c)) return c;
+  }
+}
+function roomLobby(code) {
+  for (const lb of lobbies.values()) if (lb.code === code && !lb.closed) return lb;
+  return null;
 }
 function closeLobby(lb, why) {
   if (lb.closed) return;
@@ -68,14 +86,22 @@ wss.on("connection", (ws) => {
       let m;
       try { m = JSON.parse(data.toString()); } catch { return; }
       if (m.t !== "join" || !MODES.includes(m.mode)) return send(ws, { t: "err", why: "bad join" });
-      const lb = openLobby(m.mode);
+      let lb;
+      const code = String(m.code || "").toUpperCase().slice(0, 8);
+      if (code === "NEW") lb = newLobby(m.mode, freshCode());
+      else if (code) {
+        lb = roomLobby(code);
+        if (!lb) return send(ws, { t: "err", why: "No room called " + code, fatal: true });
+        if (lb.started) return send(ws, { t: "err", why: "That room's match has already started", fatal: true });
+        if (lb.players.size >= MAX_HUMANS) return send(ws, { t: "err", why: "That room is full", fatal: true });
+      } else lb = openLobby(m.mode);
       me.name = String(m.name || "Player").slice(0, 16);
       me.tank = Number(m.tank) | 0;
       me.lobby = lb;
       if (!lb.host) lb.host = me.id;
       lb.players.set(me.id, me);
       rebalance(lb);
-      send(ws, { t: "welcome", id: me.id, host: lb.host, team: me.team, mode: lb.mode, bots: lb.bots, roster: roster(lb) });
+      send(ws, { t: "welcome", id: me.id, host: lb.host, team: me.team, mode: lb.mode, bots: lb.bots, code: lb.code, roster: roster(lb) });
       broadcast(lb, { t: "lobby", host: lb.host, bots: lb.bots, roster: roster(lb) }, me.id);
       return;
     }

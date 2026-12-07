@@ -20,6 +20,10 @@ var marked_bonus := false ## Skyguard rounds: 1.5x on enemies marked by "You can
 var overcharged := false
 ## Enforcer's charged rounds ("Oh. You thought."): a hit that deals damage adds Electric Charge.
 var electric := false
+## Online client: the host's shell, shown here. It flies and flashes where it lands; the host
+## decides what it did.
+var ghost := false
+var _announced := false
 
 var _life := 0.0
 var _ricochets := 0
@@ -61,6 +65,10 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if not _announced:
+		_announced = true
+		if not ghost and Net.is_host():
+			Net.shell_spawned(self)
 	_life += delta
 	if _life > MAX_LIFETIME:
 		queue_free()
@@ -103,6 +111,10 @@ func _handle_hit(hit: Dictionary) -> void:
 		# Your own team's shield wall lets your shots through.
 		_exclude.append(hit.collider.get_rid())
 		global_position = pos + dir * 0.05
+		return
+	if ghost:
+		Effects.flash(get_parent(), pos, Color(1.0, 0.75, 0.4) if zone == null else Color(1.0, 0.55, 0.2), 1.4 if zone == null else 2.0, 0.2)
+		queue_free()
 		return
 	if zone == null and hit.collider is Node and hit.collider.has_meta("aircraft"):
 		# An aircraft (Duo's Skyguard): enemies' shells damage it, friendly ones pass through.

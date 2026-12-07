@@ -36,6 +36,8 @@ var credits_result := {}
 var _dmg_log := {}
 ## The end-of-match cinematic takes over the exit; tests without it go back after a delay.
 var auto_restart := true
+## Online client: the host runs the clock, the zone and the score; Net copies them in.
+var net_passive := false
 
 
 func _ready() -> void:
@@ -62,7 +64,7 @@ func clear_tracking() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if over:
+	if over or net_passive:
 		return
 	time_left = maxf(time_left - delta, 0.0)
 	if mode == GameConfig.MODE_TDM:

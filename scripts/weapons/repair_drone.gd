@@ -32,8 +32,13 @@ var _body: Node3D
 var _vel := Vector3.ZERO
 
 
+var net_visual := false ## online client copy: Net poses it, it does nothing
+
+
 func _ready() -> void:
 	_build_model()
+	if Net.is_host() and not net_visual:
+		Net.track(self, "repair")
 	scale = Vector3.ONE * 0.3
 	create_tween().tween_property(self, "scale", Vector3.ONE, 0.35).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
 

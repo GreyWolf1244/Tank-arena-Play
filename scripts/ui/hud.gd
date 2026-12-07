@@ -605,8 +605,8 @@ func _draw_health_plate(t: Tank, p: Vector2, d: float) -> void:
 
 ## Parallelogram leaning right, top edge shifted by `sk`.
 func _skew_rect(x: float, y: float, w: float, h: float, sk: float, c: Color) -> void:
-	if w < 0.5: # slivers fail triangulation
-		return
+	if not (w >= 0.5) or not (h >= 0.5) or not is_finite(x + y + sk) or absf(x) > 1e5 or absf(y) > 1e5:
+		return # slivers and wild off-screen points fail triangulation
 	_canvas.draw_colored_polygon(PackedVector2Array([
 		Vector2(x + sk, y), Vector2(x + w + sk, y), Vector2(x + w, y + h), Vector2(x, y + h)]), c)
 
