@@ -22,12 +22,8 @@ var _duck_until := 0.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	# Music gets its own bus so a voice line can duck it without fighting the track fades.
-	if AudioServer.get_bus_index(BUS) < 0:
-		AudioServer.add_bus()
-		var i := AudioServer.bus_count - 1
-		AudioServer.set_bus_name(i, BUS)
-		AudioServer.set_bus_send(i, "Master")
+	# Music has its own bus (declared in default_bus_layout.tres) so a voice line can duck it.
+	# Never add buses at runtime: on the web (sample playback) that silenced every sound.
 
 
 ## Dips the music by DUCK_DB for `seconds` (a voice line over it), then brings it back.
