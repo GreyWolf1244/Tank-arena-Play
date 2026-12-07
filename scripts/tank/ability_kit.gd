@@ -729,10 +729,16 @@ func _on_respawned() -> void:
 ## Everything back to a fresh match start (cinematics hand over with this, see MatchReset):
 ## no charge, no marks or hit counts (Duo's too), no buffs, nothing in the air.
 func reset_all() -> void:
-	for n: Node in [guiding, skyguard, _drone, repair_drone, mine]:
-		if n != null and is_instance_valid(n):
+	# Untyped on purpose: one of these may already be freed (MatchReset clears mines and
+	# drones first), and a typed loop variable errors on a freed object, which aborted the
+	# whole hand-over on web and left a black screen after the broadcast intro.
+	for v in [guiding, skyguard, _drone, repair_drone, mine]:
+		if v == null or not is_instance_valid(v):
+			continue
+		var n := v as Node
+		if n.get_parent() != null:
 			n.get_parent().remove_child(n)
-			n.queue_free()
+		n.queue_free()
 	guiding = null
 	skyguard = null
 	_drone = null
