@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="TankData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/tank/tank_data.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+display_name = "Vehement"
+role = "Heavy"
+hull_size = Vector3(4.7, 1.45, 8.0)
+turret_size = Vector3(3.6, 1.85, 5.4)
+turret_offset_z = 0.9
+barrel_length = 3.9
+barrel_radius = 0.4
+body_color = Color(0.95, 0.47, 0.08, 1)
+model = "vehement"
+gun_pivot = Vector3(0, 0.9, -2.3)
+max_hp = 2000
+forward_speed = 12.5
+reverse_speed = 6.0
+acceleration = 9.0
+hull_turn_rate = 36.0
+turret_traverse = 34.0
+gun_elevation = 14.0
+gun_depression = 6.0
+reload_time = 8.0
+shell_damage = 600
+shell_penetration = 260.0
+shell_caliber = 152.0
+shell_speed = 250.0
+base_dispersion = 0.4
+aim_time = 2.6
+move_bloom = 1.7
+traverse_bloom = 1.1
+armor_hull_front = 180.0
+armor_hull_lower = 150.0
+armor_hull_side = 110.0
+armor_hull_rear = 70.0
+armor_hull_roof = 45.0
+armor_turret_front = 280.0
+armor_turret_side = 160.0
+armor_turret_rear = 100.0
+armor_turret_roof = 50.0

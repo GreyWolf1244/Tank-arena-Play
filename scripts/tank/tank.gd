@@ -290,11 +290,26 @@ func _launch_shell() -> void:
 		shell.damage = int(shell.damage * shot_mult)
 		shell.penetration *= shot_mult
 		shot_mult = 1.0
+	var heavy := data.model == "vehement"
+	if heavy:
+		shell.tracer_scale = 1.5
+		if kit != null and kit.take_overcharge():
+			# Overcharge: guaranteed penetration (ricochets still bounce) and Burn I on a pen.
+			shell.overcharged = true
+			shell._color = Color(1.0, 0.5, 0.1)
 	get_parent().add_child(shell)
 	shell.global_position = muzzle.global_position
 	dispersion = maxf(dispersion, deg_to_rad(data.base_dispersion) * 3.0)
 	Effects.flash(get_parent(), muzzle.global_position, Color(1.0, 0.85, 0.5), 1.2, 0.12)
-	if data.model == "hamr":
+	if heavy:
+		# The biggest gun in the game: a fat fireball, a dust ring and a deep, layered boom.
+		var fwd := -gun.global_basis.z
+		Effects.flash(get_parent(), muzzle.global_position + fwd * 1.2, Color(1.0, 0.6, 0.2, 0.9), 3.6, 0.22)
+		Effects.flash(get_parent(), muzzle.global_position + fwd * 0.4, Color(1.0, 0.95, 0.75), 2.0, 0.1)
+		Effects.flash(get_parent(), global_position + Vector3(0, 0.4, 0) + fwd * 4.0, Color(0.75, 0.68, 0.56, 0.35), 7.0, 0.5)
+		Sfx.play_at(get_parent(), Sfx.CANNON, muzzle.global_position, 6.0 if is_player else 3.0, 0.72, 30.0, 360.0)
+		Sfx.play_at(get_parent(), Sfx.EXPLOSION, muzzle.global_position, 0.0 if is_player else -3.0, 0.55, 24.0, 300.0)
+	elif data.model == "hamr":
 		Sfx.play_at(get_parent(), Sfx.CANNON_LIGHT, muzzle.global_position, 1.0 if is_player else -1.0, 0.8, 18.0)
 		spin_drum()
 	elif data.model == "ripoff":
@@ -348,6 +363,23 @@ func _kick_gun() -> void:
 	if gv == null:
 		return
 	var tw := create_tween()
+	if data.model == "vehement":
+		# Big recoil: the barrel slams back 0.8 m, the turret shoves back and the hull rocks.
+		tw.tween_property(gv, "position:z", 0.8, 0.05)
+		tw.tween_property(gv, "position:z", 0.0, 0.7).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+		var tv := turret.get_node_or_null("TurretVisual") as Node3D
+		if tv != null:
+			var tt := create_tween()
+			tt.tween_property(tv, "position:z", 0.14, 0.06)
+			tt.tween_property(tv, "position:z", 0.0, 0.45).set_ease(Tween.EASE_OUT)
+		# Rock the hull away from the barrel (Visual only; armour stays put).
+		var bl := global_basis.inverse() * -gun.global_basis.z
+		var away := Vector3(bl.x, 0.0, bl.z).normalized() # barrel direction, tank-local
+		var rock := Vector3(-away.z, 0.0, away.x) * 0.045 # nose (or that side) lifts
+		var th := create_tween()
+		th.tween_property(visual, "rotation", Vector3(rock.x, 0.0, rock.z), 0.07).set_ease(Tween.EASE_OUT)
+		th.tween_property(visual, "rotation", Vector3.ZERO, 0.6).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_ELASTIC)
+		return
 	tw.tween_property(gv, "position:z", 0.35, 0.05)
 	tw.tween_property(gv, "position:z", 0.0, 0.35).set_ease(Tween.EASE_OUT)
 
@@ -599,6 +631,8 @@ func _build() -> void:
 				mats = DuoModel.build(self, visual, tvis, gvis)
 			"pulse":
 				mats = PulseModel.build(self, visual, tvis, gvis)
+			"vehement":
+				mats = VehementModel.build(self, visual, tvis, gvis)
 		_body_mat = mats.body
 		_trim_mat = mats.trim
 		_accent_mat = mats.accent

@@ -293,6 +293,10 @@ func _draw_status(size: Vector2) -> void:
 			var pr := Rect2(bc + Vector2(-d.magazine_size * step * 0.5 + k * step + 1.0, 12), Vector2(maxf(step - 2.0, 2.0), 6))
 			_canvas.draw_rect(pr, YELLOW if k < tank.ammo else Color(1, 1, 1, 0.18))
 	_text_centered(bc, reload_text, 22, GREEN if tank.reload_left <= 0.0 else Color.WHITE)
+	if tank.kit != null and tank.kit.overcharged:
+		# Vehement's Overcharge: the next round is charged (the barrel glows the same orange).
+		var oc := 0.6 + 0.4 * sin(Time.get_ticks_msec() / 1000.0 * 7.0)
+		_text_centered(bc + Vector2(0, -30), "OVERCHARGED  -  NEXT ROUND BURNS", 17, Color(1.0, 0.55, 0.12, oc))
 	_draw_ability(Vector2(size.x * 0.5 + 170, size.y - 66))
 
 	# Top banner.
@@ -446,6 +450,10 @@ func _draw_health_plate(t: Tank, p: Vector2, d: float) -> void:
 		var fill := col if frac > 0.3 else col.lerp(Color(1.0, 0.25, 0.2), 0.6)
 		_skew_rect(x0, y0, bw * frac, bh, sk, fill)
 		_skew_rect(x0, y0, bw * frac, bh * 0.35, sk * 0.35, Color(1, 1, 1, 0.28))
+	# On fire (Vehement's Burn I): a flickering orange glow over the bar.
+	if Burn.is_burning(t):
+		var fl := 0.5 + 0.5 * sin(now * 19.0) * sin(now * 7.0)
+		_skew_rect(x0 - tab - 5.0, y0 - 4.0, bw + tab + 10.0, bh + 8.0, sk, Color(1.0, 0.45, 0.1, 0.25 + 0.25 * fl))
 	# Just healed: a green glow over the bar that fades out.
 	var hf: float = 1.0 - (now - float(_heal_flash.get(id, -9.0))) / 0.9
 	if hf > 0.0:
@@ -470,7 +478,7 @@ func _draw_health_plate(t: Tank, p: Vector2, d: float) -> void:
 
 ## Parallelogram leaning right, top edge shifted by `sk`.
 func _skew_rect(x: float, y: float, w: float, h: float, sk: float, c: Color) -> void:
-	if w <= 0.0:
+	if w < 0.5: # slivers fail triangulation
 		return
 	_canvas.draw_colored_polygon(PackedVector2Array([
 		Vector2(x + sk, y), Vector2(x + w + sk, y), Vector2(x + w, y + h), Vector2(x, y + h)]), c)

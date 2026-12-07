@@ -3,13 +3,14 @@ extends Node
 ## are doing every 10 simulated seconds (states, kills, score, zone, stuck tanks).
 ##   godot --headless --path . res://tests/bot_sim.tscn
 
-const SIM_SECONDS := 90
+var SIM_SECONDS := int(OS.get_environment("SIM_SECONDS")) if OS.get_environment("SIM_SECONDS") != "" else 90
 var main: Node
 var frame := 0
 var shots := 0
 var hits := 0
 var abilities := {}
 var heals := {"pulse_hits": 0, "pulse_hp": 0, "drone_hp": 0} ## Pulse: allies healed by the pulse, HP from pulses and drones
+var vehement := {"mine_hits": 0, "mine_dmg": 0, "overcharged_pens": 0} ## Vehement: mine damage, overcharged penetrations
 var last_pos := {}
 var still := {}
 
@@ -24,6 +25,12 @@ func _ready() -> void:
 	Events.shot_fired.connect(func(_t): shots += 1)
 	Events.shell_hit.connect(func(i): if i.target != null: hits += 1)
 	Events.ability_used.connect(func(_t, n): abilities[n] = abilities.get(n, 0) + 1)
+	Events.shell_hit.connect(func(i):
+		if i.get("source", "") == "mine":
+			vehement.mine_hits += 1
+			vehement.mine_dmg += i.damage
+		elif i.get("overcharged", false) and i.result == ArmorMath.Result.PENETRATION:
+			vehement.overcharged_pens += 1)
 	Events.tank_healed.connect(func(t, amount, healer):
 		if healer == t:
 			heals.drone_hp += amount
@@ -40,6 +47,9 @@ func _physics_process(_delta: float) -> void:
 			var p: Vector3 = t.global_position
 			if last_pos.has(t) and t.alive and p.distance_to(last_pos[t]) < 0.3:
 				still[t] = still.get(t, 0) + 1
+				var bt := t.get_node_or_null("Bot") as BotController
+				if OS.get_environment("PARK_DEBUG") != "" and bt != null and still[t] >= 2:
+					print("  still%d %s %s thr=%.2f st=%.2f spd=%.2f rev=%.1f/%.0f back=%.1f settle=%.1f moved=%.2f" % [still[t], t.name, bt.get_state_name(), t.intent.throttle, t.intent.steer, t.current_speed, bt._reverse_t, bt._reverse_dir, bt._backoff_t, bt._settle_t, p.distance_to(last_pos[t])])
 			else:
 				still[t] = 0
 			last_pos[t] = p
@@ -56,6 +66,8 @@ func _physics_process(_delta: float) -> void:
 				if still.get(t, 0) >= 4 and t.alive:
 					parked += 1
 					parked_names.append("%s:%s" % [t.name, bot.get_state_name()])
+					if OS.get_environment("PARK_DEBUG") != "":
+						print("  PARKED %s thr=%.2f steer=%.2f spd=%.2f tgt=%s settle=%.1f shuf=%.1f cover=%s pos=%s reload=%.1f" % [t.name, t.intent.throttle, t.intent.steer, t.current_speed, bot.target != null, bot._settle_t, bot._shuffle_t, bot._cover, Vector3i(t.global_position), t.reload_left])
 				if still.get(t, 0) >= 6 and bot.state != BotController.State.CAPTURE and bot.state != BotController.State.FIGHT:
 					stuck.append("%s@%s" % [t.name, Vector3i(t.global_position)])
 		var where := []
@@ -68,5 +80,5 @@ func _physics_process(_delta: float) -> void:
 		print("t=%ds score=%d-%d kills=%d-%d capture=%.2f owner=%d shots=%d hits=%d states=%s parked=%d %s stuck=%s" % [
 			frame / 60, g.score[0], g.score[1], g.kills[0], g.kills[1], g.capture, g.zone_owner, shots, hits, states, parked, parked_names, stuck])
 	if frame >= SIM_SECONDS * 60 or g.over:
-		print("SIM DONE over=", g.over, " winner=", g.winner, " abilities=", abilities, " heals=", heals)
+		print("SIM DONE over=", g.over, " winner=", g.winner, " abilities=", abilities, " heals=", heals, " vehement=", vehement, " burn_dmg=", Burn.total_damage)
 		get_tree().quit()

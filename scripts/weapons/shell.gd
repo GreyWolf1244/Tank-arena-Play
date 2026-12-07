@@ -15,6 +15,9 @@ var caliber := 0.0
 var source := "" ## "" for the tank's gun, "drone" for a Wasp drone's rounds
 var tracer_scale := 1.0
 var marked_bonus := false ## Skyguard rounds: 1.5x on enemies marked by "You can't hide"
+## Vehement's Overcharge: the armour can't stop it (a ricochet still bounces, and the bounce
+## spends the charge), and a penetration sets the target on fire (Burn I).
+var overcharged := false
 
 var _life := 0.0
 var _ricochets := 0
@@ -87,7 +90,7 @@ func _handle_hit(hit: Dictionary) -> void:
 	var info := {
 		"shooter": shooter, "target": null, "zone": "", "position": pos,
 		"result": -1, "damage": 0, "effective": 0.0, "angle": 0.0, "overmatch": false,
-		"source": source,
+		"source": source, "overcharged": false,
 	}
 	if zone != null and zone.tank != null and zone.tank.alive and zone.tank.team == shooter.team:
 		# No friendly fire: the shell passes through teammates.
@@ -118,6 +121,9 @@ func _handle_hit(hit: Dictionary) -> void:
 		return
 
 	var ev := ArmorMath.evaluate(dir, normal, zone.thickness, penetration, caliber)
+	if overcharged and ev.result == ArmorMath.Result.NO_PENETRATION:
+		ev.result = ArmorMath.Result.PENETRATION
+	info.overcharged = overcharged
 	info.target = zone.tank
 	info.zone = zone.zone_name
 	info.result = ev.result
@@ -130,6 +136,7 @@ func _handle_hit(hit: Dictionary) -> void:
 			Effects.flash(get_parent(), pos, Color(0.6, 0.85, 1.0), 1.0, 0.15)
 			Events.shell_hit.emit(info)
 			_ricochets += 1
+			overcharged = false
 			if _ricochets > MAX_RICOCHETS:
 				queue_free()
 				return
@@ -149,5 +156,7 @@ func _handle_hit(hit: Dictionary) -> void:
 			info.damage = dmg
 			Effects.flash(get_parent(), pos, Color(1.0, 0.5, 0.15), 2.4, 0.3)
 			zone.tank.apply_hit(dmg, shooter)
+			if overcharged and zone.tank.alive:
+				Burn.apply(zone.tank, shooter)
 			Events.shell_hit.emit(info)
 			queue_free()

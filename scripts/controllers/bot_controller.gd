@@ -62,6 +62,14 @@ var _aggression := 1.0 ## > 1 pushes more, < 1 plays cover more
 var _zone_wander := Vector3.INF
 var _zone_wander_t := 0.0
 var _shots_this_peek := 0
+var _shuffle_dir := 1.0 ## in cover: rolling forward (1) or back (-1)
+var _shuffle_t := 0.0
+var _settle_t := 0.0 ## PEEK: how long we've been all but stopped while settling the aim
+var _backoff_t := 0.0 ## PEEK: backing off whatever stopped us
+var _reverse_dir := -1.0 ## unstick manoeuvre: -1 backs up, +1 drives forward
+var _wd_pos := Vector3.INF ## park watchdog: where we were at the start of the window
+var _wd_t := 0.0
+var _wd_flip := 1.0
 
 
 func _ready() -> void:
@@ -107,6 +115,7 @@ func _physics_process(delta: float) -> void:
 	if not tank.alive:
 		it.clear()
 		return
+	_park_watchdog(delta)
 	_think -= delta
 	_repath -= delta
 	_foe_t -= delta
@@ -288,7 +297,7 @@ func _move(delta: float) -> void:
 	var it := tank.intent
 	if _reverse_t > 0.0:
 		_reverse_t -= delta
-		it.throttle = -1.0
+		it.throttle = _reverse_dir
 		it.steer = _reverse_steer
 		if _reverse_t <= 0.0:
 			_repath = 0.0
@@ -338,12 +347,11 @@ func _move(delta: float) -> void:
 			var threat := foe.global_position if foe != null and foe.alive else _last_seen
 			if _cover == Vector3.INF and threat != Vector3.INF:
 				_cover = _find_cover(threat, 10.0, 30.0)
-			if _cover != Vector3.INF and _flat(tank.global_position).distance_to(_cover) > 2.5:
+			if _cover != Vector3.INF and _flat(tank.global_position).distance_to(_cover) > 5.0:
 				_go(_cover, 1.0)
 			elif _cover != Vector3.INF:
-				# In cover: face the threat and rock back and forth a little instead of parking.
-				_face(threat if threat != Vector3.INF else _enemy_home())
-				tank.intent.throttle = 0.28 * signf(sin(_retreat_t * 2.4) + 0.001)
+				# In cover: face the threat and shuffle back and forth instead of parking.
+				_shuffle(threat if threat != Vector3.INF else _enemy_home(), delta)
 			else:
 				_go(_home(), 1.0)
 	_check_stuck(delta)
@@ -368,13 +376,26 @@ func _fight_move() -> void:
 				_cover = _find_cover(fp)
 			if _cover == Vector3.INF:
 				_strafe(fp, d) # nowhere to hide: at least be hard to hit
-			elif _flat(tank.global_position).distance_to(_cover) > 2.5:
+			elif _flat(tank.global_position).distance_to(_cover) > 5.0:
 				_go(_cover, 1.0)
 			else:
-				_hold(fp, _angle_offset) # nose toward them, ready to roll out
+				# Nose toward them, shuffling a few metres to and fro (never parked), ready to
+				# roll out. Matters most for slow-firing guns (Vehement's 8 s reload).
+				_shuffle(fp, get_physics_process_delta_time(), _angle_offset)
 		Tactic.PEEK:
 			var spot := _peek if _peek != Vector3.INF else fp
-			if target != null and tank.reload_left <= 0.3:
+			var dt := get_physics_process_delta_time()
+			_settle_t = _settle_t + dt if absf(tank.current_speed) < 0.5 else 0.0
+			if _settle_t >= 2.5:
+				_settle_t = 0.0
+				_backoff_t = 1.3
+			if _backoff_t > 0.0:
+				# Settled against something and not rolling (slow hulls can't turn away in
+				# time): back off it for a moment, still facing them.
+				_backoff_t -= dt
+				_face(fp, _angle_offset)
+				tank.intent.throttle = -0.7
+			elif target != null and tank.reload_left <= 0.3:
 				# In the open with a shot: slow right down to settle the aim, but keep rolling.
 				_face(fp, _angle_offset)
 				tank.intent.throttle = 0.15 if d > _preferred_range * 0.6 else -0.2
@@ -384,6 +405,20 @@ func _fight_move() -> void:
 				_go(spot if _flat(tank.global_position).distance_to(spot) > 3.0 else fp, 0.9)
 		_:
 			_strafe(fp, d)
+
+
+## In cover: roll forward and back along the hull, up to 3 m either side of the cover spot,
+## turning the nose toward `threat`. Flips at the ends, every 3 s, or when blocked.
+func _shuffle(threat: Vector3, delta: float, offset := 0.0) -> void:
+	_shuffle_t += delta
+	var fwd := _flat(-tank.global_basis.z).normalized()
+	var off := _flat(tank.global_position - _cover).dot(fwd)
+	if (_shuffle_dir > 0.0 and off > 3.0) or (_shuffle_dir < 0.0 and off < -3.0) or _shuffle_t > 3.0 \
+			or (_shuffle_t > 0.8 and absf(tank.current_speed) < 0.4):
+		_shuffle_dir = -_shuffle_dir
+		_shuffle_t = 0.0
+	_face(threat, offset)
+	tank.intent.throttle = 0.5 * _shuffle_dir
 
 
 ## Slide sideways round the enemy at fighting range, flipping direction every few seconds or
@@ -453,6 +488,25 @@ func _angle_to(p: Vector3) -> float:
 	return fwd.signed_angle_to(to.normalized(), Vector3.UP)
 
 
+## Last line against parking (Daniel: bots never park): if we've moved less than 0.8 m in
+## 1.6 s for any reason (wedged, turning in place, holding), break out: back up, and forward
+## the next time, with a random steer. Not while a Ripoff flies its missile (it sits still
+## by design).
+func _park_watchdog(delta: float) -> void:
+	_wd_t += delta
+	if _wd_t < 1.6:
+		return
+	var p := _flat(tank.global_position)
+	if _wd_pos != Vector3.INF and p.distance_to(_wd_pos) < 0.8 and _reverse_t <= 0.2 \
+			and not (tank.kit != null and tank.kit.is_guiding()):
+		_wd_flip = -_wd_flip
+		_reverse_dir = -1.0 if _wd_flip > 0.0 else 1.0
+		_reverse_t = _rng.randf_range(1.2, 1.6)
+		_reverse_steer = (1.0 if _rng.randf() < 0.5 else -1.0) * _rng.randf_range(0.5, 1.0)
+	_wd_pos = p
+	_wd_t = 0.0
+
+
 func _check_stuck(delta: float) -> void:
 	var it := tank.intent
 	if absf(it.throttle) > 0.3 and absf(tank.current_speed) < 1.0:
@@ -463,6 +517,7 @@ func _check_stuck(delta: float) -> void:
 		_stuck_t = 0.0
 		_reverse_t = _rng.randf_range(0.8, 1.4)
 		_reverse_steer = _rng.randf_range(-1.0, 1.0)
+		_reverse_dir = -1.0
 
 
 func _zone_spot() -> Vector3:
@@ -564,6 +619,10 @@ func _want_ability() -> bool:
 			return true # the guided missile finds its own way
 		"duo":
 			return true # the Skyguard finds its own targets
+		"vehement":
+			# Lob the sticky mine at whoever we're fighting when it can reach them; it sticks
+			# and the 8 m blast catches them even if it lands short.
+			return target != null and d < 85.0
 		"pulse":
 			# Only when the pulse would really help: 400+ HP of healing to hand out, or a
 			# teammate in range is in trouble.

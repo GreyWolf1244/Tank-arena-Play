@@ -299,8 +299,43 @@ def pulse_textures():
     print("wrote emblem_pulse.png")
 
 
+def vehement_textures(n=1024):
+    """Vehement (heavy): olive and dark-grey woodland camo with bold, broad orange and white
+    diagonal stripes (Daniel's card), chipped and dirty like the others."""
+    ys, xs = np.mgrid[0:n, 0:n] / n
+    col = np.broadcast_to(np.array([0.23, 0.245, 0.165]), (n, n, 3)).copy()  # olive
+    b1 = value_noise(n, 9, 300) * 0.7 + value_noise(n, 28, 301) * 0.3
+    b2 = value_noise(n, 13, 302) * 0.7 + value_noise(n, 36, 303) * 0.3
+    col[b1 > 0.58] = np.array([0.1, 0.105, 0.1])  # dark grey
+    col[(b2 > 0.6) & (b1 <= 0.58)] = np.array([0.3, 0.31, 0.27])  # grey-green
+    # Broad diagonal bands: orange, a gap, white; repeated twice per tile, gated by a coarse
+    # mask so some panels carry them and others are plain camo.
+    u = (xs + ys) % 0.5 / 0.5  # tiles: both coefficients are whole periods
+    gate = camo_cells(n, seed=89) != 0  # hard-edged angular panels
+    orange = (u > 0.02) & (u < 0.2)
+    white = (u > 0.24) & (u < 0.34)
+    col[gate & orange] = np.array([0.93, 0.47, 0.08])
+    col[gate & white] = np.array([0.84, 0.84, 0.8])
+    painted = (gate & (orange | white))[..., None]
+    seam = panel_height(n)
+    col *= (0.72 + 0.28 * seam)[..., None]
+    chip_n = value_noise(n, 90, 41) * 0.55 + value_noise(n, 300, 42) * 0.45
+    chips = np.clip((chip_n - 0.72) / 0.05, 0, 1)[..., None]
+    col = np.where(painted, col * (1 - chips * 0.7) + np.array([0.12, 0.12, 0.11]) * chips * 0.7, col)
+    scuff = np.clip((value_noise(n, 300, 43) - 0.72) / 0.08, 0, 1)[..., None]
+    col = np.where(painted, col, col + scuff * 0.06)
+    grime = fbm(n, 50)
+    dust = np.clip((value_noise(n, 12, 60) - 0.45) * 2.0, 0, 1)[..., None]
+    col = col * (0.78 + 0.32 * grime)[..., None]
+    col = col * (1 - dust * 0.22) + np.array([0.42, 0.38, 0.32]) * dust * 0.22
+    save(col, "camo_vehement.jpg")
+
+
 if __name__ == "__main__":
     import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "vehement":
+        vehement_textures()
+        sys.exit(0)
     if len(sys.argv) > 1 and sys.argv[1] == "pulse":
         pulse_textures()
         sys.exit(0)

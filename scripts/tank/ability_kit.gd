@@ -51,6 +51,16 @@ extends Node
 ##              The backup has backup: below 50% HP a RepairDrone flies out and heals Pulse
 ##              DRONE_HEAL_RATE HP/s for REPAIR_TIME s; the 10 s cooldown starts when it leaves.
 ##
+##   Vehement   Go boom: charges from 2 penetrating gun hits (Daniel's doc: "two successful
+##              hits"; Hark reads a successful hit as a penetrating one). F lobs a StickyMine out
+##              of the gun at the aim point: it sticks to whatever it hits (wall, floor, enemy tank,
+##              riding along on a tank) and blows 1 s later: 400 within 2 m of a hull, down to
+##              30% at 8 m, full 400 on the tank it's stuck to; enemies only.
+##              Overcharge: any penetrating gun hit charges the next round (barrel glows orange):
+##              guaranteed penetration (ricochets still ricochet) and Burn I on a pen: 5% of the
+##              target's max HP per second for 5 s (Burn, doesn't stack, a new burn restarts it).
+##              Mine hits don't count toward either.
+##
 ## Power Plays that charge over time use charge_time; mark-based ones fill `charge` from marks.
 ## Drone rounds (info.source == "drone") don't earn marks.
 
@@ -62,7 +72,9 @@ const INFO := {
 	"ripoff": ["Controlled Destruction", "Fast as what?", 0.0],
 	"duo": ["Death from the sky", "You can't hide", 0.0],
 	"pulse": ["And the backup has arrived", "The backup has backup", 22.0],
+	"vehement": ["Go boom", "Overcharge", 0.0],
 }
+const VEHEMENT_HITS := 2 ## Daniel's doc
 const HEAL_AMOUNT := 500 ## Daniel's doc
 const HEAL_RADIUS := 28.0 ## Hark's pick
 const REPAIR_HP := 0.5 ## Daniel's doc: the drone comes out below 50% HP
@@ -150,6 +162,8 @@ var skyguard: Skyguard ## Duo: the helicopter while it's up
 var pulse_t := -1.0 ## Pulse: seconds into the canister animation (-1 = idle)
 var _pulse_fired := false
 var repair_drone: RepairDrone ## Pulse: the perk's drone while it's out
+var overcharged := false ## Vehement: the next round is charged (Overcharge)
+var mine: StickyMine ## Vehement: the last mine fired
 
 
 func _ready() -> void:
@@ -181,12 +195,14 @@ func take_volley() -> int:
 
 
 func uses_marks() -> bool:
-	return id == "strongarm" or id == "hamr-9" or id == "duo"
+	return id == "strongarm" or id == "hamr-9" or id == "duo" or id == "vehement"
 
 
 func mark_goal() -> int:
 	if id == "duo":
 		return DUO_HITS
+	if id == "vehement":
+		return VEHEMENT_HITS
 	return STRIKE_MARKS if id == "hamr-9" else RELENTLESS_MARKS
 
 
@@ -259,6 +275,9 @@ func _activate() -> void:
 			pulse_t = 0.0
 			_pulse_fired = false
 			active_left = PulseModel.ANIM_END
+		"vehement":
+			marks = 0
+			_fire_mine()
 	PowerPlayFx.activate(tank, id)
 	Events.ability_used.emit(tank, active_name)
 
@@ -350,6 +369,36 @@ func _launch(t: Tank) -> void:
 		m.global_position = pod
 	if not tank.is_player:
 		Events.ability_used.emit(tank, active_name)
+
+
+## Go boom: lob the sticky mine out of the gun. The player's lands where they aim; bots lead
+## the tank they're fighting.
+func _fire_mine() -> void:
+	var aim := tank.get_muzzle_position() + tank.get_gun_direction() * 60.0
+	if tank.intent.has_aim:
+		aim = tank.intent.aim_point
+	if not tank.is_player:
+		var t := engaged_target()
+		if t == null:
+			t = nearest_enemy(StickyMine.SPEED * 1.6)
+		if t != null:
+			var flight := tank.get_muzzle_position().distance_to(t.get_center()) / StickyMine.SPEED
+			aim = t.get_center() + t.velocity * flight
+	var mn := StickyMine.new()
+	tank.get_parent().add_child(mn)
+	mn.launch(tank, aim)
+	mine = mn
+	Effects.flash(tank.get_parent(), tank.get_muzzle_position(), Color(1.0, 0.55, 0.15), 3.0, 0.25)
+	Sfx.play_at(tank.get_parent(), Sfx.CANNON, tank.get_muzzle_position(), 0.0 if tank.is_player else -3.0, 1.35, 20.0, 260.0)
+	Sfx.play_at(tank.get_parent(), Sfx.MISSILE_LAUNCH, tank.get_muzzle_position(), -2.0, 0.75, 16.0, 200.0)
+
+
+## Overcharge: Tank calls this when it fires; true = this round is the charged one.
+func take_overcharge() -> bool:
+	if not overcharged:
+		return false
+	overcharged = false
+	return true
 
 
 ## And the backup has arrived: canisters up, spin, slam, heal.
@@ -531,6 +580,9 @@ func _tick_passive(delta: float) -> void:
 				passive_left = maxf(repair_drone.lifetime - repair_drone.life, 0.0)
 			elif passive_cooldown <= 0.0 and tank.hp < tank.data.max_hp * REPAIR_HP:
 				_deploy_repair_drone()
+		"vehement":
+			passive_left = 1.0 if overcharged else 0.0
+			VehementModel.set_charged(tank, overcharged, _clock)
 		"wasp":
 			for i in range(speed_marks.size() - 1, -1, -1):
 				speed_marks[i] -= delta
@@ -611,6 +663,13 @@ func _on_shell_hit(info: Dictionary) -> void:
 				Effects.flash(tank.get_parent(), tank.get_center(), Color(1.0, 0.45, 0.1), 5.0, 0.4)
 				Events.ability_used.emit(tank, passive_name)
 		return
+	if id == "vehement":
+		if not overcharged:
+			overcharged = true
+			Effects.flash(tank.get_parent(), tank.get_muzzle_position(), Color(1.0, 0.5, 0.1), 1.8, 0.3)
+			Events.ability_used.emit(tank, passive_name)
+		marks = mini(marks + 1, VEHEMENT_HITS)
+		return
 	if id == "wasp":
 		if speed_marks.size() < SPEED_MARKS:
 			speed_marks.append(SPEED_MARK_TIME)
@@ -645,6 +704,9 @@ func _on_destroyed() -> void:
 		charge = 0.0
 	speed_marks.clear()
 	volley_loaded = false
+	if id == "vehement":
+		overcharged = false
+		VehementModel.set_charged(tank, false)
 	if id == "pulse":
 		pulse_t = -1.0
 		PulseModel.set_lit(tank, false)
@@ -681,7 +743,7 @@ func get_active_status() -> String:
 	if skyguard_up():
 		return "SKYGUARD INBOUND"
 	if uses_marks():
-		return "%d/%d %s" % [marks, mark_goal(), "HITS" if id == "duo" else ("HITS" if id == "hamr-9" else "MARKS")]
+		return "%d/%d %s" % [marks, mark_goal(), "MARKS" if id == "strongarm" else "HITS"]
 	return "%d%%" % int(charge * 100.0)
 
 
@@ -690,6 +752,8 @@ func get_passive_status() -> String:
 		return "%d/%d MARKS" % [speed_marks.size(), SPEED_MARKS] + ("  %.0f s" % ceil(passive_left) if passive_left > 0.0 else "")
 	if id == "duo":
 		return "TARGET MARKED" if passive_left > 0.0 else "hits mark enemies"
+	if id == "vehement":
+		return "CHARGED - NEXT ROUND BURNS" if overcharged else "penetrate to charge"
 	if id == "pulse":
 		if repair_drone_up():
 			return "DRONE REPAIRING  %.0f s" % ceil(passive_left)

@@ -16,6 +16,10 @@ const CHAINGUN := preload("res://audio/chaingun_shot.ogg")
 const CHAINGUN_SPINDOWN := preload("res://audio/chaingun_spindown.ogg")
 const HEAL_PULSE := preload("res://audio/heal_pulse.ogg")
 const CANISTER_RISE := preload("res://audio/canister_rise.ogg")
+const MINE_STICK := preload("res://audio/mine_stick.ogg")
+const MINE_BEEP := preload("res://audio/mine_beep.ogg")
+const MINE_BLAST := preload("res://audio/mine_blast.ogg")
+const BURN_FIRE := preload("res://audio/burn_fire.ogg")
 
 const MAX_VOICES := 24 ## web audio gets crackly with too many players at once
 static var _voices := 0

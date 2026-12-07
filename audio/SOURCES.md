@@ -42,3 +42,10 @@ sfx_jet_flyby.ogg, sfx_heli_loop.ogg and sfx_garage_door.ogg are synthesised fro
 ## Pulse (2026-12-07)
 - `heal_pulse.ogg`: "forceField_000" from Kenney's Sci-Fi Sounds pack (https://kenney.nl/assets/sci-fi-sounds), mono, -14 LUFS. The healing pulse when the canisters slam down (pitched down a little); also the repair drone launching (pitched up, quieter). CC0.
 - `canister_rise.ogg`: "doorOpen_000" from the same Kenney Sci-Fi Sounds pack, mono, -16 LUFS. The canisters rising out of the turret. CC0.
+
+## Vehement (2026-12-07)
+- `mine_stick.ogg`: "impactMetal_002" from Kenney's Sci-Fi Sounds pack (https://kenney.nl/assets/sci-fi-sounds), mono, -14 LUFS. The sticky mine clamping onto a wall, the floor or a tank. CC0.
+- `mine_blast.ogg`: "lowFrequency_explosion_000" from the same Kenney pack, mono, -12 LUFS. The low end of the mine's explosion, layered over explosion.ogg. CC0.
+- `burn_fire.ogg`: "thrusterFire_000" from the same Kenney pack, mono, faded in and out over its 5 s, -18 LUFS. Plays once on a tank that catches fire (Burn I lasts 5 s). CC0.
+- `mine_beep.ogg`: a 1.85 kHz sine blip made with ffmpeg (no outside source). The mine's arming beeps, faster toward the blast.
+- Vehement's cannon is the existing cannon_heavy.ogg pitched down to 0.72 with explosion.ogg at 0.55 under it.
