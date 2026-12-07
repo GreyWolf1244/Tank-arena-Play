@@ -20,14 +20,23 @@ func _ready() -> void:
 	arena.auto_build = false
 	add_child(arena)
 	var steps: Array = arena.build_steps()
-	steps.append([_setup_player, "DEPLOYING YOUR TANK"])
-	for i in 9:
-		steps.append([_setup_bot.bind(i), "DEPLOYING SQUADS"])
+	if Net.online():
+		# Online: everyone builds the same tank list the host sent (Net.plan).
+		steps.append([_setup_match, "DEPLOYING SQUADS"])
+		for e in Net.plan:
+			steps.append([_spawn_net.bind(e), "DEPLOYING SQUADS"])
+	else:
+		steps.append([_setup_player, "DEPLOYING YOUR TANK"])
+		for i in 9:
+			steps.append([_setup_bot.bind(i), "DEPLOYING SQUADS"])
 	steps.append([_setup_ui, "LINKING HUD"])
 
 	if not GameConfig.show_loading:
 		for st in steps:
 			st[0].call()
+		if Net.online():
+			await _online_start(null)
+			return
 		_add_quality()
 		_warm_up_shaders()
 		return
@@ -50,6 +59,9 @@ func _ready() -> void:
 	await _warm_up_shaders()
 	loading.set_progress(1.0, "READY")
 	await loading.wait_full()
+	if Net.online():
+		await _online_start(loading)
+		return
 	if OS.get_environment("INTRO") == "0":
 		get_tree().paused = false
 		loading.close()
@@ -69,12 +81,78 @@ func _ready() -> void:
 	_add_quality()
 
 
-func _setup_player() -> void:
+func _setup_match() -> void:
 	game = MatchState.new()
 	game.name = "Match"
 	game.arena = arena
 	game.mode = GameConfig.mode
 	add_child(game)
+
+
+## Online (Hark's pick): no broadcast intro, since its staged battle can't be kept in step
+## across machines. Everyone waits on the loading screen until all players have loaded, then
+## the match starts at once. The end-of-match cinematic plays on each machine by itself.
+func _online_start(loading: LoadingScreen) -> void:
+	get_tree().paused = true
+	Net.match_built(self)
+	if loading != null:
+		loading.set_progress(1.0, "WAITING FOR PLAYERS")
+	await Net.wait_begin()
+	get_tree().paused = false
+	if loading != null:
+		loading.close()
+		Music.stop(2.5)
+	_add_quality()
+
+
+## One tank of the online plan: [nid, team, tank, tag, peer, slot, number, role].
+func _spawn_net(e: Array) -> void:
+	var nid := int(e[0])
+	var team := int(e[1])
+	var ti := clampi(int(e[2]), 0, GameConfig.TANKS.size() - 1)
+	var data: TankData = load(GameConfig.TANKS[ti])
+	var peer := int(e[4])
+	var mine := peer == Net.my_id
+	var t := _spawn_tank(data, team, arena.get_spawn(team, int(e[5])), int(e[6]))
+	t.name = "N%d %s" % [nid, data.display_name]
+	t.username = str(e[3])
+	t.net_id = nid
+	t.net_human = peer != 0
+	while Net.tanks.size() <= nid:
+		Net.tanks.append(null)
+	Net.tanks[nid] = t
+	if mine:
+		Net.my_nid = nid
+		player = t
+		t.is_player = true
+		camera = TankCamera.new()
+		camera.name = "Camera"
+		camera.target = player
+		add_child(camera)
+		if OS.get_environment("NET_TEST_BOT") == "1":
+			make_bot(t, "capture") # headless network test: a bot drives "your" tank
+			t.set_own_view_layers()
+		else:
+			var pc := PlayerController.new()
+			pc.name = "PlayerController"
+			pc.tank = player
+			pc.camera = camera
+			player.add_child(pc)
+		if Net.is_client():
+			t.net_mode = Tank.NetMode.LOCAL
+	elif Net.is_host():
+		if t.net_human:
+			t.net_mode = Tank.NetMode.REMOTE
+		else:
+			make_bot(t, str(e[7]) if str(e[7]) != "" else "capture")
+	else:
+		t.net_mode = Tank.NetMode.PUPPET
+	if Net.is_client() and t.kit != null:
+		t.kit.net_passive = true
+
+
+func _setup_player() -> void:
+	_setup_match()
 
 	if not ResourceLoader.exists(GameConfig.tank_path):
 		GameConfig.tank_path = GameConfig.TANKS[0]
@@ -212,6 +290,11 @@ func _spawn_bot(path: String, role: String, team: int, slot: int, number: int) -
 	var t := _spawn_tank(data, team, arena.get_spawn(team, slot), number)
 	t.name = "%s %s %d" % [TEAM_NAMES[team], data.display_name, slot + 1]
 	t.username = _names.pick()
+	make_bot(t, role)
+
+
+## Hands a tank to the bot AI (also used online when a player leaves mid-match).
+func make_bot(t: Tank, role: String) -> void:
 	var bot := BotController.new()
 	bot.name = "Bot"
 	bot.tank = t
@@ -229,6 +312,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func back_to_menu() -> void:
+	if Net.state != "idle":
+		Net.leave()
 	LoadingScreen.back_to_garage(get_tree(), player.data if player != null else null)
 
 

@@ -1,0 +1,1062 @@
+extends Node
+## Online play (TDM and Zone Control) over the WebSocket relay in server/. WebSocketPeer runs on
+## the web build (single-threaded) and on Android; no ENet.
+##
+## Host-authoritative, like Daniel's Oxide (scripts/net.gd there): the first player in a lobby
+## hosts. The host runs the real match: bots, shells, armor, damage, Power Plays, the zone, the
+## score, respawns. Every 1/SNAP_HZ s it sends one snapshot with every tank's pose and HP, the
+## shells fired, hits, kills, Power Play effects and the flying things (drones, missiles,
+## rockets, the Skyguard). Clients show it all INTERP seconds behind, interpolated.
+##
+## Clients send their TankIntent (throttle, steer, aim point, fire, sight, F) 20 times a second.
+## Hark's pick: each client also drives its own hull locally and sends where it is, and the host
+## follows that (the Oxide way), so driving answers at once instead of a round trip late. The
+## turret, gun, firing, reload, Power Plays and damage all run on the host from the intent.
+##
+## Messages (JSON): see server/server.js for the lobby part. In a match, host -> clients:
+##   st {plan, mode}    the tank list everyone builds: [nid, team, tank, tag, peer, slot, number, role]
+##   begin              everyone has loaded, go
+##   s  {...}           snapshot (see _host_snapshot)
+##   o  {w, sc, kl, st} match over: winner, score, kills, per-tank [nid, kills, zone s]
+## client -> host (the relay wraps them as {t:"c", from, d}):
+##   rdy                loaded
+##   i  {...}           intent + own hull pose (see _client_send)
+
+signal changed ## lobby, status or connection changed (the menu redraws)
+signal begun ## everyone has loaded; the match runs
+
+## Render free tier (Daniel's relay). Change it here; OVERMATCH_RELAY or --relay=... override it.
+const RELAY_URL := "wss://overmatch-relay.onrender.com"
+const SNAP_HZ := 20.0
+const SEND_HZ := 20.0
+const INTERP := 0.1 ## clients show the match this far behind the host, to interpolate
+const WAKE_LIMIT := 100.0 ## Render's free tier sleeps; waking can take about 50 s
+const ATTEMPT_TIMEOUT := 20.0
+const READY_TIMEOUT := 30.0
+const TEAM_SIZE := 5
+const HUMAN_SLOTS := [2, 1, 3, 0, 4] ## humans take the middle spawn slots first
+
+var state := "idle" ## idle, connecting, joining, lobby, loading, match, over
+var status := ""
+var failed := false
+var mode := GameConfig.MODE_TDM
+var my_id := 0
+var host_id := 0
+var bots := true
+var roster: Array = [] ## [[peer id, tag, team, tank index]] in join order
+var plan: Array = []
+var tanks: Array = [] ## nid -> Tank, while a match is built
+var main: Node
+var my_nid := -1
+var built := false
+
+var _ws: WebSocketPeer
+var _t_conn := 0.0
+var _t_attempt := 0.0
+var _t_retry := 0.0
+var _t_join := 0.0
+var _http: HTTPRequest
+var _snap_t := 0.0
+var _send_t := 0.0
+var _wait_t := 0.0
+var _ready_peers := {}
+var _pending_ab := {}
+var _shells: Array = []
+var _hits: Array = []
+var _kills: Array = []
+var _pps: Array = []
+var _abs: Array = []
+var _names: Array = []
+var _ents := {} ## host: eid -> node. client: eid -> [kind, owner nid, proxy or null]
+var _ent_ids := {} ## host: node instance id -> eid
+var _next_eid := 1
+var _clock := 0.0
+var _clock_ok := false
+var _buf := {} ## client: key -> [[host time, pos, quat, a, b], ...]
+var _ab_latch := false
+var _det_latch := 0
+var _trail_t := 0.0
+var _hooked := false
+var _ending := false
+var stats := {"snaps": 0, "sent": 0, "shells": 0, "hits": 0, "kills": 0, "pps": 0, "ents": 0, "intents": 0}
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+
+static func relay_url() -> String:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--relay="):
+			return a.substr(8)
+	var e := OS.get_environment("OVERMATCH_RELAY")
+	return e if e != "" else RELAY_URL
+
+
+func is_host() -> bool:
+	return my_id != 0 and my_id == host_id and (state == "loading" or state == "match" or state == "over")
+
+
+func is_client() -> bool:
+	return my_id != 0 and my_id != host_id and (state == "loading" or state == "match" or state == "over")
+
+
+## True from the start of an online match until back in the garage.
+func online() -> bool:
+	return state == "loading" or state == "match" or state == "over"
+
+
+func in_lobby() -> bool:
+	return state == "connecting" or state == "joining" or state == "lobby"
+
+
+func am_lobby_host() -> bool:
+	return state == "lobby" and my_id != 0 and my_id == host_id
+
+
+func my_tag() -> String:
+	var t := GameConfig.player_tag()
+	return t if t != "" else "Player%d" % (randi() % 900 + 100)
+
+
+func my_tank_index() -> int:
+	return maxi(GameConfig.TANKS.find(GameConfig.tank_path), 0)
+
+
+# ---------------------------------------------------------------- lobby
+
+func join(p_mode: String) -> void:
+	leave()
+	mode = p_mode
+	state = "connecting"
+	failed = false
+	_t_conn = 0.0
+	_wake()
+	_open()
+	_set_status("Connecting to the game server...")
+
+
+func leave() -> void:
+	if _ws != null:
+		_ws.close()
+	_ws = null
+	state = "idle"
+	my_id = 0
+	host_id = 0
+	roster = []
+	plan = []
+	tanks = []
+	main = null
+	my_nid = -1
+	built = false
+	_ents.clear()
+	_ent_ids.clear()
+	_buf.clear()
+	_clock_ok = false
+	_ready_peers.clear()
+	_pending_ab.clear()
+	_shells.clear()
+	_hits.clear()
+	_kills.clear()
+	_pps.clear()
+	_abs.clear()
+	_names.clear()
+	_hooked = false
+	_ending = false
+	changed.emit()
+
+
+func set_bots(on: bool) -> void:
+	if am_lobby_host():
+		bots = on
+		_send({"t": "bots", "on": on})
+		changed.emit()
+
+
+func start() -> void:
+	if am_lobby_host() and roster.size() >= 2:
+		_send({"t": "start"})
+
+
+func set_tank(i: int) -> void:
+	if state == "lobby":
+		_send({"t": "tank", "tank": i})
+
+
+func _open() -> void:
+	_ws = WebSocketPeer.new()
+	_ws.inbound_buffer_size = 1 << 21
+	_ws.outbound_buffer_size = 1 << 21
+	_t_attempt = 0.0
+	if _ws.connect_to_url(relay_url()) != OK:
+		_ws = null
+		_t_retry = 2.5
+
+
+## A plain HTTP request wakes a sleeping Render service while the socket keeps trying.
+func _wake() -> void:
+	var url := relay_url().replace("wss://", "https://").replace("ws://", "http://")
+	if _http == null:
+		_http = HTTPRequest.new()
+		_http.timeout = 60.0
+		add_child(_http)
+	_http.cancel_request()
+	_http.request(url.trim_suffix("/") + "/status")
+
+
+func _set_status(s: String) -> void:
+	if s == status:
+		return
+	status = s
+	if OS.get_environment("NET_ROLE") != "":
+		print("NET status: ", s)
+	changed.emit()
+
+
+func _fail(why: String) -> void:
+	var was := state
+	leave()
+	failed = true
+	status = why
+	print("NET fail (", was, "): ", why)
+	changed.emit()
+
+
+func _send(m: Dictionary) -> void:
+	if _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		_ws.send_text(JSON.stringify(m))
+
+
+# ---------------------------------------------------------------- pump
+
+func _process(delta: float) -> void:
+	if state == "idle":
+		return
+	if state == "connecting":
+		_t_conn += delta
+		if _t_conn > 3.5:
+			_set_status("Waking the server...  %d s\nIt sleeps when nobody plays and can take up to a minute." % int(_t_conn))
+		if _t_conn > WAKE_LIMIT:
+			_fail("The game server didn't wake up. Try again in a minute.")
+			return
+		if _ws == null:
+			_t_retry -= delta
+			if _t_retry <= 0.0:
+				_open()
+			return
+	if _ws == null:
+		return
+	_ws.poll()
+	var rs := _ws.get_ready_state()
+	if state == "connecting":
+		_t_attempt += delta
+		if rs == WebSocketPeer.STATE_OPEN:
+			state = "joining"
+			_t_join = 0.0
+			_send({"t": "join", "mode": mode, "name": my_tag(), "tank": my_tank_index()})
+			_set_status("Finding a match...")
+		elif rs == WebSocketPeer.STATE_CLOSED or _t_attempt > ATTEMPT_TIMEOUT:
+			_ws = null
+			_t_retry = 2.5
+		return
+	if rs == WebSocketPeer.STATE_CLOSED:
+		_lost()
+		return
+	while _ws != null and _ws.get_available_packet_count() > 0:
+		var m = JSON.parse_string(_ws.get_packet().get_string_from_utf8())
+		if m is Dictionary:
+			_on_msg(m)
+	if _ws == null:
+		return
+	if state == "joining":
+		_t_join += delta
+		if _t_join > 15.0:
+			_fail("The game server didn't answer. Try again.")
+		return
+	if state == "loading" and is_host() and built:
+		_wait_t += delta
+		var all := true
+		for e in roster:
+			if int(e[0]) != my_id and not _ready_peers.has(int(e[0])):
+				all = false
+		if all or _wait_t > READY_TIMEOUT:
+			_send({"t": "begin"})
+			_begin()
+	if state != "match" or get_tree().paused:
+		return
+	if is_host():
+		_snap_t += delta
+		if _snap_t >= 1.0 / SNAP_HZ:
+			_snap_t = fmod(_snap_t, 1.0 / SNAP_HZ)
+			_host_snapshot()
+	else:
+		_client_interp(delta)
+		_send_t += delta
+		if _send_t >= 1.0 / SEND_HZ:
+			_send_t = fmod(_send_t, 1.0 / SEND_HZ)
+			_client_send()
+
+
+func _physics_process(_delta: float) -> void:
+	if state != "match" or get_tree().paused:
+		return
+	if is_host():
+		# A Power Play press counts for one physics frame, like a key press here.
+		for nid in _pending_ab.keys():
+			var t: Tank = tanks[nid]
+			t.intent.ability = _pending_ab[nid]
+			_pending_ab[nid] = false
+	else:
+		var me := _me()
+		if me != null and me.intent.ability:
+			_ab_latch = true
+
+
+func _lost() -> void:
+	if state == "lobby" or state == "joining":
+		_fail("Lost the connection to the game server.")
+	elif state == "loading" or state == "match":
+		_end_online("Lost the connection to the game server.")
+	else:
+		leave()
+
+
+func _on_msg(m: Dictionary) -> void:
+	match str(m.get("t", "")):
+		"welcome":
+			my_id = int(m["id"])
+			host_id = int(m["host"])
+			bots = bool(m.get("bots", true))
+			roster = m.get("roster", [])
+			state = "lobby"
+			_set_status("")
+			changed.emit()
+		"lobby":
+			host_id = int(m.get("host", host_id))
+			bots = bool(m.get("bots", bots))
+			roster = m.get("roster", roster)
+			changed.emit()
+		"err":
+			_set_status(str(m.get("why", "")))
+		"go":
+			if state != "lobby":
+				return
+			roster = m.get("roster", roster)
+			bots = bool(m.get("bots", bots))
+			if my_id == host_id:
+				_build_plan()
+				_send({"t": "st", "plan": plan, "mode": mode})
+				_enter_match()
+			else:
+				_set_status("The host is starting the match...")
+		"st":
+			if state == "lobby" and my_id != host_id:
+				plan = m["plan"]
+				mode = str(m.get("mode", mode))
+				_enter_match()
+		"end":
+			var why := str(m.get("why", "Match ended."))
+			if state == "lobby" or state == "joining":
+				_fail(why)
+			elif state == "loading" or state == "match":
+				_end_online(why)
+			else:
+				leave()
+		"left":
+			var pid := int(m["id"])
+			if is_host():
+				_host_drop(pid)
+		"c":
+			if is_host():
+				var inner = JSON.parse_string(str(m["d"]))
+				if inner is Dictionary:
+					_host_client_msg(int(m["from"]), inner)
+		"begin":
+			if is_client() and state == "loading":
+				_begin()
+		"s":
+			if is_client() and built:
+				_client_snapshot(m)
+		"o":
+			if is_client() and built:
+				_client_over(m)
+
+
+# ---------------------------------------------------------------- building the match
+
+## Humans first in each team's middle slots; bots (if the host left them on) fill the rest of
+## the 5v5. Bots off: only the humans, teams as the relay split them (two players = 1v1).
+func _build_plan() -> void:
+	plan = []
+	var names := Usernames.new()
+	var teams := [[], []]
+	for e in roster:
+		teams[clampi(int(e[2]), 0, 1)].append(e)
+	var n := GameConfig.TANKS.size()
+	for t in 2:
+		var used := {}
+		var k := 0
+		for e in teams[t]:
+			if k >= TEAM_SIZE:
+				break
+			var ti := clampi(int(e[3]), 0, n - 1)
+			var slot: int = HUMAN_SLOTS[k]
+			used[slot] = true
+			var tid: String = load(GameConfig.TANKS[ti]).display_name.to_lower()
+			plan.append([plan.size(), t, ti, str(e[1]), int(e[0]), slot, GameConfig.PLAYER_NUMBERS.get(tid, 0), ""])
+			k += 1
+		if not bots:
+			continue
+		var bi := 0
+		for slot in [0, 1, 2, 3, 4]:
+			if used.has(slot):
+				continue
+			plan.append([plan.size(), t, (t * 2 + bi) % n, names.pick(), 0, slot, 2 + t * 4 + bi, GameConfig.BOT_ROLES[bi % GameConfig.BOT_ROLES.size()]])
+			bi += 1
+
+
+func _enter_match() -> void:
+	state = "loading"
+	built = false
+	_wait_t = 0.0
+	tanks = []
+	my_nid = -1
+	GameConfig.mode = mode
+	GameConfig.show_loading = OS.get_environment("NET_ROLE") == ""
+	print("NET enter match as ", "host" if my_id == host_id else "client", " tanks=", plan.size())
+	get_tree().change_scene_to_file("res://scenes/main.tscn")
+
+
+## main.gd calls this once every tank is built (the tree stays paused until `begun`).
+func match_built(p_main: Node) -> void:
+	main = p_main
+	built = true
+	if not _hooked:
+		_hooked = true
+		if is_host():
+			Events.shell_hit.connect(_host_on_hit)
+			Events.tank_destroyed.connect(_host_on_kill)
+			Events.ability_used.connect(_host_on_ability)
+			main.game.match_ended.connect(_host_on_over)
+		else:
+			main.game.net_passive = true
+	if is_client():
+		_send({"t": "rdy"})
+
+
+func _begin() -> void:
+	state = "match"
+	print("NET begin as ", "host" if is_host() else "client")
+	begun.emit()
+
+
+func wait_begin() -> void:
+	if state != "match":
+		await begun
+
+
+func tank_of_peer(pid: int) -> Tank:
+	for t in tanks:
+		if is_instance_valid(t) and _peer_of(t) == pid:
+			return t
+	return null
+
+
+func _peer_of(t: Tank) -> int:
+	if t.net_id < 0 or t.net_id >= plan.size():
+		return 0
+	return int(plan[t.net_id][4])
+
+
+func _me() -> Tank:
+	if my_nid < 0 or my_nid >= tanks.size():
+		return null
+	return tanks[my_nid]
+
+
+# ---------------------------------------------------------------- host
+
+func _host_client_msg(pid: int, m: Dictionary) -> void:
+	match str(m.get("t", "")):
+		"rdy":
+			_ready_peers[pid] = true
+		"i":
+			var t := tank_of_peer(pid)
+			if t == null or t.net_mode != Tank.NetMode.REMOTE:
+				return
+			stats.intents += 1
+			var it := t.intent
+			it.throttle = clampf(float(m.get("th", 0.0)), -1.0, 1.0)
+			it.steer = clampf(float(m.get("sr", 0.0)), -1.0, 1.0)
+			it.aim_point = _v3(m.get("a"))
+			it.has_aim = bool(m.get("ha", false))
+			it.fire = bool(m.get("f", false))
+			it.zoom = bool(m.get("z", false))
+			if bool(m.get("ab", false)):
+				_pending_ab[t.net_id] = true
+			if int(m.get("l", -1)) == t.life and t.alive:
+				t.net_pos = _v3(m.get("p"))
+				var q = m.get("q")
+				if q is Array and q.size() == 4:
+					t.net_quat = Quaternion(float(q[0]), float(q[1]), float(q[2]), float(q[3])).normalized()
+				t.net_speed = float(m.get("sp", 0.0))
+				t.net_has = true
+			var g = m.get("g")
+			if g is Array and g.size() >= 3 and t.kit != null and t.kit.is_guiding():
+				var gm: GuidedMissile = t.kit.guiding
+				gm.net_yaw = float(g[0])
+				gm.net_pitch = float(g[1])
+				gm.net_got = true
+				gm.net_det = gm.net_det or int(g[2]) == 1
+
+
+## A player left mid-match: a bot takes their tank over.
+func _host_drop(pid: int) -> void:
+	for i in roster.size():
+		if int(roster[i][0]) == pid:
+			roster.remove_at(i)
+			break
+	_ready_peers.erase(pid)
+	var t := tank_of_peer(pid)
+	if t == null or main == null:
+		return
+	t.net_mode = Tank.NetMode.NONE
+	t.net_human = false
+	t.intent.clear()
+	plan[t.net_id][4] = 0
+	t.username = t.username + " (BOT)"
+	_names.append([t.net_id, t.username])
+	main.make_bot(t, "capture")
+	print("NET host: player %d left, a bot takes %s" % [pid, t.username])
+
+
+## Shell._physics_process calls this on its first frame (it's in place by then).
+func shell_spawned(s: Shell) -> void:
+	if s.shooter == null or not is_instance_valid(s.shooter) or s.shooter.net_id < 0:
+		return
+	var p := s.global_position
+	_shells.append([s.shooter.net_id, _r(p.x), _r(p.y), _r(p.z), _r(s.velocity.x), _r(s.velocity.y), _r(s.velocity.z), s.tracer_scale, s.source])
+
+
+## Drones, missiles, rockets, guided missiles and the Skyguard register on the host.
+func track(n: Node3D, kind: String) -> void:
+	var eid := _next_eid
+	_next_eid += 1
+	_ents[eid] = [n, kind]
+	_ent_ids[n.get_instance_id()] = eid
+
+
+func power_play(t: Tank, id: String) -> void:
+	if t.net_id < 0:
+		return
+	var extra := []
+	if id == "ripoff" and t.kit != null and t.kit.is_guiding():
+		var gm: GuidedMissile = t.kit.guiding
+		var p := gm.global_position
+		extra = [_r(p.x), _r(p.y), _r(p.z), _r3(gm._yaw), _r3(gm._pitch)]
+	_pps.append([t.net_id, id, extra])
+
+
+func _host_on_hit(info: Dictionary) -> void:
+	var tg = info.get("target")
+	var sh = info.get("shooter")
+	if not (tg is Tank) or not (sh is Tank) or tg.net_id < 0 or sh.net_id < 0:
+		return
+	var p: Vector3 = info.position
+	_hits.append([sh.net_id, tg.net_id, int(info.result), int(info.damage), _r(p.x), _r(p.y), _r(p.z),
+		str(info.get("source", "")), str(info.get("zone", "")), int(info.get("effective", 0.0))])
+
+
+func _host_on_kill(victim: Node, killer: Node) -> void:
+	if not (victim is Tank) or victim.net_id < 0:
+		return
+	var kid: int = killer.net_id if killer is Tank and is_instance_valid(killer) else -1
+	_kills.append([victim.net_id, kid])
+
+
+func _host_on_ability(t: Node, ability_name: String) -> void:
+	if t is Tank and t.net_id >= 0:
+		_abs.append([t.net_id, ability_name])
+
+
+func _host_on_over(winner: int) -> void:
+	_host_snapshot()
+	var g: MatchState = main.game
+	var st := []
+	for t in tanks:
+		var s: Dictionary = g.stats.get(t, {"kills": 0, "zone": 0.0})
+		st.append([t.net_id, int(s.kills), _r(float(s.zone))])
+	_send({"t": "o", "w": winner, "sc": [_r(g.score[0]), _r(g.score[1])], "kl": g.kills, "st": st})
+	state = "over"
+
+
+func _host_snapshot() -> void:
+	if main == null or main.game == null:
+		return
+	var g: MatchState = main.game
+	var r := []
+	var kits := []
+	for t: Tank in tanks:
+		if not is_instance_valid(t):
+			continue
+		var p := t.global_position
+		var q := t.global_basis.get_rotation_quaternion()
+		r.append([t.net_id, 1 if t.alive else 0, t.hp, t.life, _r(p.x), _r(p.y), _r(p.z),
+			_r3(q.x), _r3(q.y), _r3(q.z), _r3(q.w), _r3(t.turret.rotation.y), _r3(t.gun.rotation.x),
+			_r(t.current_speed), 1 if (t.intent.fire and t.alive) else 0])
+		if t.net_human and t.kit != null:
+			var k := t.kit
+			kits.append([t.net_id, _r3(k.charge), k.marks, _r(k.active_left), _r(k.passive_left), _r(k.passive_cooldown),
+				1 if k.passive_used else 0, k.speed_marks.size(), 1 if k.volley_loaded else 0, 1 if k.targeting else 0,
+				k.locked.net_id if (k.locked != null and is_instance_valid(k.locked)) else -1, k._fast_hits, k._hit_times.size(),
+				_r(t.reload_left), _r(t.reload_total), t.ammo, 1 if t.clip_reloading else 0])
+	var e := []
+	for eid in _ents.keys():
+		var n = _ents[eid][0]
+		if not is_instance_valid(n) or n.is_queued_for_deletion():
+			_ents.erase(eid)
+			continue
+		var p: Vector3 = n.global_position
+		var q: Quaternion = n.global_basis.get_rotation_quaternion()
+		var ow = n.get("owner_tank")
+		e.append([eid, _ents[eid][1], ow.net_id if (ow != null and is_instance_valid(ow)) else -1, _r(p.x), _r(p.y), _r(p.z),
+			_r3(q.x), _r3(q.y), _r3(q.z), _r3(q.w), 1 if n.visible else 0])
+	var m := {"t": "s", "ht": _r3(Time.get_ticks_msec() / 1000.0), "tm": _r(g.time_left), "sc": [_r(g.score[0]), _r(g.score[1])],
+		"kl": g.kills, "cp": _r3(g.capture), "zo": g.zone_owner, "ct": 1 if g.contested else 0, "iz": g.in_zone, "r": r, "k": kits, "e": e}
+	if not _shells.is_empty():
+		m["sh"] = _shells
+		stats.shells += _shells.size()
+	if not _hits.is_empty():
+		m["h"] = _hits
+		stats.hits += _hits.size()
+	if not _kills.is_empty():
+		m["kd"] = _kills
+		stats.kills += _kills.size()
+	if not _pps.is_empty():
+		m["pp"] = _pps
+		stats.pps += _pps.size()
+	if not _abs.is_empty():
+		m["ab"] = _abs
+	if not _names.is_empty():
+		m["nm"] = _names
+	_send(m)
+	stats.sent += 1
+	stats.ents = e.size()
+	_shells = []
+	_hits = []
+	_kills = []
+	_pps = []
+	_abs = []
+	_names = []
+
+
+# ---------------------------------------------------------------- client
+
+func _client_send() -> void:
+	var me := _me()
+	if me == null:
+		return
+	var it := me.intent
+	var p := me.global_position
+	var q := me.global_basis.get_rotation_quaternion()
+	var m := {"t": "i", "l": me.life, "th": _r3(it.throttle), "sr": _r3(it.steer),
+		"a": [_r(it.aim_point.x), _r(it.aim_point.y), _r(it.aim_point.z)], "ha": it.has_aim, "f": it.fire, "z": it.zoom,
+		"ab": _ab_latch, "p": [_r(p.x), _r(p.y), _r(p.z)], "q": [_r3(q.x), _r3(q.y), _r3(q.z), _r3(q.w)], "sp": _r(me.current_speed)}
+	_ab_latch = false
+	if me.kit != null and me.kit.is_guiding():
+		var gm: GuidedMissile = me.kit.guiding
+		m["g"] = [_r3(gm._yaw), _r3(gm._pitch), 1 if gm._detonate else 0]
+	elif _det_latch > 0:
+		_det_latch -= 1
+		m["g"] = [0, 0, 1]
+	_send(m)
+
+
+func _client_snapshot(m: Dictionary) -> void:
+	stats.snaps += 1
+	var g: MatchState = main.game
+	if g == null or g.over:
+		return
+	var ht := float(m["ht"])
+	var target := ht - INTERP
+	if not _clock_ok or absf(_clock - target) > 0.3:
+		_clock = target
+		_clock_ok = true
+	else:
+		_clock = lerpf(_clock, target, 0.08)
+	g.time_left = float(m["tm"])
+	g.score = [float(m["sc"][0]), float(m["sc"][1])]
+	g.kills = [int(m["kl"][0]), int(m["kl"][1])]
+	g.capture = float(m["cp"])
+	g.zone_owner = int(m["zo"])
+	g.contested = int(m["ct"]) == 1
+	g.in_zone = [int(m["iz"][0]), int(m["iz"][1])]
+	for nm in m.get("nm", []):
+		var t := _tank(nm[0])
+		if t != null:
+			t.username = str(nm[1])
+	for s in m.get("sh", []):
+		_client_shell(s)
+	for h in m.get("h", []):
+		_client_hit(h)
+	for kd in m.get("kd", []):
+		var v := _tank(kd[0])
+		if v != null and v.alive:
+			v.hp = 0
+			v.hp_changed.emit(0, v.data.max_hp)
+			v._die(_tank(kd[1]))
+		stats.kills += 1
+	for e in m["r"]:
+		var t := _tank(e[0])
+		if t == null:
+			continue
+		var alive := int(e[1]) == 1
+		var life := int(e[3])
+		var pos := Vector3(float(e[4]), float(e[5]), float(e[6]))
+		var quat := Quaternion(float(e[7]), float(e[8]), float(e[9]), float(e[10])).normalized()
+		if alive and (not t.alive or life != t.life):
+			t._respawn()
+			t.life = life
+			if t.net_mode == Tank.NetMode.PUPPET:
+				t.global_transform = Transform3D(Basis(quat), pos)
+				_buf.erase("t%d" % t.net_id)
+		elif not alive and t.alive:
+			t.hp = 0
+			t._die(null)
+		var hp := int(e[2])
+		if hp != t.hp:
+			t.hp = hp
+			t.hp_changed.emit(hp, t.data.max_hp)
+		if t.net_mode == Tank.NetMode.PUPPET:
+			_push("t%d" % t.net_id, [ht, pos, quat, float(e[11]), float(e[12])])
+			t.current_speed = float(e[13])
+			t.intent.fire = int(e[14]) == 1
+			t.intent.throttle = signf(t.current_speed) * 0.6
+	for k in m["k"]:
+		var t := _tank(k[0])
+		if t == null or t.kit == null:
+			continue
+		var kit := t.kit
+		kit.charge = float(k[1])
+		kit.marks = int(k[2])
+		kit.active_left = float(k[3])
+		kit.passive_left = float(k[4])
+		kit.passive_cooldown = float(k[5])
+		kit.passive_used = int(k[6]) == 1
+		kit.speed_marks.clear()
+		for i in int(k[7]):
+			kit.speed_marks.append(kit.passive_left)
+		kit.volley_loaded = int(k[8]) == 1
+		kit.targeting = int(k[9]) == 1
+		kit.locked = _tank(k[10])
+		kit._fast_hits = int(k[11])
+		kit._hit_times.clear()
+		for i in int(k[12]):
+			kit._hit_times.append(kit._clock)
+		t.reload_left = float(k[13])
+		t.reload_total = float(k[14])
+		t.ammo = int(k[15])
+		t.clip_reloading = int(k[16]) == 1
+	for pp in m.get("pp", []):
+		_client_pp(pp)
+	for ab in m.get("ab", []):
+		var t := _tank(ab[0])
+		if t != null:
+			Events.ability_used.emit(t, str(ab[1]))
+	_client_ents(ht, m.get("e", []))
+
+
+func _client_shell(s: Array) -> void:
+	var t := _tank(s[0])
+	if t == null:
+		return
+	stats.shells += 1
+	var sh := Shell.new()
+	sh.ghost = true
+	sh.setup(t, Vector3(float(s[4]), float(s[5]), float(s[6])), t.data)
+	sh.tracer_scale = float(s[7])
+	sh.source = str(s[8])
+	t.get_parent().add_child(sh)
+	sh.global_position = Vector3(float(s[1]), float(s[2]), float(s[3]))
+	if sh.source == "":
+		t.shot_fx()
+
+
+func _client_hit(h: Array) -> void:
+	var sh := _tank(h[0])
+	var tg := _tank(h[1])
+	if sh == null or tg == null:
+		return
+	stats.hits += 1
+	var src := str(h[7])
+	var res := int(h[2])
+	if sh.data.display_name.to_lower() == "duo" and src == "" and res != -1 and tg.team != sh.team:
+		AbilityKit.marked_until[tg.get_instance_id()] = Time.get_ticks_msec() / 1000.0 + AbilityKit.MARK_TIME
+	Events.shell_hit.emit({
+		"shooter": sh, "target": tg, "zone": str(h[8]), "position": Vector3(float(h[4]), float(h[5]), float(h[6])),
+		"result": res, "damage": int(h[3]), "effective": float(h[9]), "angle": 0.0, "overmatch": false, "source": src,
+	})
+
+
+func _client_pp(pp: Array) -> void:
+	var t := _tank(pp[0])
+	if t == null:
+		return
+	stats.pps += 1
+	var id := str(pp[1])
+	PowerPlayFx.activate(t, id)
+	if id == "ripoff":
+		AbilityKit.reveal_until[t.team] = INF
+		var x: Array = pp[2]
+		if t.net_id == my_nid and x.size() >= 5:
+			# Your own Controlled Destruction: you fly a local copy; the host's follows its nose.
+			var gm := GuidedMissile.new()
+			gm.owner_tank = t
+			gm.net_visual = true
+			gm.player_controlled = t.get_node_or_null("PlayerController") != null
+			t.get_parent().add_child(gm)
+			gm.global_position = Vector3(float(x[0]), float(x[1]), float(x[2]))
+			gm._yaw = float(x[3])
+			gm._pitch = float(x[4])
+			gm._apply_rotation()
+			gm.exploded.connect(func() -> void: _det_latch = 4)
+			t.kit.guiding = gm
+
+
+func _client_ents(ht: float, list: Array) -> void:
+	var seen := {}
+	for e in list:
+		var eid := int(e[0])
+		seen[eid] = true
+		var kind := str(e[1])
+		var owner := _tank(e[2])
+		var pos := Vector3(float(e[3]), float(e[4]), float(e[5]))
+		var quat := Quaternion(float(e[6]), float(e[7]), float(e[8]), float(e[9])).normalized()
+		if not _ents.has(eid):
+			var proxy: Node3D = null
+			if not (kind == "guided" and owner != null and owner.net_id == my_nid):
+				proxy = _make_proxy(kind, owner)
+			if proxy != null:
+				proxy.global_transform = Transform3D(Basis(quat), pos)
+			_ents[eid] = [kind, owner, proxy]
+		var p = _ents[eid][2]
+		if p != null and is_instance_valid(p):
+			p.visible = int(e[10]) == 1
+			_push("e%d" % eid, [ht, pos, quat, 0.0, 0.0])
+	for eid in _ents.keys():
+		if seen.has(eid):
+			continue
+		var rec: Array = _ents[eid]
+		_ents.erase(eid)
+		_buf.erase("e%d" % eid)
+		var owner: Tank = rec[1]
+		if rec[0] == "guided" and owner != null:
+			AbilityKit.reveal_until[owner.team] = Time.get_ticks_msec() / 1000.0 + AbilityKit.REVEAL_AFTER
+			if owner.net_id == my_nid and owner.kit != null and owner.kit.is_guiding():
+				owner.kit.guiding._explode(owner.kit.guiding.global_position)
+		var p = rec[2]
+		if p == null or not is_instance_valid(p):
+			continue
+		match rec[0]:
+			"drone":
+				p._explode()
+			"missile", "rocket", "guided":
+				p._explode(p.global_position)
+			_:
+				p.queue_free()
+
+
+func _make_proxy(kind: String, owner: Tank) -> Node3D:
+	if owner == null:
+		return null
+	var parent := owner.get_parent()
+	var n: Node3D
+	match kind:
+		"drone":
+			var d := Drone.new()
+			d.owner_tank = owner
+			d.net_visual = true
+			n = d
+		"missile", "rocket":
+			var mi := Missile.new()
+			mi.owner_tank = owner
+			mi.net_visual = true
+			if kind == "rocket":
+				mi.direct = true
+				mi.model_scale = 0.7
+			n = mi
+		"guided":
+			var gm := GuidedMissile.new()
+			gm.owner_tank = owner
+			gm.net_visual = true
+			n = gm
+		"skyguard":
+			var sg := Skyguard.new()
+			sg.owner_tank = owner
+			sg.team = owner.team
+			sg.net_visual = true
+			n = sg
+			if owner.kit != null:
+				owner.kit.skyguard = sg
+		_:
+			return null
+	n.set_physics_process(false)
+	parent.add_child(n)
+	n.set_physics_process(false)
+	return n
+
+
+func _push(key: String, rec: Array) -> void:
+	var b: Array = _buf.get(key, [])
+	if not b.is_empty() and float(b[-1][0]) >= float(rec[0]):
+		return
+	b.append(rec)
+	while b.size() > 12:
+		b.pop_front()
+	_buf[key] = b
+
+
+## Pose at the render clock: between the two snapshots around it.
+func _sample(key: String) -> Array:
+	var b: Array = _buf.get(key, [])
+	if b.is_empty():
+		return []
+	while b.size() > 2 and float(b[1][0]) <= _clock:
+		b.pop_front()
+	var a: Array = b[0]
+	if b.size() == 1 or _clock <= float(a[0]):
+		return a
+	var c: Array = b[1]
+	var span := maxf(float(c[0]) - float(a[0]), 0.001)
+	var k := clampf((_clock - float(a[0])) / span, 0.0, 1.0)
+	return [_clock, (a[1] as Vector3).lerp(c[1], k), (a[2] as Quaternion).slerp(c[2], k), lerp_angle(float(a[3]), float(c[3]), k), lerpf(float(a[4]), float(c[4]), k)]
+
+
+func _client_interp(delta: float) -> void:
+	if not _clock_ok:
+		return
+	_clock += delta
+	for t: Tank in tanks:
+		if not is_instance_valid(t) or t.net_mode != Tank.NetMode.PUPPET:
+			continue
+		var s := _sample("t%d" % t.net_id)
+		if s.is_empty():
+			continue
+		t.global_transform = Transform3D(Basis(s[2] as Quaternion), s[1])
+		t.turret.rotation.y = float(s[3])
+		t.gun.rotation.x = float(s[4])
+	_trail_t -= delta
+	var trail := _trail_t <= 0.0
+	if trail:
+		_trail_t = 0.035
+	for eid in _ents.keys():
+		var rec: Array = _ents[eid]
+		var p = rec[2]
+		if p == null or not is_instance_valid(p):
+			continue
+		var s := _sample("e%d" % eid)
+		if s.is_empty():
+			continue
+		p.global_transform = Transform3D(Basis(s[2] as Quaternion), s[1])
+		if rec[0] == "missile" or rec[0] == "rocket" or rec[0] == "guided":
+			p.scale = Vector3.ONE * (0.7 if rec[0] == "rocket" else 1.0)
+			if trail and p.visible:
+				Effects.flash(p.get_parent(), p.global_position + p.global_basis.z * (1.6 if rec[0] == "guided" else 0.8), Color(0.78, 0.75, 0.72, 0.5), 1.2 if rec[0] == "guided" else 0.9, 0.5)
+		elif rec[0] == "skyguard":
+			if p._rotor != null:
+				p._rotor.rotate_y(delta * 36.0)
+			if p._fan != null:
+				p._fan.rotate_x(delta * 60.0)
+		elif rec[0] == "drone":
+			for r in p._rotors:
+				r.rotate_y(delta * 60.0)
+
+
+func _client_over(m: Dictionary) -> void:
+	var g: MatchState = main.game
+	if g == null or g.over:
+		return
+	g.score = [float(m["sc"][0]), float(m["sc"][1])]
+	g.kills = [int(m["kl"][0]), int(m["kl"][1])]
+	g.stats.clear()
+	for s in m.get("st", []):
+		var t := _tank(s[0])
+		if t != null:
+			g.stats[t] = {"kills": int(s[1]), "zone": float(s[2])}
+	state = "over"
+	print("NET client: match over, winner ", int(m["w"]))
+	g._end()
+	# The host's winner wins ties the same way everywhere.
+	g.winner = int(m["w"])
+
+
+## The host left, or the connection dropped: say so, then back to the garage.
+func _end_online(why: String) -> void:
+	if _ending:
+		return
+	_ending = true
+	print("NET end: ", why)
+	var data: TankData = null
+	var me := _me()
+	if me != null and is_instance_valid(me):
+		data = me.data
+	if _ws != null:
+		_ws.close()
+	_ws = null
+	var tree := get_tree()
+	var layer := CanvasLayer.new()
+	layer.layer = 90
+	layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	var veil := ColorRect.new()
+	veil.color = Color(0, 0.01, 0.04, 0.78)
+	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(veil)
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_CENTER)
+	box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	box.grow_vertical = Control.GROW_DIRECTION_BOTH
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	veil.add_child(box)
+	var h := Label.new()
+	h.text = "MATCH ENDED"
+	h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	h.add_theme_font_size_override("font_size", 54)
+	h.add_theme_color_override("font_color", Color(1.0, 0.45, 0.35))
+	box.add_child(h)
+	var l := Label.new()
+	l.text = why + "\nBack to the garage..."
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", 24)
+	box.add_child(l)
+	tree.root.add_child(layer)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	await tree.create_timer(3.5, true, false, true).timeout
+	layer.queue_free()
+	leave()
+	if OS.get_environment("NET_ROLE") != "":
+		return
+	LoadingScreen.back_to_garage(tree, data)
+
+
+# ---------------------------------------------------------------- helpers
+
+func _tank(nid) -> Tank:
+	var i := int(nid)
+	if i < 0 or i >= tanks.size():
+		return null
+	var t: Tank = tanks[i]
+	return t if is_instance_valid(t) else null
+
+
+static func _r(x: float) -> float:
+	return snappedf(x, 0.01)
+
+
+static func _r3(x: float) -> float:
+	return snappedf(x, 0.001)
+
+
+static func _v3(a) -> Vector3:
+	if not (a is Array) or a.size() < 3:
+		return Vector3.ZERO
+	return Vector3(float(a[0]), float(a[1]), float(a[2]))

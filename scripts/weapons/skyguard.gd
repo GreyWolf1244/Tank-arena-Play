@@ -51,7 +51,12 @@ var _dead := false
 var _bank := 0.0
 
 
+var net_visual := false ## online client copy: Net poses it, it never shoots
+
+
 func _ready() -> void:
+	if Net.is_host() and not net_visual:
+		Net.track(self, "skyguard")
 	_cannon.shell_damage = 35
 	_cannon.shell_penetration = 340.0
 	_cannon.shell_caliber = 30.0

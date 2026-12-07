@@ -27,6 +27,8 @@ static var _spark_mat: StandardMaterial3D
 static func activate(tank: Tank, id: String) -> void:
 	if tank == null or not tank.is_inside_tree():
 		return
+	if Net.is_host():
+		Net.power_play(tank, id)
 	var parent := tank.get_parent()
 	var col: Color = COLORS.get(id, Color(1, 0.8, 0.4))
 	var base := tank.global_position + Vector3(0, 0.15, 0)
