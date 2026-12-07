@@ -6,6 +6,7 @@
 script = ExtResource("1_data")
 display_name = "HAMR-9"
 role = "Striker"
+quote = "Oh… looks like the enemy came UNPREPARED!!!"
 hull_size = Vector3(4.3, 1.35, 7.2)
 turret_size = Vector3(2.9, 0.98, 3.4)
 turret_offset_z = 0.4

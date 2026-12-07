@@ -5,6 +5,7 @@ extends Resource
 
 @export var display_name := "Tank"
 @export var role := ""
+@export_multiline var quote := "" ## garage idle bubble line, from Daniel's units doc (no outer quote marks)
 
 @export_group("Body")
 @export var hull_size := Vector3(3.0, 0.9, 4.8) ## width, height, length (tracks included in width)

@@ -28,6 +28,7 @@ var _t := 0.0
 var _angle := 0.6
 var _pad: Node3D
 var _hazard_tex: ImageTexture
+var quote_bubble: QuoteBubble
 
 
 func _ready() -> void:
@@ -43,6 +44,10 @@ func _ready() -> void:
 	if OS.get_environment("GARAGE_ANGLE") != "":
 		_angle = float(OS.get_environment("GARAGE_ANGLE"))
 	_update_camera(0.0)
+	quote_bubble = QuoteBubble.new()
+	quote_bubble.name = "QuoteBubble"
+	quote_bubble.garage = self
+	add_child(quote_bubble)
 
 
 func _process(delta: float) -> void:
@@ -82,6 +87,8 @@ func show_tank(data: TankData, number: int) -> void:
 		tank._engine.queue_free()
 		tank._engine = null
 	tank.scale = Vector3.ONE * 0.94
+	if quote_bubble != null:
+		quote_bubble.set_quote(data.quote)
 	var tw := create_tween()
 	tw.tween_property(tank, "scale", Vector3.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 

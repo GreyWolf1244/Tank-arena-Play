@@ -6,6 +6,7 @@
 script = ExtResource("1_data")
 display_name = "Ripoff"
 role = "Light"
+quote = "Fast. Deadly. Missiles. Boom."
 hull_size = Vector3(3.8, 1.1, 7.0)
 turret_size = Vector3(2.4, 0.66, 2.8)
 turret_offset_z = 0.4

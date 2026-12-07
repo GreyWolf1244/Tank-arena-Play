@@ -6,6 +6,7 @@
 script = ExtResource("1_data")
 display_name = "Commander"
 role = "Heavy/Assault"
+quote = "A versatile and deadly foe, the Commander has one job. ONE. JOB."
 hull_size = Vector3(4.4, 1.4, 7.6)
 turret_size = Vector3(3.0, 1.0, 3.6)
 turret_offset_z = 0.5

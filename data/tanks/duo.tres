@@ -6,6 +6,7 @@
 script = ExtResource("1_data")
 display_name = "Duo"
 role = "Striker"
+quote = "Eyes in the sky, boots on the ground. What could be better? Eyes with GUNS!!!"
 hull_size = Vector3(3.8, 1.15, 7.0)
 turret_size = Vector3(2.8, 0.84, 3.6)
 turret_offset_z = 0.3

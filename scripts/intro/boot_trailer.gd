@@ -97,6 +97,9 @@ var _fixed_dt := float(OS.get_environment("BOOT_FIXED_DT")) if OS.get_environmen
 var _theta := 0.0
 var _shots: Array = []
 var _started := false
+var _begin_ms := 0
+var _t0 := 0.0
+var _held_at_begin := false # the gate's start click is still down
 
 
 func _ready() -> void:
@@ -153,6 +156,10 @@ func begin() -> void:
 	if _started:
 		return
 	_started = true
+	_begin_ms = Time.get_ticks_msec()
+	_t0 = _t
+	_held_at_begin = Input.get_mouse_button_mask() != 0 or get_meta("wait", false)
+	print("BOOT: trailer begin (can_skip=%s)" % can_skip)
 	if DisplayServer.get_name() != "headless":
 		_music.play(_t)
 
@@ -160,24 +167,46 @@ func begin() -> void:
 func _process(delta: float) -> void:
 	if _done or not _started:
 		return
+	if _held_at_begin and Time.get_ticks_msec() - _begin_ms > 1500 and Input.get_mouse_button_mask() == 0:
+		_held_at_begin = false # a release we never saw (focus change): don't lock skipping forever
+	# Follow the music's clock so the cuts land on the beats, but never run ahead of the real time
+	# since begin(). In a browser the audio context sits suspended until the start click, so
+	# get_time_since_last_mix() read as the whole time the page was open (25 s+) and the trailer
+	# jumped straight to its end. Never step backwards.
 	if _fixed_dt > 0.0:
 		_t += _fixed_dt
-	elif _music.playing:
-		_t = _music.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency()
 	else:
-		_t += delta
+		var wall := _t0 + (Time.get_ticks_msec() - _begin_ms) / 1000.0
+		var mt := _t + delta
+		if _music.playing:
+			mt = _music.get_playback_position() + clampf(AudioServer.get_time_since_last_mix(), 0.0, 0.1) \
+				- AudioServer.get_output_latency()
+		_t = maxf(_t, minf(mt, wall + 0.1))
 	_update(delta)
 	if _t >= T_END:
+		print("BOOT: trailer finished at t=%.2f" % _t)
 		_finish()
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _done or not can_skip:
+	if _done or not can_skip or not _started:
+		return
+	# The click/tap/key that started the trailer (web gate) must never also skip it: wait until
+	# everything held at begin() has been let go, and ignore presses in the first 0.4 s.
+	var released: bool = (event is InputEventKey and not event.pressed) \
+		or (event is InputEventMouseButton and not event.pressed) or (event is InputEventScreenTouch and not event.pressed)
+	if released:
+		if _held_at_begin and Input.get_mouse_button_mask() == 0:
+			_held_at_begin = false
 		return
 	var press: bool = (event is InputEventKey and event.pressed and not event.echo) \
 		or (event is InputEventMouseButton and event.pressed) or (event is InputEventScreenTouch and event.pressed)
+	if press and (_held_at_begin or Time.get_ticks_msec() - _begin_ms < 400):
+		get_viewport().set_input_as_handled() # still the start click (or its emulated twin)
+		return
 	if press:
 		get_viewport().set_input_as_handled()
+		print("BOOT: trailer skipped at t=%.2f by %s" % [_t, event.get_class()])
 		_finish()
 
 

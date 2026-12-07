@@ -6,6 +6,7 @@
 script = ExtResource("1_data")
 display_name = "Vehement"
 role = "Heavy"
+quote = "Who needs speed? Just blow them up and you no longer have problems!"
 hull_size = Vector3(4.7, 1.45, 8.0)
 turret_size = Vector3(3.6, 1.85, 5.4)
 turret_offset_z = 0.9

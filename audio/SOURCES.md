@@ -49,3 +49,4 @@ sfx_jet_flyby.ogg, sfx_heli_loop.ogg and sfx_garage_door.ogg are synthesised fro
 - `burn_fire.ogg`: "thrusterFire_000" from the same Kenney pack, mono, faded in and out over its 5 s, -18 LUFS. Plays once on a tank that catches fire (Burn I lasts 5 s). CC0.
 - `mine_beep.ogg`: a 1.85 kHz sine blip made with ffmpeg (no outside source). The mine's arming beeps, faster toward the blast.
 - Vehement's cannon is the existing cannon_heavy.ogg pitched down to 0.72 with explosion.ogg at 0.55 under it.
+- `ui_type_tick.ogg`: a 30 ms band-passed noise tick with a faint 1.9 kHz sine made with ffmpeg (no outside source). The garage quote bubble types with it, every other letter, quietly.
