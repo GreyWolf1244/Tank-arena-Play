@@ -4,3 +4,4 @@
 export_credentials.cfg
 # Builds
 build/
+server/node_modules/
