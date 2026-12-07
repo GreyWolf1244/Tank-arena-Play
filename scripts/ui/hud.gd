@@ -444,12 +444,13 @@ func _draw_health_plate(t: Tank, p: Vector2, d: float) -> void:
 		var x := x0 + bw * s
 		_canvas.draw_line(Vector2(x + sk, y0), Vector2(x, y0 + bh), Color(0.02, 0.03, 0.06, 0.9), maxf(1.5 * scale, 1.0))
 		s += seg
-	if d < 140.0:
-		var fs := maxi(int(round(14.0 * scale)), 11)
+	# The tag sits over every plate that shows (Daniel, 2026-12-07): all teammates, and any enemy in sight.
+	if true:
+		var fs := maxi(int(round(15.0 * scale)), 12)
 		var label := t.tag().to_upper()
 		var w := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		var lx := p.x - w * 0.5
-		_canvas.draw_string_outline(_font, Vector2(lx, y0 - 5.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 2, Color(0, 0, 0, 0.9))
+		_canvas.draw_string_outline(_font, Vector2(lx, y0 - 5.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.9))
 		_canvas.draw_string(_font, Vector2(lx, y0 - 5.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE.lerp(col, 0.25))
 
 

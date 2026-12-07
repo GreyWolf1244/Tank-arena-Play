@@ -19,7 +19,7 @@ func _process(_d: float) -> void:
 	var cb: Basis = main.camera.get_viewport().get_camera_3d().global_transform.basis
 	var fwd := Vector3(-cb.z.x, 0, -cb.z.z).normalized()
 	var right := Vector3(cb.x.x, 0, cb.x.z).normalized()
-	var offs := [[16.0, -6.0], [24.0, 6.0], [45.0, -10.0], [80.0, 12.0]]
+	var offs := [[16.0, -6.0], [30.0, 6.0], [90.0, -10.0], [170.0, 14.0]]
 	for i in picks.size():
 		var t: Tank = picks[i]
 		t.global_position = p.global_position + fwd * offs[i][0] + right * offs[i][1]
