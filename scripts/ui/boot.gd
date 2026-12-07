@@ -19,6 +19,7 @@ func _ready() -> void:
 
 func _show_gate() -> void:
 	var layer := CanvasLayer.new()
+	layer.layer = 120 # above the trailer's own UI and its black fade (it starts fully black)
 	add_child(layer)
 	_gate = ColorRect.new()
 	(_gate as ColorRect).color = Color(0.01, 0.015, 0.025)
@@ -48,7 +49,7 @@ func _show_gate() -> void:
 	tw.tween_property(s, "modulate:a", 1.0, 0.7)
 
 
-func _unhandled_input(event: InputEvent) -> void:
+func _input(event: InputEvent) -> void: # _input: the full-screen gate and trailer UI would eat a GUI click
 	if _gate == null:
 		return
 	if (event is InputEventMouseButton and event.pressed) or (event is InputEventScreenTouch and event.pressed) \
