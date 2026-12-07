@@ -62,6 +62,16 @@ HP 2000, damage 600, reload 8 s, top speed 45 km/h (Daniel's numbers). Hark's pi
 - **Power Play: Go boom.** Charges from 2 penetrating gun hits. F lobs a sticky mine out of the gun at your aim point (55 m/s, low arc). It sticks to whatever it hits: walls, the floor, or an enemy tank, riding along on it (and turning with the turret if it lands there); it flies through teammates. It beeps faster and faster and blows 1 s later: 400 damage to the tank it's stuck to and to any enemy within 2 m of the blast, falling off to 30% (120) at 8 m. No friendly fire and no self-damage, like everything else. Bots lob it at whoever they're fighting within 85 m, leading a moving target.
 - **Perk: Overcharge.** Every penetrating gun hit charges your next round: the barrel bands and muzzle ring glow orange and the HUD says OVERCHARGED. That round can't be stopped by armour (a ricochet angle still ricochets, and the bounce spends the charge) and a penetration sets the target on fire, Burn I: 5% of its max HP a second for 5 s (orange flames and smoke on the tank, an orange flicker on its health plate). Burns don't stack: catching fire again restarts the 5 s. Mine hits don't charge either ability. Test: `tests/vehement_test.tscn` (SHOTS=mine or SHOTS=burn with `--fixed-fps 60` for stills, MOVIE=1 with `--write-movie` for the Power Play). Silhouettes side by side: `tests/silhouette_shot.tscn` (TANKS=id,id,...).
 
+## Camera dynamics (2026-12-07)
+The third-person camera reacts to what the tank does (`scripts/camera/camera_fx.gd`, all values at the top of the file; `TankCamera.FX_SCALE` scales everything, 0 turns it off, `CAM_FX=<n>` env overrides). Nothing rolls, and the aim ray always uses the steady camera, so none of it moves where your shot goes.
+- **Recoil kick** on every shot: the view tips up and shoves back, then springs home (~0.15 s to the peak, settled by ~0.5 s), plus a little shake. Strength comes from the shell's damage: Vehement 1.0 (2.4 degrees, 0.5 m), Strongarm 0.55, Duo 0.52, Wasp 0.49, Pulse 0.44, Commander 0.38, HAMR-9 0.32, Ripoff 0.07 a round (its held burst buzzes but its shake never builds past a cap).
+- **Speed FOV**: up to +6 degrees at top speed, starting at 30% speed.
+- **Lag**: the view trails the hull a little when it accelerates, drifts forward when it brakes and swings out on turns (0.15 m per m/s of velocity change, max 0.6 m).
+- **Landing**: a hard landing off a ramp or ledge dips the camera (up to 0.32 m and a 1.1 degree nod).
+- **Shake** when you're hit (scaled by damage; a bounce is a small one) and from explosions within 55 m (missiles, Power Play missiles, sticky mines, a Skyguard crashing, tanks blowing up), fading with distance.
+- **Gunner sight** stays steady: kick, shake and dip are cut to 15%, no lag, no FOV change.
+Test: `tests/camera_fx_test.tscn` (headless, `--fixed-fps 60`, `TANK=<id>`; `MOVIE=1` with `--write-movie` records the player firing).
+
 ## Controls
 | Input | Action |
 |---|---|
@@ -126,6 +136,7 @@ Headless bot match: `godot --headless --path . res://tests/bot_sim.tscn` (prints
 
 ## Crew chief voice
 A crew chief calls out over the radio when you take a hit, knock out an enemy, capture or lose the zone, use your Power Play, or your Perk kicks in. Code: `scripts/fx/callouts.gd` (one line at a time, cooldowns per line). Clips: `audio/voice/<event>_<n>.ogg`; drop in more files with these names to add lines (hit, kill, zone_ours, zone_lost, power, perk, plus start, bounce_in, bounce_out, double, low_hp, dead, respawn, ally_down, ready, lock, one_more, thirty, win, lose, draw). Test: `tests/callout_test.tscn` (needs a display).
+Win and lose lines (2026-12-07): when the match ends the crew chief waits 0.35 s for the final kill to land, then plays `win_1` or `win_2` at random (or `lose_1`); the outro music, which starts 1.2 s after the end, is ducked 11 dB under the line (`Music.duck`, on its own Music bus) and comes back up over 0.9 s. `respawn_1` plays every time you respawn, at most once every 20 s. `tests/outro_shot.tscn` prints `VOICE ...` and the music bus level.
 
 ## Android / touch controls
 Every push to main also builds an APK (`.github/workflows/android.yml`) and puts it on the

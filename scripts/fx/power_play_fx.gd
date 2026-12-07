@@ -262,6 +262,7 @@ static func mine_blast(parent: Node, at: Vector3, radius: float) -> void:
 	p.finished.connect(p.queue_free)
 	Sfx.play_at(parent, Sfx.MINE_BLAST, at, 6.0, 0.95, 30.0, 420.0)
 	Sfx.play_at(parent, Sfx.EXPLOSION, at, 4.0, 0.8, 26.0, 360.0)
+	Events.explosion.emit(at, 0.85)
 
 
 # ---------------------------------------------------------------- Duo: signal flares

@@ -50,3 +50,10 @@ sfx_jet_flyby.ogg, sfx_heli_loop.ogg and sfx_garage_door.ogg are synthesised fro
 - `mine_beep.ogg`: a 1.85 kHz sine blip made with ffmpeg (no outside source). The mine's arming beeps, faster toward the blast.
 - Vehement's cannon is the existing cannon_heavy.ogg pitched down to 0.72 with explosion.ogg at 0.55 under it.
 - `ui_type_tick.ogg`: a 30 ms band-passed noise tick with a faint 1.9 kHz sine made with ffmpeg (no outside source). The garage quote bubble types with it, every other letter, quietly.
+
+## Crew chief end-of-match and respawn lines (2026-12-07)
+Generated in ElevenLabs by Daniel ("Tank Commander - Female" voice) and supplied on 2026-12-07; matched to their roles by transcribing with faster-whisper (base). Mono 44.1 kHz Vorbis. Each was gained to about -14 LUFS and run through a peak limiter (-1.7 dBFS); the humming clip came in very quiet (-35.8 LUFS) and got about +22 dB.
+- `voice/win_1.ogg`: "It's not over until we say it's over. Oh, wait. It is over." (5.4 s; -19.4 -> -15.2 LUFS). Your team wins (random pick with win_2).
+- `voice/win_2.ogg`: humming, "Hmm, bum, bum, bum, bum." (3.5 s; -35.8 -> -13.9 LUFS). Your team wins.
+- `voice/lose_1.ogg`: "Okay, okay, guess they can take that one, but we let them, right?" (5.2 s; -20.8 -> -16.2 LUFS). Your team loses.
+- `voice/respawn_1.ogg`: "Hold on, team. Help is on the way." (2.6 s; -17.3 -> -14.8 LUFS). You respawn (at most once per 20 s).

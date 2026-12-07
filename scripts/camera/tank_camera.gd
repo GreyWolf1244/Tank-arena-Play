@@ -3,6 +3,12 @@ extends Node3D
 ## Third-person orbit camera. The mouse moves the camera, and whatever is under the screen
 ## center becomes the aim point the turret swings toward. Holding RMB switches to a
 ## first-person gunner sight on the turret (own tank hidden), with mouse-wheel zoom levels.
+##
+## Camera dynamics (2026-12-07, scripts/camera/camera_fx.gd does the maths): a recoil kick
+## and shake when you fire, scaled by the gun; FOV opens up with speed; the view lags a
+## little behind the hull when it accelerates, brakes or turns; a dip when you land off a
+## ramp; shake when you're hit or something blows up nearby. Never any roll. The aim ray
+## always uses the steady camera, so none of this moves where your shot goes.
 
 const SENSITIVITY := 0.0025
 const TP_FOV := 70.0
@@ -12,6 +18,8 @@ const TP_PITCH_MAX := 0.3
 const SCOPE_PITCH_MIN := -0.4
 const SCOPE_PITCH_MAX := 0.35
 const AIM_RANGE := 1000.0
+## Overall strength of the camera dynamics: 1 = as tuned, 0 = off (CAM_FX env overrides).
+const FX_SCALE := 1.0
 
 var target: Tank
 var zoomed := false
@@ -29,6 +37,8 @@ var _tp_cam: Camera3D
 var _scope_cam: Camera3D
 var _arm: SpringArm3D
 var _captured_at := -10.0
+var _socket: Node3D ## where the spring arm puts the steady third-person camera
+var fx := CameraFx.new()
 
 
 func _ready() -> void:
@@ -39,10 +49,13 @@ func _ready() -> void:
 	probe.radius = 0.3
 	_arm.shape = probe
 	add_child(_arm)
+	_socket = Node3D.new()
+	_arm.add_child(_socket)
 	_tp_cam = Camera3D.new()
 	_tp_cam.fov = TP_FOV
 	_tp_cam.far = 900.0
-	_arm.add_child(_tp_cam)
+	_tp_cam.top_level = true # placed each frame: steady socket + the dynamics offsets
+	add_child(_tp_cam)
 	_tp_cam.current = true
 	_scope_cam = Camera3D.new()
 	_scope_cam.near = 0.1
@@ -51,6 +64,10 @@ func _ready() -> void:
 	add_child(_scope_cam)
 	if target:
 		yaw = target.global_rotation.y
+	fx.scale = FX_SCALE
+	if OS.get_environment("CAM_FX") != "":
+		fx.scale = OS.get_environment("CAM_FX").to_float()
+	fx.connect_signals(self)
 
 
 func get_active_camera() -> Camera3D:
@@ -95,7 +112,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if target == null:
 		return
 	if target.kit != null and target.kit.is_guiding():
@@ -104,23 +121,37 @@ func _process(_delta: float) -> void:
 		pitch = clampf(pitch, SCOPE_PITCH_MIN, SCOPE_PITCH_MAX)
 	else:
 		pitch = clampf(pitch, TP_PITCH_MIN, TP_PITCH_MAX)
-	global_position = target.global_position + Vector3(0, target.get_camera_height(), 0)
+	fx.update(delta, target, zoomed)
+	global_position = target.global_position + Vector3(0, target.get_camera_height(), 0) + fx.lag
 	_arm.rotation = Vector3(pitch, yaw, 0)
 	_arm.spring_length = distance
 	if zoomed:
-		_scope_cam.global_position = target.get_sight_position()
-		_scope_cam.global_rotation = Vector3(pitch, yaw, 0)
+		var base := Transform3D(Basis.from_euler(Vector3(pitch, yaw, 0)), target.get_sight_position())
+		_scope_cam.global_transform = base * fx.offset()
 		_scope_cam.fov = SCOPE_FOVS[scope_zoom]
 		_scope_cam.current = true
 	else:
+		_tp_cam.global_transform = _socket.global_transform * fx.offset()
+		_tp_cam.fov = TP_FOV + fx.fov_add
 		_tp_cam.current = true
 	_update_aim()
+
+
+## The camera as it would be with no dynamics (aim ray, tests).
+func steady_transform() -> Transform3D:
+	if zoomed:
+		return Transform3D(Basis.from_euler(Vector3(pitch, yaw, 0)), target.get_sight_position())
+	return _socket.global_transform
 
 
 func _update_aim() -> void:
 	var cam := get_active_camera()
 	var origin := cam.global_position
 	var dir := -cam.global_basis.z
+	if cam == _tp_cam or cam == _scope_cam:
+		var st := steady_transform() # shake and kick never move the aim
+		origin = st.origin
+		dir = -st.basis.z
 	var exclude := target.armor_rids.duplicate()
 	exclude.append(target.get_rid())
 	var q := PhysicsRayQueryParameters3D.create(origin, origin + dir * AIM_RANGE, Tank.LAYER_WORLD | Tank.LAYER_ARMOR, exclude)

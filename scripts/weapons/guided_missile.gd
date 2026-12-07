@@ -172,6 +172,7 @@ func _explode(at: Vector3) -> void:
 	Effects.flash(get_parent(), at, Color(1.0, 0.92, 0.7), 6.0, 0.35)
 	Effects.flash(get_parent(), at + Vector3(0, 3, 0), Color(0.3, 0.28, 0.26, 0.6), 9.0, 1.4)
 	Sfx.play_at(get_parent(), Sfx.EXPLOSION, at, 8.0, 0.75, 40.0, 500.0)
+	Events.explosion.emit(at, 1.0)
 	if owner_tank != null and is_instance_valid(owner_tank):
 		for n in get_tree().get_nodes_in_group("tanks"):
 			var t := n as Tank

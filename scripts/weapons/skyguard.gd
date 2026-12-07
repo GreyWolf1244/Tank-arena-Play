@@ -256,6 +256,7 @@ func _fall(delta: float) -> void:
 	if global_position.y < 0.5 or _t > 5.0:
 		Effects.flash(get_parent(), global_position, Color(1.0, 0.5, 0.15), 8.0, 0.6)
 		Sfx.play_at(get_parent(), Sfx.EXPLOSION, global_position, 5.0, 0.8, 30.0, 400.0)
+		Events.explosion.emit(global_position, 0.8)
 		finished.emit()
 		queue_free()
 

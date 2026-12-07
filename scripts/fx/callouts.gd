@@ -10,10 +10,15 @@ signal spoke(category: String, length: float)
 const COOLDOWN := {
 	"hit": 14.0, "bounce_in": 16.0, "bounce_out": 18.0, "ally_down": 20.0, "ready": 25.0,
 	"kill": 0.0, "double": 0.0, "zone_ours": 15.0, "zone_lost": 15.0, "power": 6.0, "lock": 6.0,
+	"respawn": 20.0, ## "Hold on, team. Help is on the way." every respawn, at most once per 20 s
 }
 ## A missing line falls back to a close one (HAMR-9's lock-on uses the Power Play line).
 const FALLBACK := {"lock": "power", "double": "kill"}
-const URGENT := ["win", "lose", "draw", "dead", "kill", "double", "low_hp"]
+const URGENT := ["win", "lose", "draw", "dead", "kill", "double", "low_hp", "respawn"]
+## End-of-match lines (win_1/win_2 picked at random, lose_1) wait for the final kill to land,
+## then the outro music (it starts 1.2 s after the end) is ducked under them.
+const END_DELAY := 0.35
+const END_LINES := ["win", "lose", "draw"]
 const DOUBLE_WINDOW := 8.0
 const LOW_HP := 0.3
 const GAP := 3.5 ## quiet time after a line before chatter may play
@@ -81,6 +86,8 @@ func say(cat: String) -> void:
 	_audio.stream = s
 	_audio.play()
 	_busy_until = t + s.get_length() + GAP
+	if cat in END_LINES:
+		Music.duck(s.get_length() + 0.2)
 	spoke.emit(cat, s.get_length())
 
 
@@ -160,4 +167,8 @@ func _on_ability(tank: Node, ability_name: String) -> void:
 
 func _on_end(winner: int) -> void:
 	_busy_until = 0.0
+	_audio.stop() # a chatter line mid-sentence gives way to the result
+	await get_tree().create_timer(END_DELAY, true, false, true).timeout
+	if not is_inside_tree():
+		return
 	say("draw" if winner < 0 else ("win" if winner == player.team else "lose"))

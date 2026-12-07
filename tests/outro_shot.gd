@@ -31,6 +31,10 @@ func _process(_d: float) -> void:
 	var g: MatchState = main.game
 	if frame % 60 == 0:
 		print("frame ", frame, " over=", g.over, " outro=", main.has_node("Outro"), " ms=", Time.get_ticks_msec())
+	if frame == 4:
+		var crew := main.get_node_or_null("Callouts") as Callouts
+		if crew != null:
+			crew.spoke.connect(func(cat, len): print("VOICE %s (%.2f s) frame=%d outro=%s music_bus=%.1f dB" % [cat, len, frame, main.has_node("Outro"), Music.bus_db()]))
 	if frame == 5:
 		g.stats[main.player] = {"kills": 7, "zone": 24.0}
 		if OS.get_environment("LOSE") == "1":
@@ -57,6 +61,7 @@ func _process(_d: float) -> void:
 								if m is MeshInstance3D:
 									print("  ramp aabb ", m.global_transform * m.get_aabb())
 									break
+				print("  music bus %.1f dB" % Music.bus_db())
 				print("OUTRO t=%.2f mvp=%s skid=%.1f stop=%s cam=%s" % [t, outro._mvp.name if outro._mvp else "-", outro._skid_v, outro._stop_t, Vector3i(outro._cam.global_position)])
 	if LoadingScreen.returning != null and not has_meta("left"):
 		set_meta("left", frame)

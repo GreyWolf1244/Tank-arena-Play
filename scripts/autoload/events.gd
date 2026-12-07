@@ -9,3 +9,5 @@ signal tank_respawned(tank: Node)
 signal ability_used(tank: Node, ability_name: String)
 ## A tank got HP back (Pulse's healing pulse or its repair drone). amount = HP actually restored.
 signal tank_healed(tank: Node, amount: int, healer: Node)
+## Something blew up (missiles, mines, crashing aircraft; power ~0.3 small .. 1 huge). The player camera shakes by distance.
+signal explosion(pos: Vector3, power: float)
