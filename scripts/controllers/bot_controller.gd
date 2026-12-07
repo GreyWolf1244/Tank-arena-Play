@@ -110,6 +110,23 @@ func _on_respawned() -> void:
 	state = State.CAPTURE
 
 
+## Fresh plan for a match start (MatchReset): forget the cinematic's fight and watchdogs.
+func reset_plan() -> void:
+	_on_respawned()
+	_last_seen = Vector3.INF
+	_stuck_t = 0.0
+	_reverse_t = 0.0
+	_peek = Vector3.INF
+	_zone_wander = Vector3.INF
+	_wd_pos = Vector3.INF
+	_wd_t = 0.0
+	_react_t = 0.0
+	_foe_t = 0.0
+	_settle_t = 0.0
+	_backoff_t = 0.0
+	tank.intent.clear()
+
+
 func _physics_process(delta: float) -> void:
 	var it := tank.intent
 	if not tank.alive:

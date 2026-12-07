@@ -81,6 +81,21 @@ static func kick_for(d: TankData) -> float:
 	return k
 
 
+## Settles everything (a cinematic handing over: no shake or kick left over from it).
+func reset() -> void:
+	trauma = 0.0
+	lag = Vector3.ZERO
+	fov_add = 0.0
+	_kick = 0.0
+	_kick_v = 0.0
+	_bump = 0.0
+	_bump_v = 0.0
+	_smooth_v = Vector3.ZERO
+	_was_floor = true
+	_fall_vy = 0.0
+	_primed = false
+
+
 func add_trauma(a: float, cap := 1.0) -> void:
 	if a <= 0.0:
 		return

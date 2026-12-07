@@ -57,3 +57,13 @@ Generated in ElevenLabs by Daniel ("Tank Commander - Female" voice) and supplied
 - `voice/win_2.ogg`: humming, "Hmm, bum, bum, bum, bum." (3.5 s; -35.8 -> -13.9 LUFS). Your team wins.
 - `voice/lose_1.ogg`: "Okay, okay, guess they can take that one, but we let them, right?" (5.2 s; -20.8 -> -16.2 LUFS). Your team loses.
 - `voice/respawn_1.ogg`: "Hold on, team. Help is on the way." (2.6 s; -17.3 -> -14.8 LUFS). You respawn (at most once per 20 s).
+
+## Team intro (scripts/intro/team_intro.gd), all supplied by Daniel on 2026-12-07
+| File | Used for | Source | License |
+|---|---|---|---|
+| music/team_intro.ogg | Team intro music. Cut from 51.42 s to the end (36.1 s), so the track's drop at 60.42 s lands at 9.00 s; 0.35 s fade-in; loudness-normalised to -14 LUFS. 160 BPM. | "Trap - Trap Beat" by ViacheslavStarostin (Pixabay id 639216), https://pixabay.com/music/trap-trap-trap-beat-639216/ | Pixabay Content License; the page says Content ID Registered (YouTube may flag videos; the composer's certificate clears it) |
+| crowd_hey.ogg | Crowd chanting HEY on the beat through the buildup (sped up x1.2 with ffmpeg atempo so the chants fall on the 160 BPM beat; -16 LUFS) | Pixabay sound effect id 272059, "crowd shouting hey hey hey" (file 11325622-crowd-shouting-hey-hey-hey-272059.mp3) | Pixabay Content License |
+| crowd_cheer.ogg | Stadium cheer that swells on the drop and sits under the individual intros (-16 LUFS) | Pixabay sound effect id 435357, "crowd cheering in stadium" by vishiv (file vishiv-crowd-cheering-in-stadium-435357.mp3) | Pixabay Content License |
+| voice/narrator_team.ogg | Narrator in the buildup: "Let's meet the contestants!" (transcribed with faster-whisper small.en); music ducks under it (Music.duck) | ElevenLabs clip ("Sports Narrator" voice, generated 2026-12-07 20:46) supplied by Daniel | Daniel-supplied (ElevenLabs output) |
+
+Banner slams and glitch ticks reuse cannon_heavy.ogg and ui_type_tick.ogg; the smoke burst reuses mine_blast.ogg and missile_launch.ogg (all listed above).

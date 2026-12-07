@@ -35,6 +35,16 @@ func setup(p_tank: Tank, p_cam: TankCamera) -> void:
 	cam = p_cam
 
 
+## Forget anything a cinematic left behind (damage ghosts, flashes, callout text).
+func reset_state() -> void:
+	_hp_ghost.clear()
+	_heal_flash.clear()
+	_hit_flash = 0.0
+	_callout = ""
+	_callout_time = 0.0
+	_respawn_at = 0.0
+
+
 func _ready() -> void:
 	_font = ThemeDB.fallback_font
 	_canvas = Control.new()

@@ -726,6 +726,53 @@ func _on_respawned() -> void:
 		charge = 0.0
 
 
+## Everything back to a fresh match start (cinematics hand over with this, see MatchReset):
+## no charge, no marks or hit counts (Duo's too), no buffs, nothing in the air.
+func reset_all() -> void:
+	for n: Node in [guiding, skyguard, _drone, repair_drone, mine]:
+		if n != null and is_instance_valid(n):
+			n.get_parent().remove_child(n)
+			n.queue_free()
+	guiding = null
+	skyguard = null
+	_drone = null
+	repair_drone = null
+	mine = null
+	charge = 0.0
+	marks = 0
+	active_left = 0.0
+	passive_left = 0.0
+	passive_cooldown = 0.0
+	passive_used = false
+	speed_marks.clear()
+	_engaged = null
+	_engaged_t = 99.0
+	targeting = false
+	locked = null
+	_fire_was_down = false
+	_hold_fire = false
+	volley_loaded = false
+	_hit_times.clear()
+	_fast_hits = 0
+	pulse_t = -1.0
+	_pulse_fired = false
+	overcharged = false
+	if id == "vehement":
+		VehementModel.set_charged(tank, false)
+	if id == "pulse":
+		PulseModel.pose(tank, -1.0)
+		PulseModel.set_lit(tank, true)
+	_apply_modifiers()
+
+
+## True when nothing from earlier play is carried (tests/team_intro_test.tscn checks it).
+func is_fresh() -> bool:
+	return charge == 0.0 and marks == 0 and _fast_hits == 0 and _hit_times.is_empty() \
+		and not overcharged and not volley_loaded and speed_marks.is_empty() and active_left == 0.0 \
+		and passive_left == 0.0 and not targeting and pulse_t < 0.0 and not is_guiding() \
+		and not skyguard_up() and not repair_drone_up() and (mine == null or not is_instance_valid(mine))
+
+
 ## Short status for the HUD's Power Play line ("2/4 MARKS", "READY", "3.2 s").
 func get_active_status() -> String:
 	if is_guiding():

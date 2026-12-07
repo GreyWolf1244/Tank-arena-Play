@@ -87,6 +87,7 @@ var _track_scroll := 0.0
 var _paint_color := Color.WHITE
 ## The intro's staged battle: hits land and show, but nobody loses HP.
 var invulnerable := false
+var _respawn_timer: SceneTreeTimer ## pending respawn after a death (reset_for_match cancels it)
 var _barrel_spin := 0.0 ## Ripoff: rotary barrel speed, rad/s
 var _mg_shot := 0
 var _spun_up := false
@@ -412,12 +413,7 @@ func _die(killer: Node) -> void:
 	alive = false
 	_volley_left = 0
 	intent.clear()
-	_body_mat.albedo_color = Color(0.1, 0.1, 0.12) if data.model == "" else Color(0.22, 0.2, 0.19)
-	if _paint_mat != null:
-		_paint_mat.albedo_color = _paint_color * 0.25
-	_trim_mat.emission_enabled = false
-	_trim_mat.albedo_color = Color(0.15, 0.15, 0.18)
-	_accent_mat.emission_enabled = false
+	wreck_visual()
 	var center := global_position + Vector3(0, data.hull_size.y, 0)
 	Effects.flash(get_parent(), center, Color(1.0, 0.55, 0.15), 7.0, 0.6)
 	Effects.flash(get_parent(), center, Color(1.0, 0.9, 0.6), 3.5, 0.3)
@@ -425,12 +421,27 @@ func _die(killer: Node) -> void:
 	destroyed.emit()
 	Events.tank_destroyed.emit(self, killer)
 	if respawn_delay > 0.0:
-		get_tree().create_timer(respawn_delay).timeout.connect(_respawn)
+		# Paused with the match (cinematics pause it), so no respawn lands mid-cinematic.
+		_respawn_timer = get_tree().create_timer(respawn_delay, false)
+		_respawn_timer.timeout.connect(_respawn)
+
+
+## Burnt-out look only (no events): _die uses it, and cinematics use it on staged props.
+func wreck_visual() -> void:
+	_body_mat.albedo_color = Color(0.1, 0.1, 0.12) if data.model == "" else Color(0.22, 0.2, 0.19)
+	if _paint_mat != null:
+		_paint_mat.albedo_color = _paint_color * 0.25
+	_trim_mat.emission_enabled = false
+	_trim_mat.albedo_color = Color(0.15, 0.15, 0.18)
+	_accent_mat.emission_enabled = false
 
 
 ## Puts the tank back at its spawn, full and fresh, without the respawn events (used when the
 ## intro's staged battle hands over to the real match).
 func reset_for_match() -> void:
+	if _respawn_timer != null and _respawn_timer.timeout.is_connected(_respawn):
+		_respawn_timer.timeout.disconnect(_respawn)
+	_respawn_timer = null
 	global_transform = _spawn_transform
 	_yaw = _spawn_transform.basis.get_euler().y
 	_up = Vector3.UP
@@ -447,6 +458,12 @@ func reset_for_match() -> void:
 	invulnerable = false
 	intent.clear()
 	_apply_colors()
+	set_ghost(false)
+	visible = true
+	shot_mult = 1.0
+	_barrel_spin = 0.0
+	_spun_up = false
+	_engine_rev = 0.0
 	dispersion = deg_to_rad(data.base_dispersion)
 	if kit != null:
 		kit._on_destroyed()
@@ -455,6 +472,7 @@ func reset_for_match() -> void:
 
 
 func _respawn() -> void:
+	_respawn_timer = null
 	global_transform = _spawn_transform
 	_yaw = _spawn_transform.basis.get_euler().y
 	_up = Vector3.UP

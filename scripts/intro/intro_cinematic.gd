@@ -52,6 +52,8 @@ var main: Node ## the match scene (main.gd)
 var arena: Arena
 var player: Tank
 var can_skip := false
+## false when the team intro follows (main.gd): stay paused and black, it takes over from here.
+var hand_over := true
 
 var _t := 0.0
 var _cam: Camera3D
@@ -530,10 +532,15 @@ func _stage_battle() -> void:
 		if n != null and n.visible:
 			n.visible = false
 			_hidden_ui.append(n)
-	for n in [main.camera, main.get_node_or_null("Callouts")]:
+	for n in [main.camera]:
 		if n != null:
 			_paused_nodes.append([n, n.process_mode])
 			n.process_mode = Node.PROCESS_MODE_DISABLED
+	# The staged battle is real tanks shooting real shells: the crew chief stays quiet (it
+	# used to queue lines that played later, or in the middle of the intro).
+	var crew := main.get_node_or_null("Callouts") as Callouts
+	if crew != null:
+		crew.set_muted(true)
 
 
 func _unpause_battle() -> void:
@@ -551,38 +558,46 @@ func _finish() -> void:
 		if is_instance_valid(v):
 			v.stop()
 	get_tree().paused = true
-	# Clear anything still flying, put everyone back at the spawns, give the player control.
-	for n in arena.get_children():
-		if n is Shell or n is Missile:
-			n.queue_free()
-	for n in get_tree().get_nodes_in_group("tanks"):
-		(n as Tank).reset_for_match()
+	# Hand the player's tank back, then clear everything the staged battle left behind (shells,
+	# mines, burns, marks, Power Play charge and counters, scores, stats) and put every tank
+	# back at its spawn (MatchReset).
 	if player != null:
 		var bot := player.get_node_or_null("IntroBot")
 		if bot != null:
+			player.remove_child(bot)
 			bot.queue_free()
 		var pc := player.get_node_or_null("PlayerController")
 		if pc != null:
 			pc.process_mode = Node.PROCESS_MODE_INHERIT
+	MatchReset.reset(main)
 	if main.game != null:
-		var g: MatchState = main.game
-		g.time_left = MatchState.DURATION
-		g.score = [0.0, 0.0]
-		g.kills = [0, 0]
-		g.capture = 0.0
-		g.zone_owner = -1
-		g.kill_feed.clear()
-		g.set_physics_process(true)
-	for e in _paused_nodes:
-		e[0].process_mode = e[1]
-	for n in _hidden_ui:
-		n.visible = true
+		main.game.set_physics_process(true)
+	var crew := main.get_node_or_null("Callouts") as Callouts
+	if crew != null:
+		crew.reset()
+		crew.set_muted(not hand_over)
 	if _arena_sun != null:
 		_arena_sun.light_cull_mask |= GARAGE_LAYER
 	_garage.queue_free()
 	for j in _jets:
 		j.queue_free()
 	_heli.queue_free()
+	if not hand_over:
+		# The team intro starts this frame on its own black screen and does the hand-over.
+		for e in _paused_nodes:
+			e[0].process_mode = e[1]
+		for n in _hidden_ui:
+			n.visible = true
+		_ui.visible = false
+		var tq := create_tween()
+		tq.tween_property(_music, "volume_db", -50.0, 0.4)
+		tq.tween_callback(queue_free)
+		finished.emit()
+		return
+	for e in _paused_nodes:
+		e[0].process_mode = e[1]
+	for n in _hidden_ui:
+		n.visible = true
 	_cam.current = false
 	main.camera.get_active_camera().current = true
 	var tw := create_tween()

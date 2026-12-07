@@ -28,6 +28,9 @@ func _ready() -> void:
 	if not GameConfig.show_loading:
 		for st in steps:
 			st[0].call()
+		if OS.get_environment("TEAMINTRO") == "1": # tests: the team intro without the loading screen
+			await get_tree().process_frame
+			await _run_team_intro()
 		_add_quality()
 		_warm_up_shaders()
 		return
@@ -50,23 +53,43 @@ func _ready() -> void:
 	await _warm_up_shaders()
 	loading.set_progress(1.0, "READY")
 	await loading.wait_full()
-	if OS.get_environment("INTRO") == "0":
+	var team_intro := OS.get_environment("TEAMINTRO") != "0"
+	if OS.get_environment("INTRO") != "0":
+		# The broadcast intro runs with the match paused, then hands over (scripts/intro).
+		Music.stop(0.5)
+		var intro := IntroCinematic.new()
+		intro.name = "Intro"
+		intro.main = self
+		intro.arena = arena
+		intro.player = player
+		intro.hand_over = not team_intro
+		add_child(intro)
+		loading.close()
+		await intro.finished
+	elif not team_intro:
 		get_tree().paused = false
 		loading.close()
 		Music.stop(2.5)
 		_add_quality()
 		return
-	# The broadcast intro runs with the match paused, then hands over (scripts/intro).
-	Music.stop(0.5)
-	var intro := IntroCinematic.new()
-	intro.name = "Intro"
-	intro.main = self
-	intro.arena = arena
-	intro.player = player
-	add_child(intro)
-	loading.close()
-	await intro.finished
+	if team_intro:
+		await _run_team_intro(loading if is_instance_valid(loading) else null)
 	_add_quality()
+
+
+## The team introduction (scripts/intro/team_intro.gd): every match, after the broadcast
+## intro (or straight after loading when that's skipped or off). It can't be skipped.
+func _run_team_intro(loading: LoadingScreen = null) -> void:
+	Music.stop(0.4)
+	var team := TeamIntro.new()
+	team.name = "TeamIntro"
+	team.main = self
+	team.arena = arena
+	team.player = player
+	add_child(team)
+	if loading != null and is_instance_valid(loading) and not loading.is_queued_for_deletion():
+		loading.close()
+	await team.finished
 
 
 func _setup_player() -> void:

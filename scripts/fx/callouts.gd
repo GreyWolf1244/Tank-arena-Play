@@ -35,6 +35,10 @@ var _low_said := false
 var _was_ready := false
 var _zone := -1
 var _said_once := {}
+## Cinematics mute the crew chief (scripts/intro): nothing a staged fight does gets a line.
+var muted := false
+var said := 0 ## lines that got past every check (counted headless too; tests read it)
+var suppressed := 0 ## lines asked for while muted
 
 
 func _ready() -> void:
@@ -66,9 +70,12 @@ func _now() -> float:
 
 
 func say(cat: String) -> void:
+	if muted:
+		suppressed += 1
+		return
 	if not _lines.has(cat) and FALLBACK.has(cat):
 		cat = FALLBACK[cat]
-	if not _lines.has(cat) or DisplayServer.get_name() == "headless":
+	if not _lines.has(cat):
 		return
 	var t := _now()
 	if t - float(_last.get(cat, -999.0)) < float(COOLDOWN.get(cat, 0.0)):
@@ -83,12 +90,37 @@ func say(cat: String) -> void:
 	_last_pick[cat] = i
 	_last[cat] = t
 	var s: AudioStream = arr[i]
+	said += 1
+	if DisplayServer.get_name() == "headless":
+		return
 	_audio.stream = s
 	_audio.play()
 	_busy_until = t + s.get_length() + GAP
 	if cat in END_LINES:
 		Music.duck(s.get_length() + 0.2)
 	spoke.emit(cat, s.get_length())
+
+
+## Mute (or unmute) for a cinematic. Muting cuts off whatever is playing.
+func set_muted(on: bool) -> void:
+	muted = on
+	if on and _audio != null:
+		_audio.stop()
+
+
+## Fresh match start: no line playing, every cooldown and one-off cleared, state re-read from
+## the match as it is now (so handing over doesn't trigger a "ready" or zone line).
+func reset() -> void:
+	if _audio != null:
+		_audio.stop()
+	_last.clear()
+	_last_pick.clear()
+	_said_once.clear()
+	_busy_until = 0.0
+	_last_kill = -99.0
+	_low_said = false
+	_was_ready = player != null and player.alive and player.kit != null and player.kit.is_ready()
+	_zone = game.zone_owner if game != null else -1
 
 
 func _once(cat: String) -> void:
@@ -98,7 +130,7 @@ func _once(cat: String) -> void:
 
 
 func _process(_d: float) -> void:
-	if player == null or game == null or game.over:
+	if player == null or game == null or game.over or muted:
 		return
 	var r := player.alive and player.kit != null and player.kit.is_ready()
 	if r and not _was_ready:
@@ -138,6 +170,8 @@ func _on_hp(hp: int, max_hp: int) -> void:
 
 
 func _on_destroyed(victim: Node, killer: Node) -> void:
+	if game != null and game.over:
+		return
 	if victim == player:
 		say("dead")
 	elif killer == player and victim is Tank and victim.team != player.team:
@@ -149,6 +183,8 @@ func _on_destroyed(victim: Node, killer: Node) -> void:
 
 
 func _on_respawned(tank: Node) -> void:
+	if game != null and game.over:
+		return # a respawn after the final whistle (the outro is running)
 	if tank == player:
 		_low_said = false
 		say("respawn")
