@@ -363,11 +363,17 @@ func apply_hit(damage: int, attacker: Node) -> void:
 		_die(attacker)
 
 
-func heal(amount: int) -> void:
-	if not alive:
-		return
+## Gives HP back, never past max HP. Returns how much was actually restored.
+func heal(amount: int, healer: Node = null) -> int:
+	if not alive or amount <= 0:
+		return 0
+	var before := hp
 	hp = mini(hp + amount, data.max_hp)
-	hp_changed.emit(hp, data.max_hp)
+	var got := hp - before
+	if got > 0:
+		hp_changed.emit(hp, data.max_hp)
+		Events.tank_healed.emit(self, got, healer)
+	return got
 
 
 func _die(killer: Node) -> void:
@@ -591,6 +597,8 @@ func _build() -> void:
 				mats = RipoffModel.build(self, visual, tvis, gvis)
 			"duo":
 				mats = DuoModel.build(self, visual, tvis, gvis)
+			"pulse":
+				mats = PulseModel.build(self, visual, tvis, gvis)
 		_body_mat = mats.body
 		_trim_mat = mats.trim
 		_accent_mat = mats.accent

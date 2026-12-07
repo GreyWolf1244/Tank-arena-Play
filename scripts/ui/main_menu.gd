@@ -6,6 +6,7 @@ extends Control
 const CYAN := Color(0.3, 0.9, 1.0)
 const PANEL := Color(0.08, 0.11, 0.18, 0.92)
 const TANK_BLURB := {
+	"pulse": "Support, 1400 HP.  And the backup has arrived: charges over time and faster with hits; F raises the two canisters, they spin up and slam down, and a healing pulse gives every ally within 28 m up to 500 HP.  The backup has backup: below 50% HP a repair drone flies out and heals you 45 HP a second for 6 s (10 s cooldown after it leaves).",
 	"duo": "Striker, 1600 HP.  Death from the sky: after 10 hits, F calls in the Skyguard attack helicopter: it strafes every enemy on a flyby, then hoses one with its machine gun for 4 s and flies out.  You can't hide: every hit marks that enemy for 1 s on your whole team's screens, and marked enemies take 1.5x from the Skyguard.",
 	"ripoff": "Light, 1000 HP. Minigun: 50-round belt, 0.08 s per round, 10 s belt reload.  Controlled Destruction: hits charge it; F calls in a missile you steer yourself (1000 dmg), and your whole team sees every enemy until it blows.  Fast as what?: below 80% HP, 3 hits give +30% top speed for 5 s.",
 	"commander": "Heavy/Assault, 1800 HP.  Eat This: charges over time and faster with hits; F loads a volley, and your next shot fires three shells.  Who needs a bullseye?: land 3 hits within 7 s and six HE rockets (90 each) launch from the roof pods.",
@@ -93,20 +94,22 @@ func _build() -> void:
 	# Tank list, left side.
 	var list := VBoxContainer.new()
 	list.position = Vector2(48, 150)
-	list.add_theme_constant_override("separation", 10)
+	# Seven tanks and up: slimmer cards so the list still clears the controls hint.
+	var crowded := _tanks.size() >= 7
+	list.add_theme_constant_override("separation", 7 if crowded else 10)
 	add_child(list)
 	list.add_child(_heading("YOUR TANKS"))
 	for i in _tanks.size():
 		var d := _tanks[i]
-		var b := _card_button("%s\n%s" % [d.display_name.to_upper(), d.role], d.body_color, Vector2(270, 66))
+		var b := _card_button("%s\n%s" % [d.display_name.to_upper(), d.role], d.body_color, Vector2(270, 56 if crowded else 66))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.add_theme_font_size_override("font_size", 18)
 		b.pressed.connect(_select_tank.bind(i))
 		list.add_child(b)
 		_tank_buttons.append(b)
-	var soon := _card_button("MORE TANKS\ncoming soon", Color(0.5, 0.5, 0.55), Vector2(270, 66))
+	var soon := _card_button("MORE TANKS  coming soon" if crowded else "MORE TANKS\ncoming soon", Color(0.5, 0.5, 0.55), Vector2(270, 38 if crowded else 66))
 	soon.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	soon.add_theme_font_size_override("font_size", 18)
+	soon.add_theme_font_size_override("font_size", 15 if crowded else 18)
 	soon.disabled = true
 	soon.modulate = Color(1, 1, 1, 0.45)
 	list.add_child(soon)

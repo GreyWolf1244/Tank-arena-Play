@@ -7,3 +7,5 @@ signal shot_fired(tank: Node)
 signal tank_destroyed(tank: Node, killer: Node)
 signal tank_respawned(tank: Node)
 signal ability_used(tank: Node, ability_name: String)
+## A tank got HP back (Pulse's healing pulse or its repair drone). amount = HP actually restored.
+signal tank_healed(tank: Node, amount: int, healer: Node)

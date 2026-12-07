@@ -278,7 +278,32 @@ def numbers(cell=128):
     print("wrote numbers.png")
 
 
+def pulse_textures():
+    """Pulse (support): white hull with teal-green bands and dark grey panels, plus the
+    side emblem: a green medical cross and PULSE in dark letters (alpha)."""
+    camo(np.array([0.05, 0.62, 0.48]), "camo_pulse.jpg", base=(0.97, 0.97, 0.96), white=(0.13, 0.14, 0.15), seed=71)
+    w, h = 640, 192
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    cx, cy, a, b = 92, 96, 76, 26  # cross centre, arm half-length, arm half-width
+    dark = (22, 24, 26, 255)
+    green = (40, 205, 110, 255)
+    d.rectangle([cx - a - 7, cy - b - 7, cx + a + 7, cy + b + 7], fill=dark)
+    d.rectangle([cx - b - 7, cy - a - 7, cx + b + 7, cy + a + 7], fill=dark)
+    d.rectangle([cx - a, cy - b, cx + a, cy + b], fill=green)
+    d.rectangle([cx - b, cy - a, cx + b, cy + a], fill=green)
+    font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 120)
+    bb = d.textbbox((0, 0), "PULSE", font=font)
+    d.text((190 - bb[0], cy - (bb[3] - bb[1]) / 2 - bb[1]), "PULSE", font=font, fill=dark)
+    img.save(os.path.join(OUT, "emblem_pulse.png"))
+    print("wrote emblem_pulse.png")
+
+
 if __name__ == "__main__":
+    import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "pulse":
+        pulse_textures()
+        sys.exit(0)
     camo(np.array([0.09, 0.23, 0.62]), "camo_blue.jpg")
     camo(np.array([0.7, 0.1, 0.08]), "camo_red.jpg")
     panel_normal()

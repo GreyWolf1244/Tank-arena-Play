@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="TankData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/tank/tank_data.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+display_name = "Pulse"
+role = "Support"
+hull_size = Vector3(3.8, 1.15, 7.0)
+turret_size = Vector3(2.8, 0.84, 3.6)
+turret_offset_z = 0.3
+barrel_length = 4.8
+barrel_radius = 0.19
+body_color = Color(0.1, 0.78, 0.55, 1)
+model = "pulse"
+gun_pivot = Vector3(0, 0.46, -1.75)
+max_hp = 1400
+forward_speed = 16.67
+reverse_speed = 7.5
+acceleration = 14.0
+hull_turn_rate = 50.0
+turret_traverse = 52.0
+gun_elevation = 16.0
+gun_depression = 8.0
+reload_time = 2.0
+shell_damage = 150
+shell_penetration = 200.0
+shell_caliber = 100.0
+shell_speed = 290.0
+base_dispersion = 0.34
+aim_time = 2.0
+move_bloom = 1.5
+traverse_bloom = 1.0
+armor_hull_front = 125.0
+armor_hull_lower = 100.0
+armor_hull_side = 80.0
+armor_hull_rear = 50.0
+armor_hull_roof = 30.0
+armor_turret_front = 190.0
+armor_turret_side = 105.0
+armor_turret_rear = 65.0
+armor_turret_roof = 30.0

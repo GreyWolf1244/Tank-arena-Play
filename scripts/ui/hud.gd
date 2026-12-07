@@ -26,6 +26,7 @@ var _callout := ""
 var _callout_color := Color.WHITE
 var _callout_time := 0.0
 var _hit_flash := 0.0
+var _heal_flash := {} ## tank id -> engine-clock second it was last healed (green plate flash)
 var _respawn_at := 0.0
 
 
@@ -43,6 +44,10 @@ func _ready() -> void:
 	add_child(_canvas)
 	Events.shell_hit.connect(_on_shell_hit)
 	Events.tank_destroyed.connect(_on_tank_destroyed)
+	Events.tank_healed.connect(func(t: Node, amount: int, healer: Node) -> void:
+		_heal_flash[t.get_instance_id()] = Time.get_ticks_msec() / 1000.0
+		if t == tank and amount > 0 and healer != tank: # an ally's Pulse patched you up
+			_set_callout("BACKUP ARRIVED  +%d HP" % amount, Color(0.35, 1.0, 0.5)))
 
 
 func _process(delta: float) -> void:
@@ -270,6 +275,10 @@ func _draw_status(size: Vector2) -> void:
 	_canvas.draw_rect(hp_rect, Color(1, 1, 1, 0.12))
 	var hp_col := GREEN if frac > 0.5 else (YELLOW if frac > 0.25 else RED)
 	_canvas.draw_rect(Rect2(hp_rect.position, Vector2(310 * frac, 16)), hp_col)
+	var hf: float = 1.0 - (Time.get_ticks_msec() / 1000.0 - float(_heal_flash.get(tank.get_instance_id(), -9.0))) / 0.9
+	if hf > 0.0: # just healed: the bar glows green for a moment
+		_canvas.draw_rect(hp_rect.grow(3.0), Color(0.35, 1.0, 0.5, 0.8 * hf), false, 2.0)
+		_canvas.draw_rect(Rect2(hp_rect.position, Vector2(310 * frac, 16)), Color(0.6, 1.0, 0.7, 0.45 * hf))
 	_text(origin + Vector2(4, 56), "HP %d / %d     %d km/h" % [tank.hp, d.max_hp, int(absf(tank.current_speed) * 3.6)], 16, Color.WHITE)
 
 	# Reload + ability, bottom center.
@@ -437,6 +446,11 @@ func _draw_health_plate(t: Tank, p: Vector2, d: float) -> void:
 		var fill := col if frac > 0.3 else col.lerp(Color(1.0, 0.25, 0.2), 0.6)
 		_skew_rect(x0, y0, bw * frac, bh, sk, fill)
 		_skew_rect(x0, y0, bw * frac, bh * 0.35, sk * 0.35, Color(1, 1, 1, 0.28))
+	# Just healed: a green glow over the bar that fades out.
+	var hf: float = 1.0 - (now - float(_heal_flash.get(id, -9.0))) / 0.9
+	if hf > 0.0:
+		_skew_rect(x0 - tab - 5.0, y0 - 4.0, bw + tab + 10.0, bh + 8.0, sk, Color(0.3, 1.0, 0.45, 0.35 * hf))
+		_skew_rect(x0, y0, bw * frac, bh, sk, Color(0.55, 1.0, 0.65, 0.6 * hf))
 	# segment ticks every 250 HP
 	var seg := 250.0 / float(t.data.max_hp)
 	var s := seg

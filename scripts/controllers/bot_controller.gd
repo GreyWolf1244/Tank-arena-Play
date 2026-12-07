@@ -293,6 +293,8 @@ func _move(delta: float) -> void:
 		if _reverse_t <= 0.0:
 			_repath = 0.0
 		return
+	if _heal_run(delta):
+		return
 	match state:
 		State.CAPTURE:
 			if game != null and game.is_tdm():
@@ -339,7 +341,9 @@ func _move(delta: float) -> void:
 			if _cover != Vector3.INF and _flat(tank.global_position).distance_to(_cover) > 2.5:
 				_go(_cover, 1.0)
 			elif _cover != Vector3.INF:
-				_hold(threat if threat != Vector3.INF else _enemy_home())
+				# In cover: face the threat and rock back and forth a little instead of parking.
+				_face(threat if threat != Vector3.INF else _enemy_home())
+				tank.intent.throttle = 0.28 * signf(sin(_retreat_t * 2.4) + 0.001)
 			else:
 				_go(_home(), 1.0)
 	_check_stuck(delta)
@@ -560,7 +564,44 @@ func _want_ability() -> bool:
 			return true # the guided missile finds its own way
 		"duo":
 			return true # the Skyguard finds its own targets
+		"pulse":
+			# Only when the pulse would really help: 400+ HP of healing to hand out, or a
+			# teammate in range is in trouble.
+			if tank.kit.heal_value() >= 400:
+				return true
+			for a in tank.kit.allies_in_heal_range():
+				if float(a.hp) / float(a.data.max_hp) < 0.4:
+					return true
+			return false
 	return false
+
+
+## Pulse with its Power Play ready: drive toward a hurt teammate who's out of pulse range.
+## Returns false when there's nobody worth the trip (the normal state machine moves us then).
+func _heal_run(delta: float) -> bool:
+	if tank.kit == null or tank.kit.id != "pulse" or not tank.kit.is_ready():
+		return false
+	if state == State.FIGHT or state == State.RETREAT:
+		return false
+	var best: Tank = null
+	var best_s := INF
+	for n in get_tree().get_nodes_in_group("tanks"):
+		var t := n as Tank
+		if t == tank or not t.alive or t.team != tank.team:
+			continue
+		var missing := t.data.max_hp - t.hp
+		var d := tank.global_position.distance_to(t.global_position)
+		if missing < 350 or d < AbilityKit.HEAL_RADIUS * 0.6 or d > 100.0:
+			continue
+		var sc := d / float(missing)
+		if sc < best_s:
+			best_s = sc
+			best = t
+	if best == null:
+		return false
+	_go(best.global_position, 1.0)
+	_check_stuck(delta)
+	return true
 
 
 func get_state_name() -> String:

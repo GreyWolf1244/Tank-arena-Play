@@ -5,6 +5,9 @@ extends RefCounted
 ##    turret and a ring of sparks
 ##  - Duo: a salvo of signal flares that climb into the sky trailing smoke, calling the
 ##    Skyguard in
+##  - Pulse: the pillar and sparks in green as the canisters rise; the ground ring waits for the
+##    slam (heal_pulse): a bright green ring that races out to the heal radius, a softer second
+##    ring and a ground glow disc, plus green motes thrown up
 ## No shaders: unshaded/additive StandardMaterial3D and CPUParticles3D, all short-lived.
 
 const COLORS := {
@@ -14,6 +17,7 @@ const COLORS := {
 	"commander": Color(1.0, 0.62, 0.15),
 	"ripoff": Color(1.0, 0.42, 0.1),
 	"duo": Color(0.3, 0.62, 1.0),
+	"pulse": Color(0.25, 1.0, 0.45),
 }
 
 static var _ring_mesh: TorusMesh
@@ -30,8 +34,12 @@ static func activate(tank: Tank, id: String) -> void:
 	var parent := tank.get_parent()
 	var col: Color = COLORS.get(id, Color(1, 0.8, 0.4))
 	var base := tank.global_position + Vector3(0, 0.15, 0)
-	_ring(parent, base, col, 14.0, 0.7)
-	_ring(parent, base + Vector3(0, 0.1, 0), col.lerp(Color.WHITE, 0.6), 7.0, 0.4)
+	if id == "pulse":
+		# The ring goes out with the heal, when the canisters slam down (heal_pulse).
+		Sfx.play_at(parent, Sfx.CANISTER_RISE, tank.turret.global_position, -2.0, 0.8, 14.0, 160.0)
+	else:
+		_ring(parent, base, col, 14.0, 0.7)
+		_ring(parent, base + Vector3(0, 0.1, 0), col.lerp(Color.WHITE, 0.6), 7.0, 0.4)
 	_pillar(parent, tank.get_center() + Vector3(0, 1.0, 0), col)
 	_sparks(parent, tank.get_center() + Vector3(0, 0.8, 0), col)
 	if id == "duo":
@@ -130,6 +138,45 @@ static func _sparks(parent: Node, pos: Vector3, col: Color) -> void:
 	p.global_position = pos
 	p.emitting = true
 	p.finished.connect(p.queue_free)
+
+
+# ---------------------------------------------------------------- Pulse: healing pulse
+
+static var _disc_mesh: CylinderMesh
+
+
+static func heal_pulse(tank: Tank, radius: float) -> void:
+	if tank == null or not tank.is_inside_tree():
+		return
+	var parent := tank.get_parent()
+	var col: Color = COLORS["pulse"]
+	var base := tank.global_position + Vector3(0, 0.2, 0)
+	_ring(parent, base, col, radius, 0.9)
+	_ring(parent, base + Vector3(0, 0.08, 0), col.lerp(Color.WHITE, 0.55), radius * 0.62, 0.7)
+	_ring(parent, base + Vector3(0, 0.04, 0), col, radius * 0.35, 0.5)
+	# A faint glow disc on the ground that grows with the rings.
+	if _disc_mesh == null:
+		_disc_mesh = CylinderMesh.new()
+		_disc_mesh.top_radius = 1.0
+		_disc_mesh.bottom_radius = 1.0
+		_disc_mesh.height = 0.02
+		_disc_mesh.radial_segments = 40
+		_disc_mesh.rings = 1
+	var disc := MeshInstance3D.new()
+	disc.mesh = _disc_mesh
+	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var dm := _add_mat(col, 0.16)
+	disc.material_override = dm
+	parent.add_child(disc)
+	disc.global_position = base
+	disc.scale = Vector3(1.5, 1.0, 1.5)
+	var tw := disc.create_tween().set_parallel(true)
+	tw.tween_property(disc, "scale", Vector3(radius, 1.0, radius), 0.9).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(dm, "albedo_color:a", 0.0, 0.9).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(disc.queue_free)
+	_sparks(parent, tank.turret.global_transform * Vector3(0, 1.0, 1.1), col)
+	Effects.flash(parent, tank.turret.global_transform * Vector3(0, 1.0, 1.1), Color(0.5, 1.0, 0.6, 0.7), 2.2, 0.3)
+	Sfx.play_at(parent, Sfx.HEAL_PULSE, base, 2.0, 0.85, 22.0, 220.0)
 
 
 # ---------------------------------------------------------------- Duo: signal flares

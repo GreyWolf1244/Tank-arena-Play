@@ -96,17 +96,33 @@ func _setup_player() -> void:
 	player.add_child(pc)
 
 
+var _red_start := -1 ## first tank (index into TANKS) of the red line-up this match
+
+
 ## Bot i of 9: 0-3 are blue teammates, 4-8 red. They cycle through the tank list (blue starts
-## after the player's tank), each with a role.
+## after the player's tank), each with a role. Tests can set BOT_TANKS=id,id,... (9 ids, blue
+## first) to pick them.
 func _setup_bot(i: int) -> void:
 	var n := GameConfig.TANKS.size()
+	var forced := OS.get_environment("BOT_TANKS").split(",", false)
+	if forced.size() == 9:
+		var path := "res://data/tanks/%s.tres" % forced[i]
+		if i < 4:
+			_spawn_bot(path, GameConfig.BOT_ROLES[i], 0, [0, 1, 3, 4][i], 2 + i)
+		else:
+			_spawn_bot(path, GameConfig.BOT_ROLES[i - 4], 1, i - 4, 6 + i - 4)
+		return
 	if i < 4:
 		var blue_slots := [0, 1, 3, 4]
 		var start := maxi(GameConfig.TANKS.find(GameConfig.tank_path), 0) + 1
 		_spawn_bot(GameConfig.TANKS[(start + i) % n], GameConfig.BOT_ROLES[i], 0, blue_slots[i], 2 + i)
 	else:
+		# Red takes five tanks in list order from a random start each match, so every tank
+		# (the roster outgrew five) turns up on the other side too.
 		var k := i - 4
-		_spawn_bot(GameConfig.TANKS[k % n], GameConfig.BOT_ROLES[k], 1, k, 6 + k)
+		if _red_start < 0:
+			_red_start = randi() % n
+		_spawn_bot(GameConfig.TANKS[(_red_start + k) % n], GameConfig.BOT_ROLES[k], 1, k, 6 + k)
 
 
 func _setup_ui() -> void:

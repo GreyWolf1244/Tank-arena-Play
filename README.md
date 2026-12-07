@@ -50,6 +50,12 @@ HP 1600, damage 200, reload 2.5 s, top speed 65 km/h (Daniel's numbers). Hark's 
 - **Power Play: Death from the sky.** Enabled at 10 penetrating hits (hits while the Skyguard is up don't count; the count carries over a death, Hark's call). F calls in the Skyguard attack helicopter (800 HP, 120 km/h, 120°/s turn, from its card): it comes over the wall behind you, strafes every enemy on a flyby with cannon rounds (35 each, 340 mm pen), then hoses one enemy with its machine gun for 4 s (18 a round, 300 mm pen, 12 a second); about 96% of its armour hits penetrate, even on Commanders and climbs out. Enemy shells can shoot it down.
 - **Perk: You can't hide.** Any hit from your gun marks that enemy for 1 s on your whole team's screens, through walls; marked enemies take 1.5x from the Skyguard. Test: `tests/duo_test.tscn`.
 
+### Pulse (support/medic)
+*"Pinned down? Need an assist? Well, the backup has ARRIVED!"* The game's first support tank.
+HP 1400, damage 150, reload 2 s, top speed 60 km/h (Daniel's numbers). Hark's picks: pen 200 mm, hull armour 125/80/50, turret 190/105/65, roofs 30 mm, hull turn 50°/s, traverse 52°/s. White with teal-green bands and dark grey panels, 12 on the flanks, nose and turret, a green cross with PULSE on the skirts, blue headlights, one sensor box on the turret and two healing canisters sitting flush in the turret bustle.
+- **Power Play: And the backup has arrived** (charges over 22 s, faster with hits: each hit adds its damage / 1000). F raises the canisters: they climb out spinning with glowing green bands (0.95 s), hover at full spin (0.5 s), then slam back down, and a green healing ring races out along the ground: every ally within 28 m gets up to 500 HP back (never past max HP) with a green "+500" and a green flash on their health plate. It heals allies only; Pulse itself has the perk. Bots fire it when it would restore 400+ HP or a teammate in range is under 40%, and drive toward hurt teammates while it's ready.
+- **Perk: The backup has backup.** Below 50% HP a small repair drone lifts out of the bustle, hovers over Pulse and plays a green repair beam on the hull: 45 HP a second for 6 s (270 HP). The 10 s cooldown starts when the drone leaves. Test: `tests/pulse_test.tscn` (SHOTS=1 for stills, DRONE_SHOT=1 for the drone, MOVIE=1 with --write-movie for the Power Play).
+
 ## Controls
 | Input | Action |
 |---|---|
@@ -96,11 +102,11 @@ audio/SOURCES.md            every sound's source and license
 ## Running locally
 Open the folder in Godot 4.7 and press Play. Headless armor test:
 `godot --headless --path . res://tests/smoke_test.tscn`
-Headless bot match: `godot --headless --path . res://tests/bot_sim.tscn` (prints states as `FIGHT/<tactic>` and how many tanks sat still 4+ s as `parked`).
+Headless bot match: `godot --headless --path . res://tests/bot_sim.tscn` (prints states as `FIGHT/<tactic>` and how many tanks sat still 4+ s as `parked`, plus Pulse heals). `BOT_TANKS=id,id,...` (9 ids, the 4 blue bots first) picks the bots' tanks. In a normal match the red team takes five tanks in list order from a random start, so every tank shows up on both sides.
 
 **Bot fighting (2026-12-05).** Once engaged, a bot remembers its enemy for 6 s after losing sight and picks a tactic every think tick: PEEK (roll out to the last spot it had a shot from, settle, fire), HIDE (reloading or outnumbered: drive to a nearby spot the enemy can't see, found by sampling 30 points and raycasting), STRAFE (clip guns like Ripoff and HAMR-9 keep sliding sideways at fighting range), PUSH (finish a weak enemy, or drive into a zone its team doesn't own while shooting). Low HP retreats into cover instead of running home. In the zone they keep moving between spots instead of parking. Each bot rolls its own aggression.
 
-**Power Play effects.** `scripts/fx/power_play_fx.gd`: every Power Play fires a ground shockwave ring and a light pillar in the tank's colour plus sparks. The Duo also launches 8 signal flares that climb and arc over trailing smoke (one CPUParticles3D per flare). Render with `tests/powerplay_shot.tscn` (`TANK=<id>` for the ring close-up).
+**Power Play effects.** `scripts/fx/power_play_fx.gd`: every Power Play fires a ground shockwave ring and a light pillar in the tank's colour plus sparks (Pulse saves its ring for the heal, when the canisters slam down). The Duo also launches 8 signal flares that climb and arc over trailing smoke (one CPUParticles3D per flare). Render with `tests/powerplay_shot.tscn` (`TANK=<id>` for the ring close-up).
 
 ## Milestones
 1. ~~Setup: project, repo, web build~~

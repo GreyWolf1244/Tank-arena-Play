@@ -43,6 +43,14 @@ extends Node
 ##              rockets don't count toward the next volley of rockets. The pods then reload for
 ##              12 s (Hark's balance call).
 ##
+##   Pulse      And the backup has arrived: charges over time (22 s) and faster with hits (damage
+##              dealt, like Commander). F raises the two canisters (PulseModel.pose): they climb out
+##              spinning, hover, then slam down at PulseModel.PULSE_AT and a healing pulse gives
+##              every ally within HEAL_RADIUS up to HEAL_AMOUNT HP (never past max HP). Allies
+##              only: Pulse itself is covered by the perk (Hark's call).
+##              The backup has backup: below 50% HP a RepairDrone flies out and heals Pulse
+##              DRONE_HEAL_RATE HP/s for REPAIR_TIME s; the 10 s cooldown starts when it leaves.
+##
 ## Power Plays that charge over time use charge_time; mark-based ones fill `charge` from marks.
 ## Drone rounds (info.source == "drone") don't earn marks.
 
@@ -53,7 +61,14 @@ const INFO := {
 	"commander": ["Eat This", "Who needs a bullseye?", 25.0],
 	"ripoff": ["Controlled Destruction", "Fast as what?", 0.0],
 	"duo": ["Death from the sky", "You can't hide", 0.0],
+	"pulse": ["And the backup has arrived", "The backup has backup", 22.0],
 }
+const HEAL_AMOUNT := 500 ## Daniel's doc
+const HEAL_RADIUS := 28.0 ## Hark's pick
+const REPAIR_HP := 0.5 ## Daniel's doc: the drone comes out below 50% HP
+const REPAIR_TIME := 6.0 ## Hark's pick
+const REPAIR_RATE := 45.0 ## Hark's pick: HP per second while the drone works (270 a sortie)
+const REPAIR_COOLDOWN := 10.0 ## Daniel's doc; counts from when the drone leaves
 const DUO_HITS := 10
 const MARK_TIME := 1.0
 const MARK_BONUS := 1.5
@@ -132,6 +147,9 @@ var _clock := 0.0
 var guiding: GuidedMissile ## Ripoff: the missile this tank is flying
 var _fast_hits := 0
 var skyguard: Skyguard ## Duo: the helicopter while it's up
+var pulse_t := -1.0 ## Pulse: seconds into the canister animation (-1 = idle)
+var _pulse_fired := false
+var repair_drone: RepairDrone ## Pulse: the perk's drone while it's out
 
 
 func _ready() -> void:
@@ -197,6 +215,8 @@ func _physics_process(delta: float) -> void:
 	_clock += delta
 	if tank.intent.ability and is_ready():
 		_activate()
+	if pulse_t >= 0.0:
+		_tick_pulse(delta)
 	active_left = maxf(active_left - delta, 0.0)
 	if targeting:
 		_tick_targeting()
@@ -235,6 +255,10 @@ func _activate() -> void:
 		"duo":
 			marks = 0
 			_call_skyguard()
+		"pulse":
+			pulse_t = 0.0
+			_pulse_fired = false
+			active_left = PulseModel.ANIM_END
 	PowerPlayFx.activate(tank, id)
 	Events.ability_used.emit(tank, active_name)
 
@@ -326,6 +350,68 @@ func _launch(t: Tank) -> void:
 		m.global_position = pod
 	if not tank.is_player:
 		Events.ability_used.emit(tank, active_name)
+
+
+## And the backup has arrived: canisters up, spin, slam, heal.
+func _tick_pulse(delta: float) -> void:
+	pulse_t += delta
+	PulseModel.pose(tank, pulse_t)
+	if not _pulse_fired and pulse_t >= PulseModel.PULSE_AT:
+		_pulse_fired = true
+		_heal_pulse()
+	if pulse_t >= PulseModel.ANIM_END:
+		pulse_t = -1.0
+		PulseModel.pose(tank, -1.0)
+
+
+## The healing pulse itself: every living ally in range (not Pulse) gets up to HEAL_AMOUNT.
+func _heal_pulse() -> void:
+	PowerPlayFx.heal_pulse(tank, HEAL_RADIUS)
+	for t in allies_in_heal_range():
+		var got := t.heal(HEAL_AMOUNT, tank)
+		if got > 0:
+			Effects.floating_text(t.get_parent(), t.get_center() + Vector3(0, 1.2, 0), "+%d" % got, Color(0.35, 1.0, 0.5), 110)
+			Effects.flash(t.get_parent(), t.get_center(), Color(0.3, 1.0, 0.5, 0.55), 5.0, 0.45)
+
+
+func allies_in_heal_range() -> Array[Tank]:
+	var out: Array[Tank] = []
+	for n in tank.get_tree().get_nodes_in_group("tanks"):
+		var t := n as Tank
+		if t == tank or not t.alive or t.team != tank.team:
+			continue
+		if t.global_position.distance_to(tank.global_position) <= HEAL_RADIUS:
+			out.append(t)
+	return out
+
+
+## How much HP a pulse right now would actually restore (bots use it to decide).
+func heal_value() -> int:
+	var v := 0
+	for t in allies_in_heal_range():
+		v += mini(HEAL_AMOUNT, t.data.max_hp - t.hp)
+	return v
+
+
+## The Backup has backup: the repair drone flies out of the bustle.
+func _deploy_repair_drone() -> void:
+	var d := RepairDrone.new()
+	d.owner_tank = tank
+	d.lifetime = REPAIR_TIME
+	d.rate = REPAIR_RATE
+	tank.get_parent().add_child(d)
+	d.global_position = tank.turret.global_transform * Vector3(0, 1.2, 1.1)
+	Sfx.play_at(tank.get_parent(), Sfx.HEAL_PULSE, d.global_position, -9.0, 1.6, 10.0, 90.0)
+	repair_drone = d
+	d.finished.connect(func() -> void:
+		passive_cooldown = REPAIR_COOLDOWN
+		passive_left = 0.0)
+	passive_left = REPAIR_TIME
+	Events.ability_used.emit(tank, passive_name)
+
+
+func repair_drone_up() -> bool:
+	return repair_drone != null and is_instance_valid(repair_drone) and not repair_drone.is_queued_for_deletion() and not repair_drone.leaving
 
 
 ## Death from the sky: the Skyguard comes in over the wall behind the Duo.
@@ -439,6 +525,12 @@ func _tick_passive(delta: float) -> void:
 		"ripoff":
 			if tank.hp > tank.data.max_hp * FAST_HP:
 				_fast_hits = 0
+		"pulse":
+			if repair_drone_up():
+				passive_cooldown = REPAIR_COOLDOWN # holds until the drone leaves
+				passive_left = maxf(repair_drone.lifetime - repair_drone.life, 0.0)
+			elif passive_cooldown <= 0.0 and tank.hp < tank.data.max_hp * REPAIR_HP:
+				_deploy_repair_drone()
 		"wasp":
 			for i in range(speed_marks.size() - 1, -1, -1):
 				speed_marks[i] -= delta
@@ -553,12 +645,20 @@ func _on_destroyed() -> void:
 		charge = 0.0
 	speed_marks.clear()
 	volley_loaded = false
+	if id == "pulse":
+		pulse_t = -1.0
+		PulseModel.set_lit(tank, false)
+	if repair_drone_up():
+		repair_drone.leave()
 	_hit_times.clear()
 	_apply_modifiers()
 
 
 func _on_respawned() -> void:
 	passive_used = false
+	if id == "pulse":
+		PulseModel.set_lit(tank, true)
+		passive_cooldown = 0.0
 	if id != "duo":
 		marks = 0
 		charge = 0.0
@@ -568,6 +668,8 @@ func _on_respawned() -> void:
 func get_active_status() -> String:
 	if is_guiding():
 		return "STEERING  %.0f s" % ceil(GuidedMissile.MAX_LIFE - guiding._life)
+	if pulse_t >= 0.0:
+		return "BACKUP INBOUND"
 	if targeting:
 		return ("LOCKED - FIRE!" if locked != null else "AIM AT A TARGET") + "  %.0f s" % ceil(active_left)
 	if active_left > 0.0:
@@ -579,7 +681,7 @@ func get_active_status() -> String:
 	if skyguard_up():
 		return "SKYGUARD INBOUND"
 	if uses_marks():
-		return "%d/%d %s" % [marks, mark_goal(), "KILLS" if id == "duo" else ("HITS" if id == "hamr-9" else "MARKS")]
+		return "%d/%d %s" % [marks, mark_goal(), "HITS" if id == "duo" else ("HITS" if id == "hamr-9" else "MARKS")]
 	return "%d%%" % int(charge * 100.0)
 
 
@@ -588,6 +690,12 @@ func get_passive_status() -> String:
 		return "%d/%d MARKS" % [speed_marks.size(), SPEED_MARKS] + ("  %.0f s" % ceil(passive_left) if passive_left > 0.0 else "")
 	if id == "duo":
 		return "TARGET MARKED" if passive_left > 0.0 else "hits mark enemies"
+	if id == "pulse":
+		if repair_drone_up():
+			return "DRONE REPAIRING  %.0f s" % ceil(passive_left)
+		if passive_cooldown > 0.0:
+			return "drone back in %ds" % int(ceil(passive_cooldown))
+		return "below 50% HP"
 	if id == "ripoff":
 		if passive_left > 0.0:
 			return "+30%% SPEED  %.0f s" % ceil(passive_left)

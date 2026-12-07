@@ -38,3 +38,7 @@ sfx_jet_flyby.ogg, sfx_heli_loop.ogg and sfx_garage_door.ogg are synthesised fro
 - `chaingun_shot.ogg`: the first round of "autocannon 20MM" by DennisH18 (https://pixabay.com/sound-effects/film-special-effects-autocannon-20mm-143113/), trimmed to 0.78 s with a fade, normalised to -14 LUFS. Played per round at a slightly raised pitch. Pixabay Content License.
 - `chaingun_spindown.ogg`: "minigun_Overheat" from freesound_community on Pixabay (https://pixabay.com/sound-effects/search/minigun/, item 84899), faded, -18 LUFS. Plays when the barrels wind down after a burst. Pixabay Content License.
 | music/boot.ogg | Cinematic Action Rock Trailer Intro (0:37), the boot trailer before the garage | Loka_music (Andrey Yefremov) | https://pixabay.com/music/hard-rock-cinematic-action-rock-trailer-intro-626289/ | Pixabay Content License; YouTube Content ID registered (certificate: https://pixabay.com/music/626289/license/) |
+
+## Pulse (2026-12-07)
+- `heal_pulse.ogg`: "forceField_000" from Kenney's Sci-Fi Sounds pack (https://kenney.nl/assets/sci-fi-sounds), mono, -14 LUFS. The healing pulse when the canisters slam down (pitched down a little); also the repair drone launching (pitched up, quieter). CC0.
+- `canister_rise.ogg`: "doorOpen_000" from the same Kenney Sci-Fi Sounds pack, mono, -16 LUFS. The canisters rising out of the turret. CC0.
