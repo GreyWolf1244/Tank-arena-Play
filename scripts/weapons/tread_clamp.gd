@@ -148,6 +148,22 @@ func _latch(t: Tank, at: Vector3) -> void:
 	Effects.floating_text(t.get_parent(), t.get_center() + Vector3(0, 2.0, 0), "CLAMPED", Color(0.45, 0.75, 1.0), 96)
 
 
+## Online client: the latched clamp on a tank the host says is clamped (jaws + arcs only; it
+## frees itself when the host's clamp time runs out, like the host's own).
+static func net_latch(t: Tank) -> void:
+	if t.get_node_or_null(NODE_NAME) != null:
+		return
+	var c := TreadClamp.new()
+	c.net_visual = true
+	c.name = NODE_NAME
+	t.add_child(c)
+	c.target = t
+	c.transform = Transform3D.IDENTITY
+	c._body.queue_free()
+	c._arcs.queue_free()
+	c._build_latched(t)
+
+
 ## Deferred from _latch (not while the physics step is running): move onto the tank.
 func _attach(t: Tank) -> void:
 	if not is_instance_valid(t) or not t.alive:

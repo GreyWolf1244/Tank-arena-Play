@@ -665,7 +665,9 @@ func _host_snapshot() -> void:
 	var e := []
 	for eid in _ents.keys():
 		var n = _ents[eid][0]
-		if not is_instance_valid(n) or n.is_queued_for_deletion():
+		if not is_instance_valid(n) or n.is_queued_for_deletion() or (n is TreadClamp and n.target != null):
+			# A latched clamp stops flying: clients drop the flying copy and build the latched
+			# one on the tank from its clamp status (_apply_status).
 			_ents.erase(eid)
 			continue
 		var p: Vector3 = n.global_position
@@ -884,6 +886,8 @@ func _client_status(list: Array) -> void:
 
 func _apply_status(t: Tank, fl: int, clamped: float, stunned: float, shock: float, cloak: float, emp: float) -> void:
 	t.clamped_left = clamped
+	if clamped > 0.0 and t.alive:
+		TreadClamp.net_latch(t)
 	t.shock = shock
 	if stunned > 0.0 and t.stunned_left <= 0.0:
 		t._start_shock_fx()
