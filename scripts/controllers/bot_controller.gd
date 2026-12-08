@@ -70,6 +70,13 @@ var _reverse_dir := -1.0 ## unstick manoeuvre: -1 backs up, +1 drives forward
 var _wd_pos := Vector3.INF ## park watchdog: where we were at the start of the window
 var _wd_t := 0.0
 var _wd_flip := 1.0
+## A cloaked enemy Ghost vanished in front of us: keep firing at where it was for this long
+## (Hark's pick), then forget it.
+const BLIND_FIRE := 1.2
+var _blind_t := 0.0
+var _blind_at := Vector3.INF
+var _flank_goal := Vector3.INF ## Ghost: where we're sneaking to under the cloak
+var _reveal_ok := false ## Ghost: cloaked and in place behind a target: fire (and decloak)
 
 
 func _ready() -> void:
@@ -84,6 +91,8 @@ func _ready() -> void:
 			_preferred_range = 18.0
 		"light":
 			_preferred_range = 38.0
+		"flanker":
+			_preferred_range = 36.0
 		"striker":
 			_preferred_range = 34.0
 			_angle_offset = deg_to_rad(20.0)
@@ -122,6 +131,9 @@ func reset_plan() -> void:
 	_wd_t = 0.0
 	_react_t = 0.0
 	_foe_t = 0.0
+	_blind_t = 0.0
+	_blind_at = Vector3.INF
+	_flank_goal = Vector3.INF
 	_settle_t = 0.0
 	_backoff_t = 0.0
 	tank.intent.clear()
@@ -136,6 +148,7 @@ func _physics_process(delta: float) -> void:
 	_think -= delta
 	_repath -= delta
 	_foe_t -= delta
+	_blind_t -= delta
 	_tactic_t += delta
 	if _think <= 0.0:
 		_think = _rng.randf_range(0.3, 0.55)
@@ -149,6 +162,17 @@ func _physics_process(delta: float) -> void:
 # ---------------------------------------------------------------- decisions
 
 func _decide() -> void:
+	# A Ghost we were fighting just cloaked: it's gone. Shoot where it was for a moment, then
+	# lose it (no tracking an invisible tank through memory).
+	for t in [target, foe]:
+		if t != null and is_instance_valid(t) and t.is_hidden_from(tank.team):
+			if _blind_t <= 0.0 and t.global_position.distance_to(tank.global_position) < VIEW_RANGE:
+				_blind_t = BLIND_FIRE
+				_blind_at = (_last_seen if _last_seen != Vector3.INF else t.global_position) + Vector3(0, 1.0, 0)
+			if foe == t:
+				foe = null
+			target = null
+			_last_seen = Vector3.INF
 	var prev := target
 	target = _pick_target()
 	if target != null and target != prev and target != foe:
@@ -187,7 +211,7 @@ func _pick_target() -> Tank:
 	var eye := tank.get_sight_position()
 	for n in get_tree().get_nodes_in_group("tanks"):
 		var t := n as Tank
-		if t == tank or not t.alive or t.team == tank.team:
+		if t == tank or not t.alive or t.team == tank.team or t.is_hidden_from(tank.team):
 			continue
 		var d := eye.distance_to(t.get_center())
 		if d > VIEW_RANGE:
@@ -246,7 +270,7 @@ func _visible_enemies() -> int:
 	var eye := tank.get_sight_position()
 	for e in get_tree().get_nodes_in_group("tanks"):
 		var t := e as Tank
-		if t.alive and t.team != tank.team and eye.distance_to(t.get_center()) < 120.0 and _has_los(eye, t.get_center() + Vector3(0, 0.4, 0)):
+		if t.alive and t.team != tank.team and not t.is_hidden_from(tank.team) and eye.distance_to(t.get_center()) < 120.0 and _has_los(eye, t.get_center() + Vector3(0, 0.4, 0)):
 			n += 1
 	return n
 
@@ -320,6 +344,8 @@ func _move(delta: float) -> void:
 			_repath = 0.0
 		return
 	if _heal_run(delta):
+		return
+	if _cloak_run(delta):
 		return
 	match state:
 		State.CAPTURE:
@@ -554,7 +580,7 @@ func _hunt_spot() -> Vector3:
 	var best_d := INF
 	for n in tank.get_tree().get_nodes_in_group("tanks"):
 		var t := n as Tank
-		if t.alive and t.team != tank.team:
+		if t.alive and t.team != tank.team and not t.is_hidden_from(tank.team):
 			var d := t.global_position.distance_squared_to(tank.global_position)
 			if d < best_d:
 				best_d = d
@@ -584,6 +610,14 @@ func _aim_and_fire(delta: float) -> void:
 		it.has_aim = true
 		_react_t -= delta
 		it.fire = _react_t <= 0.0 and _can_fire()
+		if tank.kit != null and tank.kit.is_cloaked() and not _reveal_ok:
+			it.fire = false # Ghost: hold fire under the cloak until it's in place
+	elif _blind_t > 0.0 and _blind_at != Vector3.INF:
+		# Blind fire at the spot an enemy Ghost vanished from.
+		it.aim_point = _blind_at
+		it.has_aim = true
+		it.fire = tank.reload_left <= 0.0 and tank.dispersion < deg_to_rad(tank.data.base_dispersion) * 4.0 \
+			and tank.get_gun_direction().angle_to(_blind_at - tank.get_muzzle_position()) < 0.06
 	else:
 		var look: Vector3
 		if foe != null and foe.alive and state != State.CAPTURE:
@@ -615,7 +649,8 @@ func _can_fire() -> bool:
 	if hit.is_empty():
 		return false
 	var zone := hit.collider as ArmorZone
-	return zone != null and zone.tank != null and zone.tank.alive and zone.tank.team != tank.team
+	return zone != null and zone.tank != null and zone.tank.alive and zone.tank.team != tank.team \
+		and not zone.tank.is_hidden_from(tank.team)
 
 
 ## When each tank's active is worth spending.
@@ -651,6 +686,14 @@ func _want_ability() -> bool:
 			if not _has_los(tank.get_muzzle_position(), target.get_center()):
 				return false
 			return target.velocity.length() > 2.0 or d < 45.0
+		"ghost":
+			# The Unseen (Hark's pick): cloak to slip away and heal when hurt in a fight, or to
+			# sneak round the side of whoever we're fighting.
+			if foe == null and target == null:
+				return false
+			if hp_frac < 0.55:
+				return true
+			return target != null and d > 30.0 and d < 120.0 and tank.reload_left > 0.4
 		"pulse":
 			# Only when the pulse would really help: 400+ HP of healing to hand out, or a
 			# teammate in range is in trouble.
@@ -661,6 +704,54 @@ func _want_ability() -> bool:
 					return true
 			return false
 	return false
+
+
+## Ghost under The Unseen (Hark's pick): don't fire (it would break the cloak). Hurt: break off
+## to cover away from the last enemy and heal. Healthy: swing round to the enemy's flank or
+## rear, about 22 m out, so the reveal shot lands on a side. Returns false when not cloaked.
+func _cloak_run(delta: float) -> bool:
+	_reveal_ok = false
+	if tank.kit == null or not tank.kit.is_cloaked():
+		_flank_goal = Vector3.INF
+		return false
+	var threat: Tank = null
+	var best := INF
+	for n in get_tree().get_nodes_in_group("tanks"):
+		var t := n as Tank
+		if t.alive and t.team != tank.team:
+			var dd := t.global_position.distance_to(tank.global_position)
+			if dd < best and _has_los(tank.get_sight_position(), t.get_center()):
+				best = dd
+				threat = t
+	var hp_frac := float(tank.hp) / float(tank.data.max_hp)
+	if threat == null:
+		threat = foe if foe != null and is_instance_valid(foe) and foe.alive else null
+	if threat == null:
+		return false
+	if hp_frac < 0.6:
+		if _cover == Vector3.INF or _flat(tank.global_position).distance_to(_cover) < 4.0:
+			_cover = _find_cover(threat.global_position, 14.0, 34.0)
+		_go(_cover if _cover != Vector3.INF else _home(), 1.0)
+	else:
+		if _flank_goal == Vector3.INF or _flat(tank.global_position).distance_to(_flank_goal) < 5.0 \
+				or _flank_goal.distance_to(_flat(threat.global_position)) > 32.0:
+			var back := _flat(threat.global_basis.z).normalized() # behind the threat
+			var side := back.cross(Vector3.UP) * (1.0 if _rng.randf() < 0.5 else -1.0)
+			var spot := _flat(threat.global_position) + (back * 0.8 + side * 0.6).normalized() * 22.0
+			if arena != null and not arena.is_walkable(spot):
+				spot = _flat(threat.global_position) + (side - back * 0.3).normalized() * 22.0
+			_flank_goal = spot
+		_go(_flank_goal, 1.0)
+		# Close behind them with the gun loaded: drop the cloak by firing.
+		if best < 30.0 and tank.reload_left <= 0.0:
+			var to := _flat(tank.global_position - threat.global_position).normalized()
+			if to.dot(_flat(-threat.global_basis.z).normalized()) < 0.3:
+				target = threat
+				foe = threat
+				_react_t = 0.0
+				_reveal_ok = true
+	_check_stuck(delta)
+	return true
 
 
 ## Pulse with its Power Play ready: drive toward a hurt teammate who's out of pulse range.

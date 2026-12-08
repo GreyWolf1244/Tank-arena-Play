@@ -6,6 +6,7 @@ extends Control
 const CYAN := Color(0.3, 0.9, 1.0)
 const PANEL := Color(0.08, 0.11, 0.18, 0.92)
 const TANK_BLURB := {
+	"ghost": "Flanker, 1300 HP, 150 damage, 1.7 s reload, 70 km/h.  The Unseen: charges over time and faster with hits; F flickers you out of sight for 8 s. Enemies can't see or target you (no health plate either); firing or getting hit brings you back.  Cloak Aid Kit: while invisible you move 15% faster and heal 5% of your max HP every second.",
 	"enforcer": "Medium, 1600 HP, 200 damage, 2 s reload.  Going somewhere?: charges over time and faster with hits; F fires a tread clamp that latches onto an enemy tank and locks its tracks for 5 s (it can still aim and shoot). Miss and you keep 30% of the charge.  Oh. You thought.: every time you're hit, your shots for the next 4 s carry Electric Charge: 40 a hit, and at 100 the target is shocked for 3 s (no moving, turning or firing) and loses 30% of its Power Play charge.",
 	"vehement": "Heavy, 2000 HP, 600 damage, 8 s reload.  Go boom: after 2 hits, F lobs a sticky mine that clamps onto a wall, the floor or an enemy tank (and rides along), then blows 1 s later: 400 damage around it.  Overcharge: every hit charges your next round: it can't be stopped by armour (ricochets still bounce) and sets the target on fire, 5% of its max HP a second for 5 s.",
 	"pulse": "Support, 1400 HP.  And the backup has arrived: charges over time and faster with hits; F raises the two canisters, they spin up and slam down, and a healing pulse gives every ally within 28 m up to 500 HP.  The backup has backup: below 50% HP a repair drone flies out and heals you 45 HP a second for 6 s (10 s cooldown after it leaves).",
@@ -463,7 +464,7 @@ func _select_tank(i: int) -> void:
 		var txt := ""
 		match key:
 			"reload_time": txt = "%.1f s" % v
-			"forward_speed": txt = "%d km/h" % int(v * 3.6)
+			"forward_speed": txt = "%d km/h" % roundi(v * 3.6)
 			"shell_penetration": txt = "%d mm" % int(v)
 			_: txt = "%d" % int(v)
 		_bar_values[key].text = txt

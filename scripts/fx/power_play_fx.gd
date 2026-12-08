@@ -23,6 +23,7 @@ const COLORS := {
 	"pulse": Color(0.25, 1.0, 0.45),
 	"vehement": Color(1.0, 0.45, 0.08),
 	"enforcer": Color(0.3, 0.6, 1.0),
+	"ghost": Color(0.6, 0.3, 1.0),
 }
 
 static var _ring_mesh: TorusMesh

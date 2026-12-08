@@ -73,3 +73,7 @@ Banner slams and glitch ticks reuse cannon_heavy.ogg and ui_type_tick.ogg; the s
 - `clamp_latch.ogg`: "impactMetal_003" with "forceField_003" 7 dB under it, both from the same Kenney pack, mixed with ffmpeg, mono, -14 LUFS. The clamp latching onto a tank's tracks. CC0.
 - `shock_zap.ogg`: an electric crackle made with ffmpeg (random-gated noise bursts plus a 110 Hz sawtooth buzz, band-limited 300 Hz-9 kHz, 0.95 s decay; no outside source) layered with "forceField_001" from the same Kenney pack (pitched up 1.25x, -6 dB), mono, -14 LUFS. A tank getting shocked by Electric Charge. CC0 + generated.
 - GSL Credits count-ups (end of match, garage counter) reuse ui_type_tick.ogg.
+
+## Ghost (2026-12-07)
+- `ghost_cloak.ogg`: "forceField_002" from Kenney's Sci-Fi Sounds pack (https://kenney.nl/assets/sci-fi-sounds) reversed, pitched down to 0.85x and flanged, with "computerNoise_001" from the same pack 9 dB under it (first 0.9 s, faded out), mixed with ffmpeg, mono, -14 LUFS (1.12 s). The Ghost flickering out (The Unseen). CC0.
+- `ghost_decloak.ogg`: "forceField_004" from the same Kenney pack pitched up 1.15x and flanged, with "laserSmall_002" pitched down to 0.7x 6 dB under it, mixed with ffmpeg, mono, -14 LUFS (0.83 s). The cloak breaking (time up, firing or a hit). CC0.

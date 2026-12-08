@@ -124,7 +124,7 @@ func _physics_process(delta: float) -> void:
 				if _target == null:
 					_phase = Phase.EXIT
 		Phase.TURN_IN, Phase.GUN:
-			if _target == null or not is_instance_valid(_target) or not _target.alive:
+			if _target == null or not is_instance_valid(_target) or not _target.alive or _target.is_hidden_from(team):
 				_target = _pick_target()
 				if _target == null:
 					_phase = Phase.EXIT
@@ -195,13 +195,13 @@ func _enemies_in(r: float) -> Array[Tank]:
 	var out: Array[Tank] = []
 	for n in get_tree().get_nodes_in_group("tanks"):
 		var t := n as Tank
-		if t.alive and t.team != team and Vector2(t.global_position.x - global_position.x, t.global_position.z - global_position.z).length() < r:
+		if t.alive and t.team != team and not t.is_hidden_from(team) and Vector2(t.global_position.x - global_position.x, t.global_position.z - global_position.z).length() < r:
 			out.append(t)
 	return out
 
 
 func _pick_target() -> Tank:
-	if focus != null and is_instance_valid(focus) and focus.alive:
+	if focus != null and is_instance_valid(focus) and focus.alive and not focus.is_hidden_from(team):
 		return focus
 	var best: Tank = null
 	var best_s := INF

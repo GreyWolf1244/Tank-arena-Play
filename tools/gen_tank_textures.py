@@ -373,8 +373,48 @@ def enforcer_textures(n=1024):
     save(hz, "hazard.jpg")
 
 
+def ghost_textures(n=1024):
+    """Ghost (flanker, Daniel's card 2026-12-07): black/charcoal armour crossed by bold purple
+    and white diagonal bands (purple broad, white narrower beside it), broken up by hard angular
+    panels so some plates stay dark, chipped and dirty like the others."""
+    ys, xs = np.mgrid[0:n, 0:n] / n
+    base = np.array([0.06, 0.06, 0.07])
+    col = np.broadcast_to(base, (n, n, 3)).copy()
+    region = camo_cells(n, seed=131)
+    # A few dark plates a shade lighter (charcoal) so the black reads as panels, like the card.
+    col[region == 2] = np.array([0.12, 0.12, 0.135])
+    u = (xs + ys) % 0.5 / 0.5  # two bands per tile on the diagonal (whole periods: tiles)
+    gate = region != 0
+    purple = ((u > 0.04) & (u < 0.27)) | ((u > 0.56) & (u < 0.64))
+    white = ((u > 0.31) & (u < 0.4)) | ((u > 0.67) & (u < 0.7))
+    pc = np.array([0.42, 0.12, 0.86])
+    col[gate & purple] = pc
+    col[gate & white] = np.array([0.86, 0.86, 0.88])
+    # A thin purple stripe that carries across the plain panels too.
+    thin = (u > 0.8) & (u < 0.825) & ~gate
+    col[thin] = pc * 0.85
+    painted = ((gate & (purple | white)) | thin)[..., None]
+    seam = panel_height(n)
+    col *= (0.72 + 0.28 * seam)[..., None]
+    chip_n = value_noise(n, 90, 181) * 0.55 + value_noise(n, 300, 182) * 0.45
+    chips = np.clip((chip_n - 0.79) / 0.04, 0, 1)[..., None]
+    col = np.where(painted, col * (1 - chips * 0.7) + base * chips * 0.7, col)
+    scuff = np.clip((value_noise(n, 300, 183) - 0.72) / 0.08, 0, 1)[..., None]
+    col = np.where(painted, col, col + scuff * 0.05)
+    speck = (value_noise(n, 400, 190) > 0.94) & (gate & white)
+    col[speck] = col[speck] * 0.5 + np.array([0.45, 0.25, 0.1]) * 0.5
+    grime = fbm(n, 191)
+    dust = np.clip((value_noise(n, 12, 192) - 0.45) * 2.0, 0, 1)[..., None]
+    col = col * (0.8 + 0.28 * grime)[..., None]
+    col = col * (1 - dust * 0.15) + np.array([0.4, 0.37, 0.36]) * dust * 0.15
+    save(col, "camo_ghost.jpg")
+
+
 if __name__ == "__main__":
     import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "ghost":
+        ghost_textures()
+        sys.exit(0)
     if len(sys.argv) > 1 and sys.argv[1] == "vehement":
         vehement_textures()
         sys.exit(0)

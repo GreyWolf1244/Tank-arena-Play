@@ -633,6 +633,8 @@ func _power_play() -> void:
 	PowerPlayFx.activate(tk, id)
 	if id == "pulse":
 		PowerPlayFx.heal_pulse(tk, AbilityKit.HEAL_RADIUS)
+	if id == "ghost":
+		Sfx.play_at(self, Sfx.GHOST_CLOAK, tk.get_center(), 4.0, 1.0, 30.0, 300.0)
 	Effects.flash(self, tk.get_center() + Vector3(0, 1.0, 0), PowerPlayFx.COLORS.get(id, Color(1, 0.8, 0.4)), 6.0, 0.5)
 	Sfx.play_at(self, Sfx.HEAL_PULSE if id == "pulse" else Sfx.MISSILE_LAUNCH, tk.get_center(), 4.0, 0.7, 30.0, 300.0)
 	_shake = maxf(_shake, 0.5)

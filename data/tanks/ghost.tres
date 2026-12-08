@@ -1,0 +1,43 @@
+[gd_resource type="Resource" script_class="TankData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/tank/tank_data.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+display_name = "Ghost"
+role = "Flanker"
+quote = "BEHIND YOU!!!"
+hull_size = Vector3(3.8, 1.0, 7.6)
+turret_size = Vector3(2.5, 0.62, 3.6)
+turret_offset_z = 0.45
+barrel_length = 5.6
+barrel_radius = 0.13
+body_color = Color(0.45, 0.14, 0.92, 1)
+model = "ghost"
+gun_pivot = Vector3(0, 0.34, -1.5)
+max_hp = 1300
+forward_speed = 19.44
+reverse_speed = 10.0
+acceleration = 23.0
+hull_turn_rate = 78.0
+turret_traverse = 82.0
+gun_elevation = 18.0
+gun_depression = 9.0
+reload_time = 1.7
+shell_damage = 150
+shell_penetration = 200.0
+shell_caliber = 80.0
+shell_speed = 330.0
+base_dispersion = 0.36
+aim_time = 1.4
+move_bloom = 1.2
+traverse_bloom = 0.8
+armor_hull_front = 70.0
+armor_hull_lower = 60.0
+armor_hull_side = 45.0
+armor_hull_rear = 30.0
+armor_hull_roof = 20.0
+armor_turret_front = 110.0
+armor_turret_side = 60.0
+armor_turret_rear = 40.0
+armor_turret_roof = 20.0

@@ -112,6 +112,26 @@ const SHOCK_PP_LOSS := 0.3 ## Daniel's card: 30% of the current Power Play charg
 const SHOCK_DECAY_WAIT := 3.0 ## Daniel's card
 const SHOCK_DECAY := 5.0 ## per second (5% of max), Daniel's card
 
+# Ghost's "The Unseen" (Daniel's card 2026-12-07). The cloak itself is timed by the AbilityKit;
+# the look lives here. Everything is drawn from the player's seat: a cloaked Ghost on the
+# player's team (the player's own, or an ally) shows semi-transparent with a purple tint so you
+# know it's cloaked; an enemy Ghost is gone apart from a faint shimmer while it moves (Hark's
+# pick). No shaders: copies of the tank's own StandardMaterial3Ds with alpha blending.
+## The team whose eyes the screen shows (main sets it to the player's team).
+static var view_team := 0
+const CLOAK_ALLY_ALPHA := 0.28 ## Hark's pick (Daniel: 25-30%)
+const CLOAK_SHIMMER_ALPHA := 0.07 ## Hark's pick: enemy Ghost at full speed, at the brightest
+const CLOAK_TINT := Color(0.6, 0.4, 1.0)
+const CLOAK_GLOW := Color(0.5, 0.3, 1.0)
+const CLOAK_FLICKER := 0.5 ## seconds of flicker when the cloak goes on and when it breaks
+const CLOAK_ENGINE_DB := -9.0 ## Hark's pick: the engine runs quieter while cloaked
+var _cloaked := false
+var _cloak_flicker := 0.0
+var _cloak_clock := 0.0
+var _cloak_look := -1 ## 0 normal materials, 1 cloak copies (applied), -1 not built yet
+var _cloak_copies := {} ## original material -> its cloak copy
+var _orig_mats: Array = [] ## material_override of each of _visual_meshes, in order
+
 
 func _ready() -> void:
 	if data == null:
@@ -144,6 +164,8 @@ func _physics_process(delta: float) -> void:
 		_track_scroll = fmod(_track_scroll + current_speed * delta * _track_mat.uv1_scale.z, 1.0)
 		_track_mat.uv1_offset = Vector3(0, -_track_scroll, -_track_scroll)
 	_update_engine(delta)
+	if _cloaked or _cloak_flicker > 0.0:
+		_update_cloak(delta)
 	if data.model == "ripoff":
 		_update_barrels(delta)
 	if alive:
@@ -192,9 +214,10 @@ func _update_engine(delta: float) -> void:
 	var spd := absf(current_speed) / maxf(data.forward_speed, 0.01)
 	var push := 0.35 * absf(intent.throttle) + 0.25 * absf(intent.steer)
 	_engine_rev = lerpf(_engine_rev, clampf(spd + push, 0.0, 1.3), 1.0 - exp(-3.0 * delta))
-	var light := data.role == "Light"
+	var light := data.role == "Light" or data.role == "Flanker"
 	_engine.pitch_scale = (0.78 if not light else 0.92) + 0.55 * _engine_rev
-	_engine.volume_db = lerpf(-14.0, -3.0, clampf(_engine_rev, 0.0, 1.0)) + (2.0 if is_player else 0.0)
+	_engine.volume_db = lerpf(-14.0, -3.0, clampf(_engine_rev, 0.0, 1.0)) + (2.0 if is_player else 0.0) \
+		+ (CLOAK_ENGINE_DB if _cloaked else 0.0)
 
 
 func _drive(delta: float) -> void:
@@ -312,6 +335,7 @@ func _fire() -> void:
 		reload_left = data.reload_time * reload_mult
 	reload_total = maxf(reload_left, 0.01)
 	if kit != null:
+		kit.notify_fired() # Ghost: firing breaks the cloak
 		_volley_left = kit.take_volley()
 		_volley_t = 0.12
 		_volley_disp = dispersion
@@ -359,7 +383,7 @@ func _launch_shell() -> void:
 			Sfx.play_at(get_parent(), Sfx.CHAINGUN, muzzle.global_position, 0.0 if is_player else -3.0, randf_range(1.15, 1.3), 16.0, 220.0)
 		_barrel_spin = maxf(_barrel_spin, 30.0)
 		_spun_up = true
-	elif data.role == "Light":
+	elif data.role == "Light" or data.role == "Flanker":
 		Sfx.play_at(get_parent(), Sfx.CANNON_LIGHT, muzzle.global_position, 2.0 if is_player else 0.0, 1.0, 20.0)
 	else:
 		Sfx.play_at(get_parent(), Sfx.CANNON, muzzle.global_position, 3.0 if is_player else 1.0, 1.0, 22.0)
@@ -675,6 +699,97 @@ func set_ghost(on: bool) -> void:
 		mi.transparency = 0.65 if on else 0.0
 
 
+# ---------------------------------------------------------------- Ghost cloak (look only)
+
+func is_cloaked() -> bool:
+	return _cloaked
+
+
+## True when a tank on `viewer_team` can't see this one (an enemy Ghost under The Unseen).
+## Bots, the HUD's plates and markers, and every auto-targeting weapon check this.
+func is_hidden_from(viewer_team: int) -> bool:
+	return _cloaked and alive and viewer_team != team
+
+
+## Cloak on or off (AbilityKit calls it). `flicker` plays the flicker in/out.
+func set_cloaked(on: bool, flicker := true) -> void:
+	_cloaked = on
+	_cloak_flicker = CLOAK_FLICKER if flicker else 0.0
+	if not on and not flicker:
+		_set_cloak_look(0)
+
+
+func _update_cloak(delta: float) -> void:
+	_cloak_clock += delta
+	var look := 1 if _cloaked else 0
+	if _cloak_flicker > 0.0:
+		_cloak_flicker = maxf(_cloak_flicker - delta, 0.0)
+		# Hard flicker: the tank blinks between solid and cloaked, faster toward the end.
+		var k := 1.0 - _cloak_flicker / CLOAK_FLICKER
+		var rate := lerpf(14.0, 30.0, k)
+		look = 1 if fmod(_cloak_clock * rate, 2.0) < 1.0 else 0
+		if _cloak_flicker <= 0.0:
+			look = 1 if _cloaked else 0
+	_set_cloak_look(look)
+	if _cloak_look != 1:
+		return
+	var ally := team == view_team
+	var a := CLOAK_ALLY_ALPHA * (0.88 + 0.12 * sin(_cloak_clock * 5.0))
+	if not ally:
+		# Enemy view: only a faint heat-haze shimmer while it moves, nothing at a standstill.
+		var spd := clampf(absf(current_speed) / maxf(data.forward_speed, 0.01), 0.0, 1.0)
+		var wob := 0.5 + 0.5 * sin(_cloak_clock * 23.0) * sin(_cloak_clock * 7.3 + 1.0)
+		a = CLOAK_SHIMMER_ALPHA * spd * wob
+		if _cloak_flicker > 0.0:
+			a = 0.35 # the flicker itself is meant to be seen
+	var show := a > 0.004
+	for i in _visual_meshes.size():
+		var mi := _visual_meshes[i]
+		var decal: bool = _orig_mats[i] is BaseMaterial3D and (_orig_mats[i] as BaseMaterial3D).transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		mi.visible = show and not decal
+	for c in _cloak_copies.values():
+		var m := c as StandardMaterial3D
+		m.albedo_color.a = a
+
+
+## 0: the tank's own materials. 1: the cloak copies (alpha set by _update_cloak).
+func _set_cloak_look(look: int) -> void:
+	if look == _cloak_look:
+		return
+	if _orig_mats.size() != _visual_meshes.size():
+		_orig_mats.clear()
+		for mi in _visual_meshes:
+			_orig_mats.append(mi.material_override)
+	for i in _visual_meshes.size():
+		var mi := _visual_meshes[i]
+		if look == 1:
+			mi.material_override = _cloak_copy(_orig_mats[i])
+		else:
+			mi.material_override = _orig_mats[i]
+			mi.visible = true
+	_cloak_look = look
+
+
+func _cloak_copy(m: Material) -> Material:
+	if m == null or not (m is StandardMaterial3D):
+		return m
+	if _cloak_copies.has(m):
+		return _cloak_copies[m]
+	var c := (m as StandardMaterial3D).duplicate() as StandardMaterial3D
+	if c.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR:
+		c.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		c.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_ALWAYS # nearest surface only: a clean see-through shell
+	var a := c.albedo_color
+	c.albedo_color = Color(lerpf(a.r, CLOAK_TINT.r, 0.45), lerpf(a.g, CLOAK_TINT.g, 0.45), lerpf(a.b, CLOAK_TINT.b, 0.45), CLOAK_ALLY_ALPHA)
+	if not c.emission_enabled:
+		c.emission_enabled = true
+		c.emission = CLOAK_GLOW
+		c.emission_energy_multiplier = 0.45
+	c.metallic_specular = 0.8
+	_cloak_copies[m] = c
+	return c
+
+
 ## Hides this tank from the first-person sight camera (used for the player's own tank).
 func set_own_view_layers() -> void:
 	for mi in _visual_meshes:
@@ -795,6 +910,8 @@ func _build() -> void:
 				mats = VehementModel.build(self, visual, tvis, gvis)
 			"enforcer":
 				mats = EnforcerModel.build(self, visual, tvis, gvis)
+			"ghost":
+				mats = GhostModel.build(self, visual, tvis, gvis)
 		_body_mat = mats.body
 		_trim_mat = mats.trim
 		_accent_mat = mats.accent

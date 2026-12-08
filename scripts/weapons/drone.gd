@@ -42,8 +42,8 @@ func _physics_process(delta: float) -> void:
 	if owner_tank == null or not is_instance_valid(owner_tank) or not owner_tank.alive:
 		_explode()
 		return
-	if target != null and (not is_instance_valid(target) or not target.alive):
-		target = null
+	if target != null and (not is_instance_valid(target) or not target.alive or target.is_hidden_from(owner_tank.team)):
+		target = null # gone, or a Ghost that cloaked
 	if target == null:
 		target = owner_tank.kit.engaged_target()
 	if _life >= LIFETIME - 0.8 and target != null:

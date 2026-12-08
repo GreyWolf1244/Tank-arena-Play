@@ -86,5 +86,12 @@ func _physics_process(_delta: float) -> void:
 		print("t=%ds score=%d-%d kills=%d-%d capture=%.2f owner=%d shots=%d hits=%d states=%s parked=%d %s stuck=%s" % [
 			frame / 60, g.score[0], g.score[1], g.kills[0], g.kills[1], g.capture, g.zone_owner, shots, hits, states, parked, parked_names, stuck])
 	if frame >= SIM_SECONDS * 60 or g.over:
+		var ghost := {}
+		for n in get_tree().get_nodes_in_group("tanks"):
+			var tk := n as Tank
+			if tk.kit != null and tk.kit.id == "ghost":
+				for k in tk.kit.cloak_breaks:
+					ghost[k] = int(ghost.get(k, 0)) + int(tk.kit.cloak_breaks[k])
+		print("GHOST cloaks ended by: ", ghost)
 		print("SIM DONE over=", g.over, " winner=", g.winner, " abilities=", abilities, " heals=", heals, " vehement=", vehement, " burn_dmg=", Burn.total_damage, " enforcer=", enforcer, " clamps fired/latched=%d/%d" % [TreadClamp.fired, TreadClamp.latched])
 		get_tree().quit()

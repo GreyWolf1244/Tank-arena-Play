@@ -2,7 +2,7 @@ extends Node
 ## Dev: frames of the team intro under a display (Xvfb). Runs it as PLAY does with the
 ## broadcast intro off (INTRO=0) and saves the frame at each time in SHOTS (team intro seconds,
 ## default: heli, smoke+strobe, walkout, the four banner shots, finale) to OUT_DIR, printing how
-## much of each banner's text box the tank covers. QUIT_AT stops early. With --write-movie the
+## much of each banner's text box the tank covers. QUIT_AT stops early. TANK=<id> picks yours. With --write-movie the
 ## whole thing is recorded; set TEAMINTRO_FIXED_DT=0.0666667 with --fixed-fps 15 so the
 ## timeline and the music both step one frame at a time.
 ##   DISPLAY=:99 godot --path . --rendering-driver opengl3 --resolution 1280x720 --fixed-fps 15 res://tests/team_intro_shot.tscn
@@ -21,6 +21,8 @@ func _ready() -> void:
 	var s := OS.get_environment("SHOTS")
 	for v in (s if s != "" else "2.5,7.4,8.95,9.9,11.2,14.2,18.6,24.6,28.0,29.6,30.9,32.5,33.4").split(","):
 		shots.append(v.to_float())
+	if OS.get_environment("TANK") != "": # the player's tank (tank 5, the finale)
+		GameConfig.tank_path = "res://data/tanks/%s.tres" % OS.get_environment("TANK")
 	GameConfig.show_loading = true
 	main = load("res://scenes/main.tscn").instantiate()
 	main.process_mode = Node.PROCESS_MODE_PAUSABLE

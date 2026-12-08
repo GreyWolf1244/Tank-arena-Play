@@ -79,6 +79,8 @@ func _plant() -> void:
 			t.kit._hit_times.append(1.0)
 			t.kit.overcharged = true
 			t.kit.speed_marks.append(3.0)
+			if t.kit.id == "ghost":
+				t.kit._cloak() # a Ghost still cloaked from the staged fight
 		AbilityKit.marked_until[t.get_instance_id()] = Time.get_ticks_msec() / 1000.0 + 60.0
 	AbilityKit.reveal_until[0] = Time.get_ticks_msec() / 1000.0 + 60.0
 	var g: MatchState = main.game

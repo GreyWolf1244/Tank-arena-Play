@@ -50,8 +50,9 @@ func _physics_process(delta: float) -> void:
 	if _life > MAX_LIFE:
 		_explode(global_position)
 		return
-	if target != null and is_instance_valid(target) and target.alive:
-		_last_target_pos = target.get_center()
+	if target != null and is_instance_valid(target) and target.alive \
+			and not (owner_tank != null and is_instance_valid(owner_tank) and target.is_hidden_from(owner_tank.team)):
+		_last_target_pos = target.get_center() # a cloaked Ghost: fly on to where it was
 	var aim := _last_target_pos + spread
 
 	match _phase:

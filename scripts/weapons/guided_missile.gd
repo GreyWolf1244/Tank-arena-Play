@@ -133,7 +133,8 @@ func _steer_player(delta: float) -> void:
 
 
 func _steer_bot(delta: float) -> void:
-	if target == null or not is_instance_valid(target) or not target.alive:
+	if target == null or not is_instance_valid(target) or not target.alive \
+			or (owner_tank != null and is_instance_valid(owner_tank) and target.is_hidden_from(owner_tank.team)):
 		target = _nearest_enemy()
 	if target == null:
 		_pitch = move_toward(_pitch, -1.2, delta)
@@ -152,7 +153,7 @@ func _nearest_enemy() -> Tank:
 	var best_d := INF
 	for n in get_tree().get_nodes_in_group("tanks"):
 		var t := n as Tank
-		if not t.alive or owner_tank == null or t.team == owner_tank.team:
+		if not t.alive or owner_tank == null or t.team == owner_tank.team or t.is_hidden_from(owner_tank.team):
 			continue
 		var dd := t.global_position.distance_to(global_position)
 		if dd < best_d:

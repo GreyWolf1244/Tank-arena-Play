@@ -16,6 +16,7 @@ var game: MatchState
 const BLUE_UI := Color(0.35, 0.6, 1.0)
 const RED_UI := Color(1.0, 0.35, 0.3)
 const ZAP := Color(0.45, 0.75, 1.0) ## Enforcer's electric blue (clamp, Electric Charge, charged rounds)
+const CLOAK_UI := Color(0.72, 0.5, 1.0) ## Ghost: The Unseen
 
 var _canvas: Control
 var _font: Font
@@ -376,6 +377,18 @@ func _draw_own_status(origin: Vector2, size: Vector2) -> void:
 		var label := ("SHOCKED  %.1fs" % tank.stunned_left) if tank.is_stunned() else "ELECTRIC CHARGE  %d / 100" % int(ceil(tank.shock))
 		_text(Vector2(origin.x, y - 8), label, 15, ZAP)
 		y -= 34.0
+	if tank.kit != null and tank.kit.is_cloaked():
+		# Ghost's The Unseen: a draining purple bar over the HP panel and a big tag under the reticle.
+		var kc := tank.kit
+		var r2 := Rect2(Vector2(origin.x, y), Vector2(310, 10))
+		_canvas.draw_rect(r2.grow(4.0), Color(0.03, 0.0, 0.08, 0.6))
+		_canvas.draw_rect(r2, Color(1, 1, 1, 0.1))
+		_canvas.draw_rect(Rect2(r2.position, Vector2(r2.size.x * kc.cloak_left / AbilityKit.CLOAK_TIME, r2.size.y)), CLOAK_UI)
+		_text(Vector2(origin.x, y - 8), "CLOAKED %.1fs   +15%% SPEED   +%d HP/s" % [kc.cloak_left, roundi(tank.data.max_hp * AbilityKit.CLOAK_HEAL)], 15, CLOAK_UI)
+		# Light lavender with the outline, so it reads over the see-through purple hull behind it.
+		var tag_a := 0.85 + 0.15 * sin(now * 4.0)
+		_text_centered(size * 0.5 + Vector2(0, 150), "CLOAKED %.1fs" % kc.cloak_left, 30, Color(0.9, 0.82, 1.0, tag_a))
+		y -= 34.0
 	if tank.clamped_left > 0.0:
 		_text(Vector2(origin.x, y), "CLAMPED  %.1fs  -  TRACKS LOCKED" % tank.clamped_left, 15, ZAP)
 	var c := size * 0.5
@@ -445,7 +458,7 @@ func _draw_tank_markers(camera: Camera3D) -> void:
 	var eye := camera.global_position
 	for n in tank.get_tree().get_nodes_in_group("tanks"):
 		var t := n as Tank
-		if t == tank or not t.alive:
+		if not shows_plate_for(t):
 			continue
 		var head := t.global_position + Vector3(0, t.get_camera_height() + 0.6, 0)
 		if camera.is_position_behind(head):
@@ -460,6 +473,12 @@ func _draw_tank_markers(camera: Camera3D) -> void:
 				continue
 		var p := camera.unproject_position(head)
 		_draw_health_plate(t, p, d)
+
+
+## Whether a tank gets a health plate and name tag at all (line of sight and range aside): not
+## our own, alive, and not an enemy Ghost under The Unseen.
+func shows_plate_for(t: Tank) -> bool:
+	return t != tank and t.alive and not t.is_hidden_from(tank.team)
 
 
 ## Sports-broadcast style plate over a tank (Daniel, 2026-12-06): a slanted bar with a team
@@ -570,7 +589,7 @@ func _draw_marked(camera: Camera3D) -> void:
 		return
 	for n in tank.get_tree().get_nodes_in_group("tanks"):
 		var t := n as Tank
-		if not t.alive or t.team == tank.team or not AbilityKit.is_marked(t):
+		if not t.alive or t.team == tank.team or not AbilityKit.is_marked(t) or t.is_hidden_from(tank.team):
 			continue
 		var c3 := t.get_center() + Vector3(0, 0.6, 0)
 		if camera.is_position_behind(c3):
@@ -591,7 +610,7 @@ func _draw_lock_markers(camera: Camera3D) -> void:
 	var t_now := Time.get_ticks_msec() / 1000.0
 	for n in tank.get_tree().get_nodes_in_group("tanks"):
 		var t := n as Tank
-		if not t.alive or t.team == tank.team:
+		if not t.alive or t.team == tank.team or t.is_hidden_from(tank.team):
 			continue
 		var c3 := t.get_center() + Vector3(0, 0.6, 0)
 		if camera.is_position_behind(c3):

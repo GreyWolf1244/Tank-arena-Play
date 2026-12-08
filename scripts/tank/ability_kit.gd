@@ -73,6 +73,18 @@ extends Node
 ##              shocked for 3 s: no driving, turret or firing, and it loses 30% of its Power
 ##              Play charge. Buildup decays 5/s after 3 s without new charge.
 ##
+##   Ghost      The Unseen: charges over time (24 s) and faster with hits (damage dealt, like
+##              Commander/Pulse/Enforcer; Hark's pick). F flickers the Ghost out of sight for 8 s
+##              (Tank.set_cloaked): enemies see nothing but a faint shimmer while it moves, no
+##              health plate or name tag, and bots and auto-targeting weapons lose it (bots get
+##              1.2 s of blind fire at the last place they saw it, Hark's pick). Allies and the
+##              Ghost's own driver see it see-through and purple. Firing breaks it; so does any
+##              enemy hit that lands on it (shells incl. bounces and non-pens, missiles, rockets,
+##              drone, mine, Skyguard, a tread clamp latching on); Burn ticks don't (Hark's pick).
+##              The charge doesn't build while cloaked (Hark's pick).
+##              Cloak Aid Kit: while cloaked, +15% speed (top speed too) and 5% of max HP back
+##              per second (65 HP/s on 1300).
+##
 ## Power Plays that charge over time use charge_time; mark-based ones fill `charge` from marks.
 ## Drone rounds (info.source == "drone") don't earn marks.
 
@@ -86,7 +98,11 @@ const INFO := {
 	"pulse": ["And the backup has arrived", "The backup has backup", 22.0],
 	"vehement": ["Go boom", "Overcharge", 0.0],
 	"enforcer": ["Going somewhere?", "Oh. You thought.", 20.0],
+	"ghost": ["The Unseen", "Cloak Aid Kit", 24.0],
 }
+const CLOAK_TIME := 8.0 ## Daniel's card
+const CLOAK_SPEED := 1.15 ## Daniel's card: +15% while invisible
+const CLOAK_HEAL := 0.05 ## Daniel's card: 5% of max HP per second while invisible
 const CHARGED_TIME := 4.0 ## Enforcer: Daniel's card
 const VEHEMENT_HITS := 2 ## Daniel's doc
 const HEAL_AMOUNT := 500 ## Daniel's doc
@@ -180,6 +196,9 @@ var overcharged := false ## Vehement: the next round is charged (Overcharge)
 var mine: StickyMine ## Vehement: the last mine fired
 var clamp_shot: TreadClamp ## Enforcer: the clamp while it flies
 var _barrel_arcs: ElectricArcs ## Enforcer: arcs along the barrel while rounds are charged
+var cloak_left := 0.0 ## Ghost: seconds of The Unseen left (0 = visible)
+var _heal_acc := 0.0 ## Ghost: Cloak Aid Kit HP not yet handed out (whole points only)
+var cloak_breaks := {} ## Ghost: how each cloak ended ("time", "fired", "hit") -> count (tests)
 
 
 func _ready() -> void:
@@ -190,13 +209,42 @@ func _ready() -> void:
 	charge_time = info[2]
 	Events.shell_hit.connect(_on_shell_hit)
 	Events.tank_destroyed.connect(_on_kill)
+	Events.tank_clamped.connect(func(t: Node, _by: Node) -> void:
+		if t == tank and cloak_left > 0.0:
+			break_cloak("hit"))
 	tank.destroyed.connect(_on_destroyed)
 	tank.respawned.connect(_on_respawned)
 
 
 func is_ready() -> bool:
 	return charge >= 1.0 and active_left <= 0.0 and not volley_loaded and not is_guiding() and not skyguard_up() \
-		and not clamp_flying()
+		and not clamp_flying() and cloak_left <= 0.0
+
+
+## Ghost: The Unseen is running.
+func is_cloaked() -> bool:
+	return cloak_left > 0.0
+
+
+## Tank calls this when its gun fires (Ghost: firing breaks the cloak).
+func notify_fired() -> void:
+	if cloak_left > 0.0:
+		break_cloak("fired")
+
+
+## The Unseen ends: time ran out, the Ghost fired, or something hit it. Flicker back in.
+func break_cloak(why: String) -> void:
+	if cloak_left <= 0.0:
+		return
+	cloak_left = 0.0
+	passive_left = 0.0
+	_heal_acc = 0.0
+	cloak_breaks[why] = int(cloak_breaks.get(why, 0)) + 1
+	tank.set_cloaked(false, true)
+	if tank.is_inside_tree():
+		Effects.flash(tank.get_parent(), tank.get_center() + Vector3(0, 0.5, 0), Color(0.6, 0.35, 1.0, 0.8), 5.5, 0.35)
+		Sfx.play_at(tank.get_parent(), Sfx.GHOST_DECLOAK, tank.get_center(), 2.0 if tank.is_player else 0.0, 1.0, 16.0, 160.0)
+	_apply_modifiers()
 
 
 func clamp_flying() -> bool:
@@ -258,7 +306,7 @@ func blocks_gun() -> bool:
 func _physics_process(delta: float) -> void:
 	if not tank.alive:
 		return
-	if charge_time > 0.0:
+	if charge_time > 0.0 and cloak_left <= 0.0:
 		charge = minf(charge + delta / charge_time, 1.0)
 	elif uses_marks():
 		charge = float(marks) / mark_goal()
@@ -315,6 +363,8 @@ func _activate() -> void:
 			_fire_mine()
 		"enforcer":
 			_fire_clamp()
+		"ghost":
+			_cloak()
 	PowerPlayFx.activate(tank, id)
 	Events.ability_used.emit(tank, active_name)
 
@@ -357,7 +407,7 @@ func _aim_pick() -> Tank:
 	var best_a := LOCK_CONE
 	for n in tank.get_tree().get_nodes_in_group("tanks"):
 		var t := n as Tank
-		if not t.alive or t.team == tank.team:
+		if not t.alive or t.team == tank.team or t.is_hidden_from(tank.team):
 			continue
 		var a := aim_dir.angle_to((t.get_center() - eye).normalized())
 		if a < best_a:
@@ -370,7 +420,7 @@ func enemies() -> Array[Tank]:
 	var out: Array[Tank] = []
 	for n in tank.get_tree().get_nodes_in_group("tanks"):
 		var t := n as Tank
-		if t.alive and t.team != tank.team:
+		if t.alive and t.team != tank.team and not t.is_hidden_from(tank.team):
 			out.append(t)
 	return out
 
@@ -450,6 +500,16 @@ func _fire_clamp() -> void:
 		if not hit and is_instance_valid(tank) and tank.alive:
 			charge = maxf(charge, TreadClamp.MISS_REFUND))
 	Effects.flash(tank.get_parent(), tank.get_muzzle_position(), Color(0.45, 0.75, 1.0), 2.6, 0.22)
+
+
+## The Unseen: flicker out of sight for CLOAK_TIME.
+func _cloak() -> void:
+	cloak_left = CLOAK_TIME
+	passive_left = CLOAK_TIME
+	_heal_acc = 0.0
+	tank.set_cloaked(true, true)
+	Effects.flash(tank.get_parent(), tank.get_center() + Vector3(0, 0.5, 0), Color(0.6, 0.35, 1.0, 0.8), 6.0, 0.4)
+	Sfx.play_at(tank.get_parent(), Sfx.GHOST_CLOAK, tank.get_center(), 2.0 if tank.is_player else 0.0, 1.0, 16.0, 160.0)
 
 
 ## Overcharge: Tank calls this when it fires; true = this round is the charged one.
@@ -594,14 +654,15 @@ func _on_missile_kill() -> void:
 ## The enemy this tank is fighting: the last one it hit (recently), else the one nearest
 ## its aim point, else the nearest it can see.
 func engaged_target() -> Tank:
-	if _engaged != null and is_instance_valid(_engaged) and _engaged.alive and _engaged_t < ENGAGED_MEMORY:
+	if _engaged != null and is_instance_valid(_engaged) and _engaged.alive and _engaged_t < ENGAGED_MEMORY \
+			and not _engaged.is_hidden_from(tank.team):
 		return _engaged
 	var space := tank.get_world_3d().direct_space_state
 	var best: Tank = null
 	var best_score := INF
 	for n in tank.get_tree().get_nodes_in_group("tanks"):
 		var t := n as Tank
-		if not t.alive or t.team == tank.team:
+		if not t.alive or t.team == tank.team or t.is_hidden_from(tank.team):
 			continue
 		var d := t.global_position.distance_to(tank.global_position)
 		if d > 120.0:
@@ -644,6 +705,19 @@ func _tick_passive(delta: float) -> void:
 			VehementModel.set_charged(tank, overcharged, _clock)
 		"enforcer":
 			_show_charged(passive_left > 0.0)
+		"ghost":
+			if cloak_left > 0.0:
+				cloak_left = maxf(cloak_left - delta, 0.0)
+				passive_left = cloak_left
+				# Cloak Aid Kit: 5% of max HP a second, handed out in whole points.
+				_heal_acc += tank.data.max_hp * CLOAK_HEAL * delta
+				var whole := int(_heal_acc)
+				if whole > 0:
+					_heal_acc -= whole
+					tank.heal(whole, tank)
+				if cloak_left <= 0.0:
+					cloak_left = 0.001 # let break_cloak run its reveal
+					break_cloak("time")
 		"wasp":
 			for i in range(speed_marks.size() - 1, -1, -1):
 				speed_marks[i] -= delta
@@ -690,6 +764,9 @@ func _apply_modifiers() -> void:
 	if id == "ripoff" and passive_left > 0.0:
 		speed *= FAST_BONUS
 		glow = 1.8
+	if id == "ghost" and cloak_left > 0.0:
+		speed *= CLOAK_SPEED
+		glow = 1.6
 	if id == "wasp":
 		var n := speed_marks.size()
 		speed *= 1.0 + 0.1 * n
@@ -707,6 +784,9 @@ func _apply_modifiers() -> void:
 # ---------------------------------------------------------------- events
 
 func _on_shell_hit(info: Dictionary) -> void:
+	if cloak_left > 0.0 and info.target == tank and info.get("result", -1) != -1 and info.shooter is Node \
+			and is_instance_valid(info.shooter) and info.shooter.get("team") != tank.team:
+		break_cloak("hit") # The Unseen: anything that lands on the Ghost gives it away
 	if id == "enforcer" and info.target == tank and tank.alive and info.shooter is Tank \
 			and is_instance_valid(info.shooter) and info.shooter.team != tank.team:
 		# Oh. You thought.: hit by an enemy = charged rounds for 4 s (refreshes on every hit).
@@ -800,6 +880,10 @@ func _on_destroyed() -> void:
 		VehementModel.set_charged(tank, false)
 	if id == "enforcer":
 		_show_charged(false)
+	if id == "ghost":
+		cloak_left = 0.0
+		_heal_acc = 0.0
+		tank.set_cloaked(false, false)
 	if id == "pulse":
 		pulse_t = -1.0
 		PulseModel.set_lit(tank, false)
@@ -862,6 +946,10 @@ func reset_all() -> void:
 		VehementModel.set_charged(tank, false)
 	if id == "enforcer":
 		EnforcerModel.set_charged(tank, false)
+	cloak_left = 0.0
+	_heal_acc = 0.0
+	if id == "ghost":
+		tank.set_cloaked(false, false)
 	if id == "pulse":
 		PulseModel.pose(tank, -1.0)
 		PulseModel.set_lit(tank, true)
@@ -874,11 +962,14 @@ func is_fresh() -> bool:
 		and not overcharged and not volley_loaded and speed_marks.is_empty() and active_left == 0.0 \
 		and passive_left == 0.0 and not targeting and pulse_t < 0.0 and not is_guiding() \
 		and not skyguard_up() and not repair_drone_up() and (mine == null or not is_instance_valid(mine)) \
-		and not clamp_flying() and (_barrel_arcs == null or not is_instance_valid(_barrel_arcs))
+		and not clamp_flying() and (_barrel_arcs == null or not is_instance_valid(_barrel_arcs)) \
+		and cloak_left == 0.0 and not tank.is_cloaked()
 
 
 ## Short status for the HUD's Power Play line ("2/4 MARKS", "READY", "3.2 s").
 func get_active_status() -> String:
+	if cloak_left > 0.0:
+		return "CLOAKED %.1fs" % cloak_left
 	if is_guiding():
 		return "STEERING  %.0f s" % ceil(GuidedMissile.MAX_LIFE - guiding._life)
 	if pulse_t >= 0.0:
@@ -907,6 +998,8 @@ func get_passive_status() -> String:
 		return "TARGET MARKED" if passive_left > 0.0 else "hits mark enemies"
 	if id == "vehement":
 		return "CHARGED - NEXT ROUND BURNS" if overcharged else "penetrate to charge"
+	if id == "ghost":
+		return ("+15%% SPEED  +%d HP/s  %.1fs" % [roundi(tank.data.max_hp * CLOAK_HEAL), cloak_left]) if cloak_left > 0.0 else "while cloaked"
 	if id == "enforcer":
 		return ("CHARGED ROUNDS %.1fs" % passive_left) if passive_left > 0.0 else "get hit to charge"
 	if id == "pulse":
