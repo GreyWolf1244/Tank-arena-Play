@@ -828,7 +828,7 @@ func _make_tank(path: String, team: int, number: int, is_player := false) -> Tan
 
 func _build_pool() -> void:
 	var hero_path := GameConfig.tank_path
-	var hero_name: String = (load(hero_path) as TankData).display_name.to_lower()
+	var hero_name: String = (load(hero_path) as TankData).key()
 	_hero = _make_tank(hero_path, 0, GameConfig.PLAYER_NUMBERS.get(hero_name, 0), true)
 	_pool["wasp_b"] = _make_tank("res://data/tanks/wasp.tres", 0, 3)
 	_pool["cmd_b"] = _make_tank("res://data/tanks/commander.tres", 0, 4)

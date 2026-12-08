@@ -85,6 +85,23 @@ extends Node
 ##              Cloak Aid Kit: while cloaked, +15% speed (top speed too) and 5% of max HP back
 ##              per second (65 HP/s on 1300).
 ##
+##   Relentless EMP Heaven: charges over time (30 s) and with every penetrating main-gun hit
+##   (the tank)  (+10% each; Hark's picks). F sets off an EMP centred on the tank: every enemy tank
+##              within EMP_RADIUS (30 m; enemies only, cloaked Ghosts too) has whatever Power
+##              Play it's running stopped on the spot (stop_power_play: Strongarm's Relentless
+##              buff, Wasp's drone, HAMR-9's lock-on, Commander's loaded volley, Ripoff's guided
+##              missile, Duo's Skyguard, Pulse's rising canisters, Vehement's mine and Overcharge,
+##              Enforcer's clamp and charged rounds, Ghost's cloak, another Relentless's chain
+##              gun), loses 15% of its MAXIMUM Power Play charge (hit-count kits lose that share
+##              of their goal in hits, at least one), and is EMP'D for 2 s: no Power Play and no
+##              charge gained (Hark's pick). The internal id is "relentless_tank" because
+##              Strongarm's Power Play above already owns the name Relentless (RELENTLESS_*).
+##              Armor-piercing solutions: three penetrating main-gun hits within 6 s and the
+##              turret-top remote weapon station joins in: 6 chain-gun rounds (100 damage, 250 mm
+##              pen) 0.14 s apart at the tank just hit (else the enemy nearest the gun's aim in
+##              front, else the aim point); it then rearms for 8 s (hits don't count meanwhile).
+##              Chain-gun hits never count toward the perk or the EMP.
+##
 ## Power Plays that charge over time use charge_time; mark-based ones fill `charge` from marks.
 ## Drone rounds (info.source == "drone") don't earn marks.
 
@@ -99,7 +116,26 @@ const INFO := {
 	"vehement": ["Go boom", "Overcharge", 0.0],
 	"enforcer": ["Going somewhere?", "Oh. You thought.", 20.0],
 	"ghost": ["The Unseen", "Cloak Aid Kit", 24.0],
+	"relentless_tank": ["EMP Heaven", "Armor-piercing solutions", 30.0],
 }
+# Relentless the tank (id "relentless_tank"; RELENTLESS_* below are Strongarm's Power Play).
+const EMP_RADIUS := 30.0 ## Hark's pick (m, centre to centre)
+const EMP_DRAIN := 0.15 ## Daniel's card: 15% of the MAX Power Play charge
+const EMP_LOCKOUT := 2.0 ## Hark's pick: EMP'D, no Power Play and no charge gained
+const EMP_HIT_CHARGE := 0.1 ## Hark's pick: per penetrating main-gun hit
+const APS_HITS := 3 ## Daniel's card
+const APS_WINDOW := 6.0 ## Daniel's card
+const APS_ROUNDS := 6 ## Daniel's card
+const APS_DAMAGE := 100 ## Daniel's card
+const APS_PEN := 250.0 ## Hark's pick
+const APS_CALIBER := 30.0
+const APS_SPEED := 450.0
+const APS_EVERY := 0.14 ## Hark's pick: ~7 rounds/s, the burst lasts under a second
+const APS_SPREAD := 0.35 ## deg
+const APS_COOLDOWN := 8.0 ## Hark's pick: rearm time after a burst
+const APS_SLEW := deg_to_rad(260.0) ## RWS turn rate while firing
+const APS_CONE := deg_to_rad(50.0) ## fallback target: enemy within this of the gun's aim line
+const APS_RANGE := 160.0
 const CLOAK_TIME := 8.0 ## Daniel's card
 const CLOAK_SPEED := 1.15 ## Daniel's card: +15% while invisible
 const CLOAK_HEAL := 0.05 ## Daniel's card: 5% of max HP per second while invisible
@@ -199,10 +235,23 @@ var _barrel_arcs: ElectricArcs ## Enforcer: arcs along the barrel while rounds a
 var cloak_left := 0.0 ## Ghost: seconds of The Unseen left (0 = visible)
 var _heal_acc := 0.0 ## Ghost: Cloak Aid Kit HP not yet handed out (whole points only)
 var cloak_breaks := {} ## Ghost: how each cloak ended ("time", "fired", "hit") -> count (tests)
+var emp_left := 0.0 ## any kit: seconds of EMP'D left (Relentless's EMP Heaven hit this tank)
+var _emp_hold_charge := 0.0 ## charge / marks frozen while EMP'D
+var _emp_hold_marks := 0
+var emp_t := -99.0 ## engine-clock second this tank was last EMP'D (HUD screen flicker)
+var emp_fired_t := -99.0 ## Relentless: engine-clock second its last EMP went off (HUD text)
+var emp_caught := 0 ## Relentless: enemies the last EMP caught
+var emp_stopped: Array = [] ## Relentless: "<kit id>:<what>" for each Power Play the last EMP stopped
+var aps_left := 0 ## Relentless: chain-gun rounds still to fire in this burst
+var aps_target: Tank ## Relentless: who the chain gun is shooting at
+var aps_fired := 0 ## Relentless: chain-gun rounds fired in total (tests)
+var aps_bursts := 0 ## Relentless: bursts fired (tests)
+var _aps_t := 0.0
+var _aps_round: TankData
 
 
 func _ready() -> void:
-	id = tank.data.display_name.to_lower()
+	id = tank.data.key()
 	var info: Array = INFO.get(id, ["Power Play", "Perk", 10.0])
 	active_name = info[0]
 	passive_name = info[1]
@@ -218,7 +267,7 @@ func _ready() -> void:
 
 func is_ready() -> bool:
 	return charge >= 1.0 and active_left <= 0.0 and not volley_loaded and not is_guiding() and not skyguard_up() \
-		and not clamp_flying() and cloak_left <= 0.0
+		and not clamp_flying() and cloak_left <= 0.0 and emp_left <= 0.0 and aps_left <= 0
 
 
 ## Ghost: The Unseen is running.
@@ -310,6 +359,11 @@ func _physics_process(delta: float) -> void:
 		charge = minf(charge + delta / charge_time, 1.0)
 	elif uses_marks():
 		charge = float(marks) / mark_goal()
+	if emp_left > 0.0:
+		# EMP'D: nothing builds (time, hits or marks) until it wears off.
+		emp_left = maxf(emp_left - delta, 0.0)
+		marks = mini(marks, _emp_hold_marks)
+		charge = minf(charge, _emp_hold_charge)
 	_engaged_t += delta
 	_clock += delta
 	if tank.intent.ability and is_ready() and not tank.is_stunned():
@@ -365,6 +419,8 @@ func _activate() -> void:
 			_fire_clamp()
 		"ghost":
 			_cloak()
+		"relentless_tank":
+			_emp_blast()
 	PowerPlayFx.activate(tank, id)
 	Events.ability_used.emit(tank, active_name)
 
@@ -510,6 +566,273 @@ func _cloak() -> void:
 	tank.set_cloaked(true, true)
 	Effects.flash(tank.get_parent(), tank.get_center() + Vector3(0, 0.5, 0), Color(0.6, 0.35, 1.0, 0.8), 6.0, 0.4)
 	Sfx.play_at(tank.get_parent(), Sfx.GHOST_CLOAK, tank.get_center(), 2.0 if tank.is_player else 0.0, 1.0, 16.0, 160.0)
+
+
+## EMP Heaven: the blast itself. Every living enemy tank within EMP_RADIUS (cloaked or not).
+func _emp_blast() -> void:
+	PowerPlayFx.emp_blast(tank, EMP_RADIUS)
+	emp_fired_t = Time.get_ticks_msec() / 1000.0
+	emp_caught = 0
+	emp_stopped.clear()
+	for n in tank.get_tree().get_nodes_in_group("tanks"):
+		var t := n as Tank
+		if t == null or not t.alive or t.team == tank.team:
+			continue
+		if t.get_center().distance_to(tank.get_center()) > EMP_RADIUS:
+			continue
+		emp_caught += 1
+		if t.kit == null:
+			continue
+		var what := t.kit.emp_hit(tank)
+		if what != "":
+			emp_stopped.append("%s:%s" % [t.kit.id, what])
+
+
+## This tank was caught in an enemy Relentless's EMP: stop the Power Play, drain 15% of the max
+## charge, EMP'D for EMP_LOCKOUT. Returns what was stopped ("" = nothing was running).
+func emp_hit(by: Node) -> String:
+	var what := stop_power_play()
+	drain_max(EMP_DRAIN)
+	emp_left = EMP_LOCKOUT
+	_emp_hold_charge = charge
+	_emp_hold_marks = marks
+	emp_t = Time.get_ticks_msec() / 1000.0
+	if tank.is_inside_tree():
+		var s := tank.data.hull_size
+		var ts := tank.data.turret_size
+		var fx := ElectricArcs.new()
+		fx.boxes = [
+			AABB(Vector3(-s.x * 0.5, 0.2, -s.z * 0.5), Vector3(s.x, s.y + 0.4, s.z)),
+			AABB(Vector3(-ts.x * 0.5, Tank.GROUND_CLEARANCE + s.y, tank.data.turret_offset_z - ts.z * 0.5), Vector3(ts.x, ts.y + 0.3, ts.z)),
+		]
+		fx.bolts = 8
+		fx.segments = 7
+		fx.width = 0.08
+		fx.light_energy = 2.5
+		fx.life = 1.1
+		tank.add_child(fx)
+		Effects.flash(tank.get_parent(), tank.get_center() + Vector3(0, 0.6, 0), Color(0.55, 0.8, 1.0), 4.5, 0.3)
+		Effects.floating_text(tank.get_parent(), tank.get_center() + Vector3(0, 2.4, 0), "EMP'D", Color(0.55, 0.8, 1.0), 104)
+		Sfx.play_at(tank.get_parent(), Sfx.SHOCK_ZAP, tank.get_center(), 0.0, 1.15, 14.0, 160.0)
+	Events.tank_emped.emit(tank, by, what)
+	return what
+
+
+## True while this tank has a Power Play (or an EMP-able charged state) running.
+func pp_active() -> bool:
+	return not _running_states(false).is_empty()
+
+
+## Stops whatever this kit has running (EMP Heaven). Returns what stopped, comma-separated.
+func stop_power_play() -> String:
+	var out := _running_states(true)
+	_apply_modifiers()
+	return ",".join(out)
+
+
+## What "active" means per kit (Hark's picks, 2026-12-07); `stop` shuts each one down cleanly.
+func _running_states(stop: bool) -> PackedStringArray:
+	var out := PackedStringArray()
+	match id:
+		"strongarm":
+			if active_left > 0.0: # the Relentless buff (-50% reload, -10% armour)
+				out.append("relentless buff")
+				if stop:
+					active_left = 0.0
+		"wasp":
+			if _drone != null and is_instance_valid(_drone) and not _drone.is_queued_for_deletion():
+				out.append("drone")
+				if stop:
+					(_drone as Drone).fizzle()
+					_drone = null
+					active_left = 0.0
+		"hamr-9":
+			if targeting: # the lock-on screen; missiles already in the air fly on
+				out.append("lock-on")
+				if stop:
+					targeting = false
+					locked = null
+					active_left = 0.0
+		"commander":
+			if volley_loaded or tank._volley_left > 0:
+				out.append("volley")
+				if stop:
+					volley_loaded = false
+					tank._volley_left = 0
+		"ripoff":
+			if is_guiding():
+				out.append("guided missile") # loses guidance and goes off where it is
+				if stop:
+					guiding._detonate = true
+		"duo":
+			if skyguard_up() and skyguard._phase != Skyguard.Phase.EXIT:
+				out.append("skyguard")
+				if stop:
+					skyguard.leave()
+		"pulse":
+			if pulse_t >= 0.0 and not _pulse_fired: # canisters up, the heal hasn't gone out
+				out.append("canisters")
+				if stop:
+					pulse_t = -1.0
+					active_left = 0.0
+					PulseModel.pose(tank, -1.0)
+		"vehement":
+			if mine != null and is_instance_valid(mine) and mine.is_live():
+				out.append("mine")
+				if stop:
+					mine.fizzle()
+			if overcharged:
+				out.append("overcharge")
+				if stop:
+					overcharged = false
+					VehementModel.set_charged(tank, false)
+		"enforcer":
+			if clamp_shot != null and is_instance_valid(clamp_shot) and not clamp_shot.is_queued_for_deletion() and not clamp_shot._done:
+				out.append("clamp")
+				if stop:
+					clamp_shot.fizzle()
+			if passive_left > 0.0:
+				out.append("charged rounds")
+				if stop:
+					passive_left = 0.0
+					_show_charged(false)
+		"ghost":
+			if cloak_left > 0.0:
+				out.append("cloak")
+				if stop:
+					break_cloak("emp")
+		"relentless_tank":
+			if aps_left > 0:
+				out.append("chain gun")
+				if stop:
+					aps_left = 0
+					aps_target = null
+					passive_cooldown = APS_COOLDOWN
+	return out
+
+
+## Lose `frac` of the MAXIMUM Power Play charge (EMP Heaven). Hit-count kits lose that share of
+## their goal in hits, rounded, at least one.
+func drain_max(frac: float) -> void:
+	if uses_marks():
+		marks = maxi(marks - maxi(1, roundi(mark_goal() * frac)), 0)
+		charge = float(marks) / mark_goal()
+	else:
+		charge = maxf(charge - frac, 0.0)
+
+
+## Armor-piercing solutions: the RWS chain gun joins in on `t`.
+func _aps_start(t: Tank) -> void:
+	aps_target = t
+	aps_left = APS_ROUNDS
+	_aps_t = 0.22 # the RWS slews on first
+	aps_bursts += 1
+	passive_left = 1.2
+	Effects.flash(tank.get_parent(), RelentlessTankModel.rws_muzzle(tank), Color(1.0, 0.6, 0.25), 0.6, 0.15)
+	Events.ability_used.emit(tank, passive_name)
+
+
+## Chain-gun target: the tank it was started on while alive and seen, else the enemy nearest
+## the main gun's aim line in front (APS_CONE, APS_RANGE, line of sight).
+func _aps_pick() -> Tank:
+	var t := aps_target
+	if t != null and is_instance_valid(t) and t.alive and not t.is_hidden_from(tank.team):
+		return t
+	var from := RelentlessTankModel.rws_muzzle(tank)
+	var aim_dir := tank.get_gun_direction()
+	var space := tank.get_world_3d().direct_space_state
+	var best: Tank = null
+	var best_a := APS_CONE
+	for e in enemies():
+		var to := e.get_center() - from
+		if to.length() > APS_RANGE:
+			continue
+		var a := aim_dir.angle_to(to)
+		if a >= best_a:
+			continue
+		var q := PhysicsRayQueryParameters3D.create(from, e.get_center(), Tank.LAYER_WORLD)
+		if not space.intersect_ray(q).is_empty():
+			continue
+		best_a = a
+		best = e
+	aps_target = best
+	return best
+
+
+func _tick_aps(delta: float) -> void:
+	if aps_left <= 0:
+		# Idle: the RWS follows the main gun's aim at a lazy pace.
+		var look := tank.get_muzzle_position() + tank.get_gun_direction() * 60.0
+		RelentlessTankModel.aim_rws(tank, look, deg_to_rad(70.0), delta)
+		return
+	var t := _aps_pick()
+	var aim: Vector3
+	if t != null:
+		var from := RelentlessTankModel.rws_muzzle(tank)
+		aim = t.get_center() + t.velocity * (from.distance_to(t.get_center()) / APS_SPEED)
+	elif tank.intent.has_aim:
+		aim = tank.intent.aim_point
+	else:
+		aim = tank.get_muzzle_position() + tank.get_gun_direction() * 80.0
+	var err := RelentlessTankModel.aim_rws(tank, aim, APS_SLEW, delta)
+	passive_left = maxf(passive_left, 0.3)
+	_aps_t -= delta
+	if _aps_t > 0.0 or (err > 0.12 and _aps_t > -0.35):
+		return
+	_aps_fire(aim)
+	_aps_t = APS_EVERY
+	aps_left -= 1
+	if aps_left <= 0:
+		aps_target = null
+		passive_cooldown = APS_COOLDOWN
+		passive_left = 0.6
+
+
+func _aps_fire(aim: Vector3) -> void:
+	if _aps_round == null:
+		_aps_round = TankData.new()
+		_aps_round.shell_damage = APS_DAMAGE
+		_aps_round.shell_penetration = APS_PEN
+		_aps_round.shell_caliber = APS_CALIBER
+	var from := RelentlessTankModel.rws_muzzle(tank)
+	var dir := Tank.random_in_cone((aim - from).normalized(), deg_to_rad(APS_SPREAD))
+	var s := Shell.new()
+	s.setup(tank, dir * APS_SPEED, _aps_round)
+	s.source = "aps"
+	s.tracer_scale = 0.7
+	s._color = Color(1.0, 0.62, 0.3)
+	tank.get_parent().add_child(s)
+	s.global_position = from
+	aps_fired += 1
+	Effects.flash(tank.get_parent(), from + dir * 0.25, Color(1.0, 0.82, 0.45), 0.7, 0.06)
+	Effects.flash(tank.get_parent(), from + dir * 0.6, Color(1.0, 0.55, 0.2, 0.8), 0.45, 0.05)
+	_aps_streak(from, dir, minf(from.distance_to(aim) + 2.0, APS_RANGE))
+
+
+static var _streak_mesh: BoxMesh
+
+## A bright tracer streak along the round's path that fades in a tenth of a second, so the
+## burst reads on screen (the round itself crosses 30 m in a frame or two).
+func _aps_streak(from: Vector3, dir: Vector3, length: float) -> void:
+	if _streak_mesh == null:
+		_streak_mesh = BoxMesh.new()
+		_streak_mesh.size = Vector3(0.1, 0.1, 1.0)
+	var mi := MeshInstance3D.new()
+	mi.mesh = _streak_mesh
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.albedo_color = Color(1.0, 0.62, 0.28, 0.9)
+	mi.material_override = mat
+	tank.get_parent().add_child(mi)
+	var up := Vector3.UP if absf(dir.y) < 0.98 else Vector3.RIGHT
+	mi.global_transform = Transform3D(Basis.looking_at(dir, up) * Basis.from_scale(Vector3(1, 1, length)), from + dir * length * 0.5)
+	var tw := mi.create_tween()
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.12)
+	tw.tween_callback(mi.queue_free)
+	Sfx.play_at(tank.get_parent(), Sfx.CHAINGUN, from, -1.0 if tank.is_player else -4.0, randf_range(0.95, 1.05), 16.0, 220.0)
 
 
 ## Overcharge: Tank calls this when it fires; true = this round is the charged one.
@@ -705,6 +1028,8 @@ func _tick_passive(delta: float) -> void:
 			VehementModel.set_charged(tank, overcharged, _clock)
 		"enforcer":
 			_show_charged(passive_left > 0.0)
+		"relentless_tank":
+			_tick_aps(delta)
 		"ghost":
 			if cloak_left > 0.0:
 				cloak_left = maxf(cloak_left - delta, 0.0)
@@ -810,6 +1135,17 @@ func _on_shell_hit(info: Dictionary) -> void:
 		passive_left = MARK_TIME
 	if info.result != ArmorMath.Result.PENETRATION or not from_gun:
 		return
+	if id == "relentless_tank":
+		charge = minf(charge + EMP_HIT_CHARGE, 1.0) # (held while EMP'D)
+		if aps_left > 0 or passive_cooldown > 0.0:
+			return # firing or rearming: hits don't count toward the next burst
+		_hit_times.append(_clock)
+		while not _hit_times.is_empty() and _clock - _hit_times[0] > APS_WINDOW:
+			_hit_times.pop_front()
+		if _hit_times.size() >= APS_HITS:
+			_hit_times.clear()
+			_aps_start(t)
+		return
 	if id == "commander":
 		charge = minf(charge + info.damage * DAMAGE_CHARGE, 1.0)
 		_hit_times.append(_clock)
@@ -887,6 +1223,11 @@ func _on_destroyed() -> void:
 	if id == "pulse":
 		pulse_t = -1.0
 		PulseModel.set_lit(tank, false)
+	emp_left = 0.0
+	aps_left = 0
+	aps_target = null
+	if id == "relentless_tank":
+		RelentlessTankModel.reset_rws(tank)
 	if repair_drone_up():
 		repair_drone.leave()
 	_hit_times.clear()
@@ -948,6 +1289,14 @@ func reset_all() -> void:
 		EnforcerModel.set_charged(tank, false)
 	cloak_left = 0.0
 	_heal_acc = 0.0
+	emp_left = 0.0
+	emp_t = -99.0
+	emp_fired_t = -99.0
+	aps_left = 0
+	aps_target = null
+	_aps_t = 0.0
+	if id == "relentless_tank":
+		RelentlessTankModel.reset_rws(tank)
 	if id == "ghost":
 		tank.set_cloaked(false, false)
 	if id == "pulse":
@@ -963,11 +1312,13 @@ func is_fresh() -> bool:
 		and passive_left == 0.0 and not targeting and pulse_t < 0.0 and not is_guiding() \
 		and not skyguard_up() and not repair_drone_up() and (mine == null or not is_instance_valid(mine)) \
 		and not clamp_flying() and (_barrel_arcs == null or not is_instance_valid(_barrel_arcs)) \
-		and cloak_left == 0.0 and not tank.is_cloaked()
+		and cloak_left == 0.0 and not tank.is_cloaked() and emp_left == 0.0 and aps_left == 0
 
 
 ## Short status for the HUD's Power Play line ("2/4 MARKS", "READY", "3.2 s").
 func get_active_status() -> String:
+	if emp_left > 0.0:
+		return "EMP'D %.1fs" % emp_left
 	if cloak_left > 0.0:
 		return "CLOAKED %.1fs" % cloak_left
 	if is_guiding():
@@ -998,6 +1349,16 @@ func get_passive_status() -> String:
 		return "TARGET MARKED" if passive_left > 0.0 else "hits mark enemies"
 	if id == "vehement":
 		return "CHARGED - NEXT ROUND BURNS" if overcharged else "penetrate to charge"
+	if id == "relentless_tank":
+		if aps_left > 0:
+			return "CHAIN GUN FIRING  %d" % aps_left
+		if passive_cooldown > 0.0:
+			return "rearming %ds" % int(ceil(passive_cooldown))
+		var hn := 0
+		for h in _hit_times:
+			if _clock - h <= APS_WINDOW:
+				hn += 1
+		return "%d/%d HITS in 6 s" % [hn, APS_HITS]
 	if id == "ghost":
 		return ("+15%% SPEED  +%d HP/s  %.1fs" % [roundi(tank.data.max_hp * CLOAK_HEAL), cloak_left]) if cloak_left > 0.0 else "while cloaked"
 	if id == "enforcer":

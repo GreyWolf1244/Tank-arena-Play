@@ -912,6 +912,8 @@ func _build() -> void:
 				mats = EnforcerModel.build(self, visual, tvis, gvis)
 			"ghost":
 				mats = GhostModel.build(self, visual, tvis, gvis)
+			"relentless_tank":
+				mats = RelentlessTankModel.build(self, visual, tvis, gvis)
 		_body_mat = mats.body
 		_trim_mat = mats.trim
 		_accent_mat = mats.accent

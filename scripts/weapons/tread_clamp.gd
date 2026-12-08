@@ -101,6 +101,20 @@ func _physics_process(delta: float) -> void:
 		_miss(hit.position)
 
 
+## Relentless's EMP Heaven hit its Enforcer: a clamp in flight drops dead (no refund), a latched
+## one lets go and the tracks unlock.
+func fizzle() -> void:
+	if _done or is_queued_for_deletion():
+		return
+	_done = true
+	if target != null and is_instance_valid(target):
+		target.clamped_left = 0.0
+		Effects.flash(target.get_parent(), target.get_center(), Color(0.45, 0.7, 1.0, 0.6), 2.4, 0.25)
+	elif is_inside_tree():
+		Effects.flash(get_parent(), global_position, Color(0.45, 0.7, 1.0), 1.6, 0.22)
+	queue_free()
+
+
 func _miss(at: Vector3) -> void:
 	_done = true
 	Effects.flash(get_parent(), at, Color(0.45, 0.7, 1.0), 1.6, 0.22)

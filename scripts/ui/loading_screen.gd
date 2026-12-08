@@ -82,7 +82,7 @@ func _ready() -> void:
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.add_child(bg)
 
-	var id := _data.display_name.to_lower() if _data != null else "strongarm"
+	var id := _data.key() if _data != null else "strongarm"
 	var path := "res://textures/loading/%s.jpg" % id
 	if not ResourceLoader.exists(path):
 		path = "res://textures/loading/strongarm.jpg"

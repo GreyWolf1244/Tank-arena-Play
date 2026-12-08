@@ -165,6 +165,19 @@ static func damage_at(d: float) -> int:
 	return int(round(DAMAGE * lerpf(1.0, EDGE, (d - DIRECT_RANGE) / (RADIUS - DIRECT_RANGE))))
 
 
+## Relentless's EMP Heaven: the fuse dies and the mine drops off as a dud.
+func fizzle() -> void:
+	if _done:
+		return
+	_done = true
+	Effects.flash(get_parent(), global_position, Color(0.5, 0.8, 1.0), 1.8, 0.25)
+	queue_free()
+
+
+func is_live() -> bool:
+	return not _done and not is_queued_for_deletion()
+
+
 func explode() -> void:
 	if _done:
 		return

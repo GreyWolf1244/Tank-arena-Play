@@ -123,6 +123,16 @@ func _shoot() -> void:
 	Effects.flash(get_parent(), from, Color(1.0, 0.8, 0.2), 0.5, 0.05)
 
 
+## Relentless's EMP Heaven: the drone's electronics die and it drops out of the sky without
+## going off (no blast damage).
+func fizzle() -> void:
+	if is_queued_for_deletion():
+		return
+	Effects.flash(get_parent(), global_position, Color(0.5, 0.8, 1.0), 2.4, 0.3)
+	Sfx.play_at(get_parent(), Sfx.SHOCK_ZAP, global_position, -4.0, 1.3, 10.0, 120.0)
+	queue_free()
+
+
 func _explode() -> void:
 	if is_queued_for_deletion():
 		return

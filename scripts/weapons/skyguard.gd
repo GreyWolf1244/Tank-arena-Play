@@ -230,6 +230,14 @@ func _shoot(t: Tank, round: TankData, spread_deg: float, src: String) -> void:
 	Sfx.play_at(get_parent(), Sfx.MG_BURST if round == _mg else Sfx.CHAINGUN, from, -6.0, 1.3 if round == _mg else 1.4, 14.0, 200.0)
 
 
+## Relentless's EMP Heaven hit its Duo: the Skyguard breaks off and leaves (no more firing).
+func leave() -> void:
+	if _dead or _phase == Phase.EXIT:
+		return
+	_phase = Phase.EXIT
+	_t = 0.0
+
+
 ## A shell hit its body (Shell calls this).
 func take_hit(dmg: int, by: Node) -> void:
 	if _dead or (by is Tank and (by as Tank).team == team):

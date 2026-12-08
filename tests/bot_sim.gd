@@ -12,6 +12,7 @@ var abilities := {}
 var heals := {"pulse_hits": 0, "pulse_hp": 0, "drone_hp": 0} ## Pulse: allies healed by the pulse, HP from pulses and drones
 var vehement := {"mine_hits": 0, "mine_dmg": 0, "overcharged_pens": 0} ## Vehement: mine damage, overcharged penetrations
 var enforcer := {"shocks": 0, "clamped": 0, "electric_pens": 0} ## Enforcer: shocks set off, clamps latched, damaging charged rounds
+var relentless := {"emps": 0, "caught": 0, "stopped": 0, "aps_hits": 0} ## Relentless: EMPs fired, enemies caught, Power Plays stopped, chain-gun hits
 var last_pos := {}
 var still := {}
 
@@ -33,6 +34,12 @@ func _ready() -> void:
 		elif i.get("overcharged", false) and i.result == ArmorMath.Result.PENETRATION:
 			vehement.overcharged_pens += 1)
 	Events.tank_shocked.connect(func(_t, _by): enforcer.shocks += 1)
+	Events.ability_used.connect(func(_t, n): if n == "EMP Heaven": relentless.emps += 1)
+	Events.tank_emped.connect(func(_t, _by, what):
+		relentless.caught += 1
+		if what != "":
+			relentless.stopped += 1)
+	Events.shell_hit.connect(func(i): if i.get("source", "") == "aps" and i.target != null: relentless.aps_hits += 1)
 	Events.tank_clamped.connect(func(_t, _by): enforcer.clamped += 1)
 	Events.shell_hit.connect(func(i): if i.get("electric", false) and i.damage > 0: enforcer.electric_pens += 1)
 	Events.tank_healed.connect(func(t, amount, healer):
@@ -93,5 +100,5 @@ func _physics_process(_delta: float) -> void:
 				for k in tk.kit.cloak_breaks:
 					ghost[k] = int(ghost.get(k, 0)) + int(tk.kit.cloak_breaks[k])
 		print("GHOST cloaks ended by: ", ghost)
-		print("SIM DONE over=", g.over, " winner=", g.winner, " abilities=", abilities, " heals=", heals, " vehement=", vehement, " burn_dmg=", Burn.total_damage, " enforcer=", enforcer, " clamps fired/latched=%d/%d" % [TreadClamp.fired, TreadClamp.latched])
+		print("SIM DONE over=", g.over, " winner=", g.winner, " abilities=", abilities, " heals=", heals, " vehement=", vehement, " burn_dmg=", Burn.total_damage, " enforcer=", enforcer, " clamps fired/latched=%d/%d" % [TreadClamp.fired, TreadClamp.latched], " relentless=", relentless)
 		get_tree().quit()

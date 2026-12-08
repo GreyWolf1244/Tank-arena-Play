@@ -17,6 +17,7 @@ const BLUE_UI := Color(0.35, 0.6, 1.0)
 const RED_UI := Color(1.0, 0.35, 0.3)
 const ZAP := Color(0.45, 0.75, 1.0) ## Enforcer's electric blue (clamp, Electric Charge, charged rounds)
 const CLOAK_UI := Color(0.72, 0.5, 1.0) ## Ghost: The Unseen
+const EMP_UI := Color(0.55, 0.82, 1.0) ## Relentless: EMP Heaven
 
 var _canvas: Control
 var _font: Font
@@ -389,17 +390,62 @@ func _draw_own_status(origin: Vector2, size: Vector2) -> void:
 		var tag_a := 0.85 + 0.15 * sin(now * 4.0)
 		_text_centered(size * 0.5 + Vector2(0, 150), "CLOAKED %.1fs" % kc.cloak_left, 30, Color(0.9, 0.82, 1.0, tag_a))
 		y -= 34.0
+	if tank.kit != null and tank.kit.emp_left > 0.0:
+		# Caught in an enemy Relentless's EMP Heaven: Power Play offline for a moment.
+		var ke := tank.kit
+		var r3 := Rect2(Vector2(origin.x, y), Vector2(310, 10))
+		_canvas.draw_rect(r3.grow(4.0), Color(0, 0.02, 0.06, 0.6))
+		_canvas.draw_rect(r3, Color(1, 1, 1, 0.1))
+		_canvas.draw_rect(Rect2(r3.position, Vector2(r3.size.x * ke.emp_left / AbilityKit.EMP_LOCKOUT, r3.size.y)), EMP_UI)
+		_text(Vector2(origin.x, y - 8), "EMP'D  %.1fs  -  POWER PLAY OFFLINE" % ke.emp_left, 15, EMP_UI)
+		y -= 34.0
 	if tank.clamped_left > 0.0:
 		_text(Vector2(origin.x, y), "CLAMPED  %.1fs  -  TRACKS LOCKED" % tank.clamped_left, 15, ZAP)
 	var c := size * 0.5
+	if tank.kit != null:
+		_draw_emp_screen(size, now)
 	var big := ""
 	if tank.is_stunned():
 		big = "SHOCKED"
+	elif tank.kit != null and tank.kit.emp_left > 0.0:
+		big = "EMP'D"
 	elif tank.clamped_left > 0.0:
 		big = "CLAMPED"
 	if big != "":
 		var a := 0.7 + 0.3 * sin(now * 9.0)
 		_text_centered(c + Vector2(0, 150), big, 30, Color(ZAP, a))
+
+
+## EMP Heaven on screen. Caught in one: the screen flickers blue-white with scanlines and
+## glitch bars for EMP_FLICKER s, then a faint tint while EMP'D. Our own Relentless firing it:
+## "EMP HEAVEN" and how many enemies / Power Plays it caught, for a couple of seconds.
+const EMP_FLICKER := 0.7
+
+
+func _draw_emp_screen(size: Vector2, now: float) -> void:
+	var kc := tank.kit
+	var since := now - kc.emp_t
+	if since < EMP_FLICKER or kc.emp_left > 0.0:
+		var k := clampf(1.0 - since / EMP_FLICKER, 0.0, 1.0)
+		var flick := 0.5 + 0.5 * sin(now * 61.0) * sin(now * 23.0 + 1.3)
+		_canvas.draw_rect(Rect2(Vector2.ZERO, size), Color(EMP_UI, 0.3 * k * flick + (0.05 if kc.emp_left > 0.0 else 0.0)))
+		if k > 0.0:
+			var yy := 0.0
+			while yy < size.y:
+				_canvas.draw_line(Vector2(0, yy), Vector2(size.x, yy), Color(0.02, 0.05, 0.1, 0.16 * k), 1.0)
+				yy += 5.0
+			for i in 4:
+				var gy := fmod(absf(sin(floorf(now * 18.0) * (i + 1) * 12.9898)) * 43758.5453, 1.0) * size.y
+				var gh := 4.0 + 20.0 * fmod(gy * 0.37, 1.0)
+				_canvas.draw_rect(Rect2(Vector2(0, gy), Vector2(size.x, gh)), Color(0.85, 0.95, 1.0, 0.22 * k))
+	if kc.id == "relentless_tank" and now - kc.emp_fired_t < 2.4:
+		var a := clampf((2.4 - (now - kc.emp_fired_t)) / 0.5, 0.0, 1.0)
+		var top := Vector2(size.x * 0.5, size.y * 0.25)
+		_text_centered(top, "EMP HEAVEN", 40, Color(EMP_UI, a))
+		var sub := "%d ENEM%s HIT" % [kc.emp_caught, "Y" if kc.emp_caught == 1 else "IES"]
+		if not kc.emp_stopped.is_empty():
+			sub += "   -   %d POWER PLAY%s STOPPED" % [kc.emp_stopped.size(), "" if kc.emp_stopped.size() == 1 else "S"]
+		_text_centered(top + Vector2(0, 34), sub, 18, Color(1, 1, 1, 0.85 * a))
 
 
 func _team_ui(team: int) -> Color:

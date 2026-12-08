@@ -17,3 +17,6 @@ signal tank_clamped(tank: Node, by: Node)
 signal tank_shocked(tank: Node, by: Node)
 ## A tank lost HP to `attacker` (gun, missiles, mines, burn...). amount = HP actually taken.
 signal tank_damaged(tank: Node, amount: int, attacker: Node)
+## Relentless's EMP Heaven caught `tank` (by = the Relentless). stopped = what it shut down
+## ("cloak", "drone", ... comma-separated; empty when no Power Play was running).
+signal tank_emped(tank: Node, by: Node, stopped: String)

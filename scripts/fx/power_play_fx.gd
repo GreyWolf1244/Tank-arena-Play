@@ -11,6 +11,9 @@ extends RefCounted
 ##  - Pulse: the pillar and sparks in green as the canisters rise; the ground ring waits for the
 ##    slam (heal_pulse): a bright green ring that races out to the heal radius, a softer second
 ##    ring and a ground glow disc, plus green motes thrown up
+##  - Relentless: EMP Heaven (emp_blast): a blue-white shockwave ring racing out to the EMP
+##    radius with a white ring inside it, a pale expanding dome, a ground glow, a crackle of
+##    electric arcs round the tank and a big flash
 ## No shaders: unshaded/additive StandardMaterial3D and CPUParticles3D, all short-lived.
 
 const COLORS := {
@@ -24,6 +27,7 @@ const COLORS := {
 	"vehement": Color(1.0, 0.45, 0.08),
 	"enforcer": Color(0.3, 0.6, 1.0),
 	"ghost": Color(0.6, 0.3, 1.0),
+	"relentless_tank": Color(0.4, 0.72, 1.0),
 }
 
 static var _ring_mesh: TorusMesh
@@ -183,6 +187,79 @@ static func heal_pulse(tank: Tank, radius: float) -> void:
 	_sparks(parent, tank.turret.global_transform * Vector3(0, 1.0, 1.1), col)
 	Effects.flash(parent, tank.turret.global_transform * Vector3(0, 1.0, 1.1), Color(0.5, 1.0, 0.6, 0.7), 2.2, 0.3)
 	Sfx.play_at(parent, Sfx.HEAL_PULSE, base, 2.0, 0.85, 22.0, 220.0)
+
+
+# ---------------------------------------------------------------- Relentless: EMP Heaven
+
+static var _dome_mesh: SphereMesh
+
+
+## `dome` off for the team intro's freeze-frame finale, where a hanging dome hides the tank.
+static func emp_blast(tank: Tank, radius: float, dome_on := true) -> void:
+	if tank == null or not tank.is_inside_tree():
+		return
+	var parent := tank.get_parent()
+	var col: Color = COLORS["relentless_tank"]
+	var white := Color(0.85, 0.94, 1.0)
+	var base := tank.global_position + Vector3(0, 0.25, 0)
+	_ring(parent, base, col, radius, 0.75)
+	_ring(parent, base + Vector3(0, 0.12, 0), white, radius * 0.9, 0.62)
+	_ring(parent, base + Vector3(0, 1.6, 0), col.lerp(white, 0.4), radius * 0.7, 0.5)
+	_ring(parent, base + Vector3(0, 0.06, 0), col, radius * 0.4, 0.4)
+	# A pale dome that swells out to the radius (additive, very low alpha) and a ground glow.
+	if _dome_mesh == null:
+		_dome_mesh = SphereMesh.new()
+		_dome_mesh.radius = 1.0
+		_dome_mesh.height = 1.0 # a half-height sphere reads as a dome sitting on the ground
+		_dome_mesh.radial_segments = 32
+		_dome_mesh.rings = 12
+	var dome := MeshInstance3D.new()
+	dome.visible = dome_on
+	dome.mesh = _dome_mesh
+	dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var dmat := _add_mat(col.lerp(white, 0.3), 0.22)
+	dome.material_override = dmat
+	parent.add_child(dome)
+	dome.global_position = base
+	dome.scale = Vector3.ONE * 2.0
+	var tw := dome.create_tween().set_parallel(true)
+	tw.tween_property(dome, "scale", Vector3(radius, radius * 0.7, radius), 0.7).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(dmat, "albedo_color:a", 0.0, 0.7).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(dome.queue_free)
+	if _disc_mesh == null:
+		_disc_mesh = CylinderMesh.new()
+		_disc_mesh.top_radius = 1.0
+		_disc_mesh.bottom_radius = 1.0
+		_disc_mesh.height = 0.02
+		_disc_mesh.radial_segments = 40
+		_disc_mesh.rings = 1
+	var disc := MeshInstance3D.new()
+	disc.mesh = _disc_mesh
+	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var gm := _add_mat(col, 0.2)
+	disc.material_override = gm
+	parent.add_child(disc)
+	disc.global_position = base
+	disc.scale = Vector3(2.0, 1.0, 2.0)
+	var tw2 := disc.create_tween().set_parallel(true)
+	tw2.tween_property(disc, "scale", Vector3(radius, 1.0, radius), 0.75).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw2.tween_property(gm, "albedo_color:a", 0.0, 0.9).set_ease(Tween.EASE_IN)
+	tw2.chain().tween_callback(disc.queue_free)
+	# Arcs crackling round the tank for a moment.
+	var s := tank.data.hull_size
+	var arcs := ElectricArcs.new()
+	arcs.boxes = [AABB(Vector3(-s.x * 1.4, 0.3, -s.z * 0.9), Vector3(s.x * 2.8, 4.5, s.z * 1.8))]
+	arcs.bolts = 9
+	arcs.segments = 9
+	arcs.width = 0.09
+	arcs.jitter = 0.3
+	arcs.light_energy = 4.0
+	arcs.life = 0.75
+	tank.add_child(arcs)
+	_sparks(parent, tank.get_center() + Vector3(0, 1.4, 0), white)
+	Effects.flash(parent, tank.get_center() + Vector3(0, 1.2, 0), Color(0.6, 0.85, 1.0), 9.0, 0.4)
+	Effects.flash(parent, tank.get_center() + Vector3(0, 1.2, 0), Color(1, 1, 1), 4.0, 0.18)
+	Sfx.play_at(parent, Sfx.EMP_BLAST, tank.get_center(), 4.0 if tank.is_player else 2.0, 1.0, 30.0, 320.0)
 
 
 # ---------------------------------------------------------------- Vehement: sticky mine blast

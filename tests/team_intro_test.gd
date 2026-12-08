@@ -81,6 +81,9 @@ func _plant() -> void:
 			t.kit.speed_marks.append(3.0)
 			if t.kit.id == "ghost":
 				t.kit._cloak() # a Ghost still cloaked from the staged fight
+			t.kit.emp_hit(red) # EMP'D by a Relentless in the staged fight
+			if t.kit.id == "relentless_tank":
+				t.kit._aps_start(red) # a chain-gun burst in progress
 		AbilityKit.marked_until[t.get_instance_id()] = Time.get_ticks_msec() / 1000.0 + 60.0
 	AbilityKit.reveal_until[0] = Time.get_ticks_msec() / 1000.0 + 60.0
 	var g: MatchState = main.game

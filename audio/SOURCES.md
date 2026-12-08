@@ -77,3 +77,7 @@ Banner slams and glitch ticks reuse cannon_heavy.ogg and ui_type_tick.ogg; the s
 ## Ghost (2026-12-07)
 - `ghost_cloak.ogg`: "forceField_002" from Kenney's Sci-Fi Sounds pack (https://kenney.nl/assets/sci-fi-sounds) reversed, pitched down to 0.85x and flanged, with "computerNoise_001" from the same pack 9 dB under it (first 0.9 s, faded out), mixed with ffmpeg, mono, -14 LUFS (1.12 s). The Ghost flickering out (The Unseen). CC0.
 - `ghost_decloak.ogg`: "forceField_004" from the same Kenney pack pitched up 1.15x and flanged, with "laserSmall_002" pitched down to 0.7x 6 dB under it, mixed with ffmpeg, mono, -14 LUFS (0.83 s). The cloak breaking (time up, firing or a hit). CC0.
+
+## Relentless (2026-12-07)
+- `emp_blast.ogg`: "lowFrequency_explosion_000" from Kenney's Sci-Fi Sounds pack (https://kenney.nl/assets/sci-fi-sounds), with "forceField_000" pitched down to 0.7x and "laserLarge_002" pitched down to 0.55x under it, plus an ffmpeg electric crackle (randomly gated white noise, band-limited 400 Hz-9 kHz, 1.3 s fade), mixed with ffmpeg, mono, -14 LUFS (2.0 s). EMP Heaven going off. CC0 + generated.
+- The Armor-piercing solutions chain gun reuses `chaingun_shot.ogg`; tanks caught in the EMP reuse `shock_zap.ogg`.

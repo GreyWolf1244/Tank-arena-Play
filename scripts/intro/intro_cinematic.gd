@@ -704,7 +704,7 @@ func _build_garage() -> void:
 		var tk := Tank.new()
 		tk.data = data
 		tk.team = 0
-		tk.number_index = GameConfig.PLAYER_NUMBERS.get(data.display_name.to_lower(), 0) if i == 4 else 2 + i
+		tk.number_index = GameConfig.PLAYER_NUMBERS.get(data.key(), 0) if i == 4 else 2 + i
 		tk.is_player = i == 4
 		_garage.add_child(tk)
 		tk.position = Vector3(-12.0 + i * 6.0, 0.2, 0.0)

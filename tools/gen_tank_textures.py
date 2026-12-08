@@ -410,8 +410,95 @@ def ghost_textures(n=1024):
     save(col, "camo_ghost.jpg")
 
 
+def relentless_textures(n=1024):
+    """Relentless (heavy modern, Daniel's card 2026-12-07): black and deep red blocky camo. Big
+    angular red and black blocks (axis-aligned rectangles cut by 45 degree slants, like the
+    card's painted panels), a charcoal shade on some black plates, and a fringe of small square
+    "digital" pixels along the red edges; rivet heads, chips, grime and dust like the others."""
+    r = np.random.default_rng(211)
+    ys, xs = np.mgrid[0:n, 0:n] / n
+    base = np.array([0.04, 0.036, 0.034])
+    red = np.array([0.72, 0.035, 0.02])
+    col = np.broadcast_to(base, (n, n, 3)).copy()
+    # Big slanted blocks: steep parallelogram bands (edges on 2x + y = c, so it tiles), red and
+    # black in turn, each band cut across at two heights where the colour flips.
+    u = (2 * xs + ys) % 1.0
+    wid = r.uniform(0.7, 1.4, 6)
+    edges = np.cumsum(wid / wid.sum()) - wid[0] / wid.sum() * 0.5  # no band thinner than ~10%
+    band = np.searchsorted(edges, u) % 6
+    out = (band % 2).astype(int)  # 1 red, 0 black
+    for k in range(6):
+        c1, c2 = np.sort(r.uniform(0, 1, 2))
+        m = (band == k) & (ys > c1) & (ys < c2) & (r.random() < 0.8)
+        out[m] = 1 - out[m]
+    # Axis-aligned blocks laid over it (the card's boxy panels), wrapping at the tile edges.
+    for k in range(14):
+        x0, y0 = r.uniform(0, 1, 2)
+        w, h = r.uniform(0.12, 0.32), r.uniform(0.1, 0.24)
+        m = (((xs - x0) % 1.0) < w) & (((ys - y0) % 1.0) < h)
+        cx = int(((x0 + w / 2) % 1.0) * n)
+        cy = int(((y0 + h / 2) % 1.0) * n)
+        out[m] = 0 if k % 4 != 3 else 1 - out[cy, cx]  # mostly black blocks over the red
+    # A few black plates a shade lighter (charcoal), so the black reads as separate panels.
+    pan = (((xs * 8).astype(int) + (ys * 8).astype(int) * 3) % 7 == 0) & (out == 0)
+    out[pan] = 2
+    is_red = out == 1
+    col[out == 2] = np.array([0.1, 0.1, 0.108])
+    col[is_red] = red
+    # Digital fringe: 1/64-tile squares near the red block borders flip colour at random.
+    cell = 16
+    gy, gx = np.mgrid[0:n // cell, 0:n // cell]
+    redc = is_red[cell // 2::cell, cell // 2::cell]
+    edge = np.zeros_like(redc)
+    for sh in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        edge |= np.roll(redc, sh, axis=(0, 1)) != redc
+    flip = edge & (r.random(redc.shape) < 0.08)
+    flip_big = np.kron(flip, np.ones((cell, cell), dtype=bool))
+    to_red = flip_big & ~is_red
+    to_blk = flip_big & is_red
+    col[to_red] = red * 0.92
+    col[to_blk] = base
+    painted_red = (is_red & ~to_blk) | to_red
+    seam = panel_height(n)
+    col *= (0.7 + 0.3 * seam)[..., None]
+    # Rivet heads: little dots on a grid (the card's armour is riveted all over), lighter on
+    # black, darker on red.
+    rv = ((xs * 32) % 1.0 - 0.5) ** 2 + ((ys * 32) % 1.0 - 0.5) ** 2 < 0.012
+    rv &= value_noise(n, 32, 220) > 0.5
+    col[rv & painted_red] *= 0.55
+    col[rv & ~painted_red] += 0.07
+    # Chips on the red down to dark metal, scuffs on the black.
+    chip_n = value_noise(n, 90, 221) * 0.55 + value_noise(n, 300, 222) * 0.45
+    chips = np.clip((chip_n - 0.83) / 0.04, 0, 1)[..., None]
+    pr = painted_red[..., None]
+    col = np.where(pr, col * (1 - chips * 0.7) + base * chips * 0.7, col)
+    scuff = np.clip((value_noise(n, 300, 223) - 0.72) / 0.08, 0, 1)[..., None]
+    col = np.where(pr, col, col + scuff * 0.05)
+    # Rust / weld specks (the card's tiny orange dots).
+    speck = value_noise(n, 400, 224) > 0.965
+    col[speck] = col[speck] * 0.5 + np.array([0.45, 0.22, 0.08]) * 0.5
+    grime = fbm(n, 225)
+    dust = np.clip((value_noise(n, 12, 226) - 0.45) * 2.0, 0, 1)[..., None]
+    col = col * (0.8 + 0.28 * grime)[..., None]
+    col = col * (1 - dust * 0.14) + np.array([0.4, 0.37, 0.36]) * dust * 0.14
+    save(col, "camo_relentless.jpg")
+    # GSL in plain white bold italic for the turret sides (the card's lettering, no logo mark).
+    w, h = 640, 200
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 170)
+    bb = d.textbbox((0, 0), "GSL", font=font)
+    d.text(((w - (bb[2] - bb[0])) / 2 - bb[0] + 20, (h - (bb[3] - bb[1])) / 2 - bb[1]), "GSL", font=font, fill=(244, 244, 242, 255))
+    img = img.transform((w, h), Image.AFFINE, (1, 0.22, -22, 0, 1, 0), resample=Image.BICUBIC)  # italic lean
+    img.save(os.path.join(OUT, "emblem_gsl_white.png"))
+    print("wrote emblem_gsl_white.png")
+
+
 if __name__ == "__main__":
     import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "relentless":
+        relentless_textures()
+        sys.exit(0)
     if len(sys.argv) > 1 and sys.argv[1] == "ghost":
         ghost_textures()
         sys.exit(0)

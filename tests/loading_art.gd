@@ -18,7 +18,7 @@ func _ready() -> void:
 	add_child(arena)
 	arena._ramp(TOP, Vector3(0, 0, 1), 9.0, 11.0, 2.6, Color(0.15, 0.4, 1.0))
 	for p in GameConfig.TANKS:
-		ids.append(load(p).display_name.to_lower())
+		ids.append((load(p) as TankData).key())
 	if OS.get_environment("TANK") != "":
 		ids = [OS.get_environment("TANK")]
 	cam = Camera3D.new()

@@ -4,6 +4,10 @@ extends Resource
 ## Distances are meters, speeds m/s, angles degrees, armor and penetration millimeters.
 
 @export var display_name := "Tank"
+## Internal id (kit, numbers, blurbs, loading art, data/tanks/<id>.tres). Empty = display_name
+## lower-cased. Set when the display name would clash with something else: Relentless the tank
+## is "relentless_tank" because Strongarm's Power Play is already called Relentless.
+@export var tank_id := ""
 @export var role := ""
 @export_enum("rare", "epic", "legendary", "mythic") var tier := "rare" ## visual rank only (Tiers: colour + badge)
 @export_multiline var quote := "" ## garage idle bubble line, from Daniel's units doc (no outer quote marks)
@@ -52,3 +56,8 @@ extends Resource
 @export var armor_turret_side := 80.0
 @export var armor_turret_rear := 50.0
 @export var armor_turret_roof := 30.0
+
+
+## The tank's internal id (see tank_id).
+func key() -> String:
+	return tank_id if tank_id != "" else display_name.to_lower()

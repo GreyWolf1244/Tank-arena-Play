@@ -84,7 +84,7 @@ func _ready() -> void:
 	match tank.data.role.to_lower():
 		"sniper":
 			_preferred_range = 85.0
-		"heavy":
+		"heavy", "heavy modern":
 			_preferred_range = 30.0
 			_angle_offset = deg_to_rad(25.0) # angle the hull to bounce shots
 		"brawler":
@@ -694,6 +694,17 @@ func _want_ability() -> bool:
 			if hp_frac < 0.55:
 				return true
 			return target != null and d > 30.0 and d < 120.0 and tank.reload_left > 0.4
+		"relentless_tank":
+			# EMP Heaven (Hark's pick): when it catches 2+ enemies, or any enemy in range that has
+			# a Power Play running (stop it) or one charged and ready (burn 15% and lock it out).
+			var n := 0
+			for e in tank.kit.enemies():
+				if e.get_center().distance_to(tank.get_center()) > AbilityKit.EMP_RADIUS * 0.92:
+					continue
+				n += 1
+				if e.kit != null and (e.kit.pp_active() or e.kit.is_ready()):
+					return true
+			return n >= 2
 		"pulse":
 			# Only when the pulse would really help: 400+ HP of healing to hand out, or a
 			# teammate in range is in trouble.
