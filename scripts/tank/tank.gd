@@ -394,6 +394,15 @@ func _launch_shell() -> void:
 		shell.damage = int(round(shell.damage * damage_mult))
 	if fake_shots:
 		shell.fake = true
+	var pierce := kit != null and kit.take_pierce()
+	if pierce:
+		# Lockdown's "Locked and loaded" round: x2.5 flat damage, always penetrates, flies faster
+		# and through walls (Shell.pierce).
+		shell.pierce = true
+		shell.damage = int(round(data.shell_damage * AbilityKit.PIERCE_DAMAGE))
+		shell.velocity *= AbilityKit.PIERCE_SPEED
+		shell.tracer_scale = 1.8
+		shell._color = Shell.PIERCE_COLOR
 	if kit != null and kit.charged_rounds():
 		# Enforcer's "Oh. You thought.": this round carries Electric Charge.
 		shell.electric = true
@@ -408,6 +417,23 @@ func _launch_shell() -> void:
 	get_parent().add_child(shell)
 	shell.global_position = muzzle.global_position
 	shot_fx()
+	if pierce:
+		pierce_fx()
+
+
+## Lockdown's pierce round leaving the gun: a fat red-white fireball down the barrel line, a dust
+## ring off the stabilized hull and a deep layered boom (the cannon and an explosion, pitched down).
+func pierce_fx() -> void:
+	if not is_inside_tree():
+		return
+	var fwd := -gun.global_basis.z
+	var mp := muzzle.global_position
+	Effects.flash(get_parent(), mp + fwd * 1.6, Color(1.0, 0.35, 0.2, 0.95), 4.6, 0.3)
+	Effects.flash(get_parent(), mp + fwd * 0.5, Color(1.0, 0.9, 0.8), 2.6, 0.14)
+	Effects.flash(get_parent(), mp + fwd * 4.0, Color(1.0, 0.3, 0.15, 0.6), 3.0, 0.35)
+	Effects.flash(get_parent(), global_position + Vector3(0, 0.3, 0), Color(0.75, 0.68, 0.56, 0.35), 9.0, 0.6)
+	Sfx.play_at(get_parent(), Sfx.CANNON, mp, 6.0 if is_player else 3.0, 0.62, 32.0, 400.0)
+	Sfx.play_at(get_parent(), Sfx.EXPLOSION, mp, 1.0 if is_player else -2.0, 0.5, 26.0, 340.0)
 
 
 ## Muzzle flash, sound and recoil for one shot (clients call it when the host's shell shows up).
@@ -513,9 +539,9 @@ func is_stunned() -> bool:
 	return stunned_left > 0.0
 
 
-## Tracks locked: clamped by a tread clamp, or shocked.
+## Tracks locked: clamped by a tread clamp, shocked, or Lockdown on its stabilizer legs.
 func is_immobilized() -> bool:
-	return clamped_left > 0.0 or stunned_left > 0.0
+	return clamped_left > 0.0 or stunned_left > 0.0 or (kit != null and kit.is_stabilized())
 
 
 ## Tread clamp: lock the tracks for `duration` s (a new clamp restarts the time).
@@ -978,6 +1004,8 @@ func _build() -> void:
 				mats = RelentlessTankModel.build(self, visual, tvis, gvis)
 			"mirage":
 				mats = MirageModel.build(self, visual, tvis, gvis)
+			"lockdown":
+				mats = LockdownModel.build(self, visual, tvis, gvis)
 		_body_mat = mats.body
 		_trim_mat = mats.trim
 		_accent_mat = mats.accent

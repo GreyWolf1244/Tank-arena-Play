@@ -29,6 +29,7 @@ const COLORS := {
 	"ghost": Color(0.6, 0.3, 1.0),
 	"relentless_tank": Color(0.4, 0.72, 1.0),
 	"mirage": Color(0.3, 0.75, 1.0),
+	"lockdown": Color(1.0, 0.32, 0.2),
 }
 
 static var _ring_mesh: TorusMesh

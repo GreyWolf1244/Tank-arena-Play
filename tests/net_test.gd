@@ -16,6 +16,12 @@ extends Node
 ##          10 s they shatter and the host's The real me shows on the client. The client deploys
 ##          at 18 s: its own holograms come back tinted, its HUD counts them, their hits on the
 ##          host are fake, then The real me runs on the client (speed x1.4 locally) and ends.
+##   lockdown: host + 1 client, both in Lockdowns (NET_TANK=lockdown), bots off. The host deploys
+##          at 6 s: the client sees its legs out (flag 16), the host's pierce round at 9 s
+##          reaches the client as a pierce shell and takes 1000 HP, then the host's legs fold
+##          and Shoot and move shows. The client deploys at 14 s: its own tank holds still
+##          under throttle, a fresh F press at 17.5 s cancels on the host, and Shoot and move
+##          runs on the client (speed x1.3 locally), then ends.
 ## The harness lives under the root (main.tscn replaces this scene), drives "your" tank itself
 ## (NET_TEST_BOT=drive: no PlayerController) and quits when done.
 
@@ -256,6 +262,9 @@ func _host_match() -> void:
 	if scenario == "mirage":
 		_mirage_host(me, ct)
 		return
+	if scenario == "lockdown":
+		_lockdown_host(me, ct)
+		return
 	if _rec.has("placed") and not _hit_seen and me.hp < _host_tank_max:
 		_hit_seen = true
 		print("NET_TEST host: client shot hit, host tank hp=", me.hp)
@@ -370,6 +379,101 @@ func _mirage_client(me: Tank, host: Tank) -> void:
 		phase = "after"
 
 
+## Lockdown scenario, host side.
+func _lockdown_host(me: Tank, ct: Tank) -> void:
+	if tm > 5.8 and not _rec.has("charged"):
+		_rec["charged"] = true
+		me.kit.marks = AbilityKit.LOCK_HITS
+	if tm > 6.0 and tm < 7.0:
+		me.intent.ability = not me.kit.is_stabilized()
+	elif tm >= 7.0 and tm < 7.2:
+		me.intent.ability = false
+	if tm > 5.5:
+		me.intent.aim_point = ct.get_center()
+		me.intent.has_aim = true
+	if tm > 8.0 and not _rec.has("l_up"):
+		_rec["l_up"] = true
+		ok("host: its Lockdown is locked", me.kit.ld_state == AbilityKit.LD_LOCKED, "state %d" % me.kit.ld_state)
+		_rec["ct_hp"] = ct.hp
+	if tm > 9.0 and tm < 10.0:
+		me.reload_left = 0.0
+		var off := me.get_gun_direction().angle_to(ct.get_center() - me.get_muzzle_position())
+		me.intent.fire = me.kit.ld_state == AbilityKit.LD_LOCKED and off < 0.02
+	elif tm >= 10.0 and tm < 10.2:
+		me.intent.fire = false
+	if tm > 11.0 and not _rec.has("l_hit"):
+		_rec["l_hit"] = true
+		ok("host: the pierce round hit the client's tank for 1000", ct.hp == int(_rec["ct_hp"]) - 1000 and me.kit.ld_pierce_shots == 1,
+			"hp %d -> %d, pierce shots %d" % [_rec["ct_hp"], ct.hp, me.kit.ld_pierce_shots])
+		ok("host: legs in, Shoot and move", me.kit.ld_state == AbilityKit.LD_IDLE and me.kit.passive_left > 3.0, "state %d perk %.1f" % [me.kit.ld_state, me.kit.passive_left])
+	if tm > 13.5 and not _rec.has("charged2"):
+		_rec["charged2"] = true
+		ct.kit.marks = AbilityKit.LOCK_HITS
+	if tm > 16.0 and not _rec.has("l_up2"):
+		_rec["l_up2"] = true
+		ok("host: the client's F locked its Lockdown", ct.kit.ld_state == AbilityKit.LD_LOCKED, "state %d" % ct.kit.ld_state)
+	if tm > 19.0 and not _rec.has("l_cancel"):
+		_rec["l_cancel"] = true
+		ok("host: the client's fresh F press cancelled, Shoot and move", ct.kit.ld_ends.get("cancel", 0) == 1 and ct.kit.ld_state == AbilityKit.LD_IDLE and ct.kit.passive_left > 3.0,
+			"ends %s state %d perk %.1f" % [ct.kit.ld_ends, ct.kit.ld_state, ct.kit.passive_left])
+	if tm > 25.5 and not _rec.has("l_end"):
+		_rec["l_end"] = true
+		ok("host: Shoot and move ended", me.kit.passive_left == 0.0 and ct.kit.passive_left == 0.0)
+		_end_t = t
+		phase = "after"
+
+
+## Lockdown scenario, client side.
+func _lockdown_client(me: Tank, host: Tank) -> void:
+	if not _rec.has("watch"):
+		_rec["watch"] = true
+		_rec["pierce_seen"] = 0
+		get_tree().node_added.connect(func(n: Node) -> void:
+			if n is Shell and (n as Shell).pierce and (n as Shell).ghost:
+				_rec["pierce_seen"] = int(_rec["pierce_seen"]) + 1)
+	if tm > 8.2 and not _rec.has("l_up"):
+		_rec["l_up"] = true
+		ok("client: the host's Lockdown shows stabilized, legs out", host.kit.is_stabilized() and host.kit.ld_leg > 0.9 and host.is_immobilized(),
+			"state %d leg %.2f" % [host.kit.ld_state, host.kit.ld_leg])
+		_rec["hp_me"] = me.hp
+	if tm > 11.3 and not _rec.has("l_hit"):
+		_rec["l_hit"] = true
+		ok("client: the host's pierce round arrived as a pierce shell and took 1000 HP", int(_rec["pierce_seen"]) >= 1 and me.hp == int(_rec["hp_me"]) - 1000,
+			"pierce shells %d, hp %d -> %d" % [_rec["pierce_seen"], _rec["hp_me"], me.hp])
+		ok("client: the host's legs folded, Shoot and move shown", not host.kit.is_stabilized() and host.kit.ld_leg < 0.05 and host.kit.passive_left > 3.0 \
+			and host.get_node_or_null("ShootMoveFx") != null, "state %d leg %.2f perk %.1f" % [host.kit.ld_state, host.kit.ld_leg, host.kit.passive_left])
+	if tm > 14.0 and tm < 15.0:
+		me.intent.ability = not me.kit.is_stabilized() # held until the host's status shows it
+	elif tm >= 15.0 and tm < 15.2:
+		me.intent.ability = false
+	if tm > 15.2 and tm < 17.2:
+		me.intent.throttle = 1.0
+		me.intent.steer = 1.0
+		if not _rec.has("p0"):
+			_rec["p0"] = me.global_position
+	elif tm >= 17.2 and tm < 17.4:
+		me.intent.throttle = 0.0
+		me.intent.steer = 0.0
+	if tm > 17.2 and not _rec.has("l_hold"):
+		_rec["l_hold"] = true
+		var moved: float = me.global_position.distance_to(_rec["p0"])
+		ok("client: my Lockdown is stabilized and holds still under throttle", me.kit.is_stabilized() and me.is_immobilized() and moved < 0.6,
+			"state %d moved %.2f m, HUD %s" % [me.kit.ld_state, moved, me.kit.get_active_status()])
+	if tm > 17.5 and tm < 17.8:
+		me.intent.ability = true # a fresh press: cancel
+	elif tm >= 17.8 and tm < 18.0:
+		me.intent.ability = false
+	if tm > 19.3 and not _rec.has("l_cancel"):
+		_rec["l_cancel"] = true
+		ok("client: cancelled, Shoot and move synced (speed x1.3 locally)", not me.kit.is_stabilized() and me.kit.passive_left > 2.5 and is_equal_approx(me.speed_mult, 1.3),
+			"state %d perk %.1f x%.2f" % [me.kit.ld_state, me.kit.passive_left, me.speed_mult])
+	if tm > 26.0 and not _rec.has("l_end"):
+		_rec["l_end"] = true
+		ok("client: Shoot and move ended", me.kit.passive_left == 0.0 and host.kit.passive_left == 0.0 and is_equal_approx(me.speed_mult, 1.0))
+		_end_t = t
+		phase = "after"
+
+
 func _bot_positions() -> Dictionary:
 	var d := {}
 	for tk in Net.tanks:
@@ -424,6 +528,9 @@ func _client_match() -> void:
 		return
 	if scenario == "mirage":
 		_mirage_client(me, host)
+		return
+	if scenario == "lockdown":
+		_lockdown_client(me, host)
 		return
 	if tm > 7.0:
 		me.intent.aim_point = host.global_position + Vector3(0, 1.3, 0)

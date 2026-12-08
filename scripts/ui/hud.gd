@@ -36,6 +36,7 @@ var _respawn_at := 0.0
 var _fake_hit := [0, -9.0]
 const FAKE_FLICKER := 0.45
 const HOLO_UI := Color(0.45, 0.8, 1.0) ## Mirage: holograms / The real me
+const LOCK_UI := Color(1.0, 0.38, 0.26) ## Lockdown: stabilizers / Shoot and move
 
 
 func setup(p_tank: Tank, p_cam: TankCamera) -> void:
@@ -433,6 +434,24 @@ func _draw_own_status(origin: Vector2, size: Vector2) -> void:
 			else:
 				_canvas.draw_rect(Rect2(r4.position, Vector2(r4.size.x * km.active_left / MirageHologram.HOLO_LIFE, r4.size.y)), HOLO_UI)
 				_text(Vector2(origin.x, y - 8), "HOLOGRAMS  %d / 2   %.1fs" % [nh, km.active_left], 15, HOLO_UI)
+			y -= 34.0
+	if tank.kit != null and tank.kit.id == "lockdown":
+		var kl := tank.kit
+		if kl.ld_state != AbilityKit.LD_IDLE or kl.passive_left > 0.0:
+			var r5 := Rect2(Vector2(origin.x, y), Vector2(310, 10))
+			_canvas.draw_rect(r5.grow(4.0), Color(0.06, 0.0, 0.0, 0.6))
+			_canvas.draw_rect(r5, Color(1, 1, 1, 0.1))
+			if kl.ld_state == AbilityKit.LD_LOCKED:
+				var left := maxf(AbilityKit.LOCK_MAX - kl.ld_t, 0.0)
+				_canvas.draw_rect(Rect2(r5.position, Vector2(r5.size.x * left / AbilityKit.LOCK_MAX, r5.size.y)), LOCK_UI)
+				_text(Vector2(origin.x, y - 8), "STABILIZED  %.1fs   NEXT SHOT PIERCES   F: RETRACT" % left, 15, LOCK_UI)
+				_text_centered(size * 0.5 + Vector2(0, 150), "LOCKED AND LOADED", 28, Color(1.0, 0.55, 0.42, 0.85 + 0.15 * sin(now * 6.0)))
+			elif kl.ld_state == AbilityKit.LD_DEPLOY or kl.ld_state == AbilityKit.LD_RETRACT:
+				_canvas.draw_rect(Rect2(r5.position, Vector2(r5.size.x * kl.ld_leg, r5.size.y)), Color(LOCK_UI, 0.7))
+				_text(Vector2(origin.x, y - 8), "STABILIZERS DEPLOYING" if kl.ld_state == AbilityKit.LD_DEPLOY else "STABILIZERS RETRACTING", 15, LOCK_UI)
+			else:
+				_canvas.draw_rect(Rect2(r5.position, Vector2(r5.size.x * kl.passive_left / AbilityKit.SHOOT_MOVE_TIME, r5.size.y)), LOCK_UI)
+				_text(Vector2(origin.x, y - 8), "SHOOT AND MOVE  %.1fs   +30%% SPEED" % kl.passive_left, 15, LOCK_UI)
 			y -= 34.0
 	if tank.clamped_left > 0.0:
 		_text(Vector2(origin.x, y), "CLAMPED  %.1fs  -  TRACKS LOCKED" % tank.clamped_left, 15, ZAP)

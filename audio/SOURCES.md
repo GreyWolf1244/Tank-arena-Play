@@ -84,3 +84,6 @@ Banner slams and glitch ticks reuse cannon_heavy.ogg and ui_type_tick.ogg; the s
 
 ## Mirage (2026-12-08)
 - No new sound files. The chain gun reuses `chaingun_shot.ogg` (pitched 0.86-0.94, one per round); hologram materialize reuses `ghost_cloak.ogg` (1.35x), the hologram shatter `ghost_decloak.ogg` (1.5x) with `shock_zap.ogg` (1.6x, quiet); The real me reuses `emp_blast.ogg` (1.7x, quiet).
+
+## Lockdown (2026-12-08)
+- No new sound files. The pierce round reuses `cannon_heavy.ogg` (0.62x) layered with `explosion.ogg` (0.5x); the legs deploying reuse `clamp_latch.ogg` (0.62x) with `canister_rise.ogg` (0.7x, quiet), feet down `mine_stick.ogg` (0.55x), folding back `clamp_latch.ogg` (0.8x); Shoot and move reuses `missile_launch.ogg` (1.3x, quiet).

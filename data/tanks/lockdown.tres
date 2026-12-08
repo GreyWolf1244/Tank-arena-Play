@@ -1,0 +1,46 @@
+[gd_resource type="Resource" script_class="TankData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/tank/tank_data.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+display_name = "Lockdown"
+role = "Support/Sniper"
+tier = "legendary"
+quote = "Locking down and loading up…"
+hull_size = Vector3(4.2, 1.05, 8.0)
+turret_size = Vector3(2.7, 0.95, 3.7)
+turret_offset_z = 0.9
+barrel_length = 8.4
+barrel_radius = 0.2
+body_color = Color(0.75, 0.06, 0.05, 1)
+model = "lockdown"
+gun_pivot = Vector3(0, 1.72, -1.05)
+max_hp = 1800
+forward_speed = 15.28
+reverse_speed = 7.0
+acceleration = 11.0
+hull_turn_rate = 40.0
+turret_traverse = 38.0
+gun_elevation = 14.0
+gun_depression = 7.0
+reload_time = 4.0
+magazine_size = 1
+clip_reload = 0.0
+shell_damage = 400
+shell_penetration = 300.0
+shell_caliber = 130.0
+shell_speed = 480.0
+base_dispersion = 0.24
+aim_time = 2.6
+move_bloom = 1.9
+traverse_bloom = 1.2
+armor_hull_front = 150.0
+armor_hull_lower = 120.0
+armor_hull_side = 80.0
+armor_hull_rear = 50.0
+armor_hull_roof = 35.0
+armor_turret_front = 220.0
+armor_turret_side = 110.0
+armor_turret_rear = 70.0
+armor_turret_roof = 40.0

@@ -27,6 +27,12 @@ var ghost := false
 ## other (info.fake = true), so the target sees the hit marker, damage number and shake, but
 ## nobody loses HP and nothing charges or burns.
 var fake := false
+## Lockdown's "Locked and loaded" round: always penetrates (even where the armour maths says
+## ricochet), and passes through walls, cover, wrecks, enemy shield walls and aircraft (a flash
+## where it goes through) until it meets its first enemy tank. A Mirage hologram on its line
+## shatters and the round flies on.
+var pierce := false
+const PIERCE_COLOR := Color(1.0, 0.3, 0.2)
 var _announced := false
 
 var _life := 0.0
@@ -36,6 +42,9 @@ var _color := Color.WHITE
 
 static var _tracer_meshes := {}
 static var _tracer_mats := {}
+static var _pierce_mesh: BoxMesh
+static var _pierce_mat: StandardMaterial3D
+static var _pierce_core: StandardMaterial3D
 
 
 func setup(p_shooter: Tank, p_velocity: Vector3, d: TankData) -> void:
@@ -66,6 +75,26 @@ func _ready() -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = Vector3(0, 0, 1.1) # tracer trails behind the tip
 	add_child(mi)
+	if pierce:
+		# A glowing halo round the tracer and a long fading tail, so the round reads as special.
+		if _pierce_mesh == null:
+			_pierce_mesh = BoxMesh.new()
+			_pierce_mesh.size = Vector3(0.6, 0.6, 5.0)
+			_pierce_mat = StandardMaterial3D.new()
+			_pierce_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			_pierce_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			_pierce_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+			_pierce_mat.albedo_color = Color(1.0, 0.3, 0.18, 0.55)
+			_pierce_core = StandardMaterial3D.new()
+			_pierce_core.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			_pierce_core.albedo_color = Color(1.0, 0.92, 0.85)
+		var halo := MeshInstance3D.new()
+		halo.mesh = _pierce_mesh
+		halo.material_override = _pierce_mat
+		halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		halo.position = Vector3(0, 0, 2.6)
+		add_child(halo)
+		mi.material_override = _pierce_core
 
 
 func _physics_process(delta: float) -> void:
@@ -104,7 +133,7 @@ func _handle_hit(hit: Dictionary) -> void:
 	var info := {
 		"shooter": shooter, "target": null, "zone": "", "position": pos,
 		"result": -1, "damage": 0, "effective": 0.0, "angle": 0.0, "overmatch": false,
-		"source": source, "overcharged": false, "electric": electric, "fake": fake,
+		"source": source, "overcharged": false, "electric": electric, "fake": fake, "pierce": pierce,
 	}
 	if zone != null and zone.tank != null and zone.tank.alive and zone.tank.team == shooter.team:
 		# No friendly fire: the shell passes through teammates.
@@ -115,6 +144,8 @@ func _handle_hit(hit: Dictionary) -> void:
 		# Your own team's shield wall lets your shots through.
 		_exclude.append(hit.collider.get_rid())
 		global_position = pos + dir * 0.05
+		return
+	if pierce and _pierce_through(hit, zone, pos, dir):
 		return
 	if ghost:
 		Effects.flash(get_parent(), pos, Color(1.0, 0.75, 0.4) if zone == null else Color(1.0, 0.55, 0.2), 1.4 if zone == null else 2.0, 0.2)
@@ -142,6 +173,8 @@ func _handle_hit(hit: Dictionary) -> void:
 	var ev := ArmorMath.evaluate(dir, normal, zone.thickness, penetration, caliber)
 	if overcharged and ev.result == ArmorMath.Result.NO_PENETRATION:
 		ev.result = ArmorMath.Result.PENETRATION
+	if pierce:
+		ev.result = ArmorMath.Result.PENETRATION # guaranteed, ricochet angles too
 	info.overcharged = overcharged
 	info.target = zone.tank
 	info.zone = zone.zone_name
@@ -169,7 +202,7 @@ func _handle_hit(hit: Dictionary) -> void:
 			Events.shell_hit.emit(info)
 			queue_free()
 		_:
-			var dmg := ArmorMath.roll_damage(damage)
+			var dmg := damage if pierce else ArmorMath.roll_damage(damage) # the pierce round is flat
 			if marked_bonus and AbilityKit.is_marked(zone.tank):
 				dmg = int(dmg * AbilityKit.MARK_BONUS)
 			info.damage = dmg
@@ -185,3 +218,28 @@ func _handle_hit(hit: Dictionary) -> void:
 				zone.tank.add_shock(Tank.SHOCK_PER_HIT, shooter)
 			Events.shell_hit.emit(info)
 			queue_free()
+
+
+## Pierce round: true when it goes on through what it hit (the caller returns). Walls, cover,
+## the ground, wrecks, enemy shield walls and aircraft: a flash and on. A Mirage hologram:
+## shattered, and on. The first living enemy tank stops it (false: the usual armour path).
+func _pierce_through(hit: Dictionary, zone: ArmorZone, pos: Vector3, dir: Vector3) -> bool:
+	var through := false
+	if zone == null:
+		through = true
+	elif zone.tank == null or not zone.tank.alive:
+		through = true # a wreck
+	elif zone.tank is MirageHologram:
+		through = true
+		if not ghost and not fake and not (zone.tank as MirageHologram).gone:
+			(zone.tank as MirageHologram).vanish("shot")
+	if not through:
+		return false
+	_exclude.append(hit.collider.get_rid())
+	if zone != null and zone.tank != null:
+		for rid in zone.tank.armor_rids: # the whole hull, not plate by plate
+			_exclude.append(rid)
+	Effects.flash(get_parent(), pos, Color(1.0, 0.4, 0.25), 2.2, 0.25)
+	Effects.flash(get_parent(), pos + dir * 0.6, Color(1.0, 0.85, 0.7, 0.8), 1.2, 0.12)
+	global_position = pos + dir * 0.05
+	return true

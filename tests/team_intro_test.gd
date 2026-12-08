@@ -84,6 +84,11 @@ func _plant() -> void:
 			t.kit.emp_hit(red) # EMP'D by a Relentless in the staged fight
 			if t.kit.id == "relentless_tank":
 				t.kit._aps_start(red) # a chain-gun burst in progress
+			if t.kit.id == "lockdown":
+				t.kit._ld_deploy() # legs out from the staged fight
+				t.kit.ld_leg = 1.0
+				t.kit.ld_state = AbilityKit.LD_LOCKED
+				t.kit.passive_left = 3.0
 			if t.kit.id == "mirage":
 				t.kit._deploy_holos() # holograms still out from the staged fight
 				t.kit.passive_left = 5.0 # and The real me running

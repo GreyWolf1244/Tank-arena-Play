@@ -565,7 +565,7 @@ func shell_spawned(s: Shell) -> void:
 	if s.shooter == null or not is_instance_valid(s.shooter) or s.shooter.net_id < 0:
 		return
 	var p := s.global_position
-	var look := 2 if s.overcharged else (1 if s.electric else 0)
+	var look := 3 if s.pierce else (2 if s.overcharged else (1 if s.electric else 0))
 	_shells.append([s.shooter.net_id, _r(p.x), _r(p.y), _r(p.z), _r(s.velocity.x), _r(s.velocity.y), _r(s.velocity.z), s.tracer_scale, s.source, look])
 
 
@@ -659,7 +659,9 @@ func _host_snapshot() -> void:
 				k.locked.net_id if (k.locked != null and is_instance_valid(k.locked)) else -1, k._fast_hits, k._hit_times.size(),
 				_r(t.reload_left), _r(t.reload_total), t.ammo, 1 if t.clip_reloading else 0, k.holo_count()])
 	# Statuses, only for tanks that have one: [nid, flags, clamped, stunned, shock, cloak, emp]
-	# flags: 1 burning, 2 cloaked, 4 Vehement round charged.
+	# flags: 1 burning, 2 cloaked, 4 Vehement round charged, 8 Mirage The real me, 16 Lockdown
+	# stabilized (deploying or locked), 32 Lockdown Shoot and move, 64 Lockdown legs retracting.
+	# x[7]: seconds left on the perk flag 8 or 32 stands for.
 	var x := []
 	for n in tanks: # untyped: a tank may have been freed
 		if not is_instance_valid(n):
@@ -675,10 +677,18 @@ func _host_snapshot() -> void:
 			fl |= 4
 		var cl: float = k.cloak_left if k != null else 0.0
 		var em: float = k.emp_left if k != null else 0.0
-		var rm := 0.0 # Mirage: The real me seconds left (flag 8)
+		var rm := 0.0 # perk seconds left (Mirage's The real me flag 8, Lockdown's Shoot and move flag 32)
 		if k != null and k.id == "mirage" and k.passive_left > 0.0:
 			fl |= 8
 			rm = k.passive_left
+		if k != null and k.id == "lockdown":
+			if k.ld_state == AbilityKit.LD_DEPLOY or k.ld_state == AbilityKit.LD_LOCKED:
+				fl |= 16
+			elif k.ld_state == AbilityKit.LD_RETRACT:
+				fl |= 64
+			if k.passive_left > 0.0:
+				fl |= 32
+				rm = k.passive_left
 		if fl != 0 or t.clamped_left > 0.0 or t.stunned_left > 0.0 or t.shock > 0.0 or cl > 0.0 or em > 0.0:
 			x.append([t.net_id, fl, _r(t.clamped_left), _r(t.stunned_left), _r(t.shock), _r(cl), _r(em), _r(rm)])
 	# Mirage holograms: [nid, owner nid, plate hp, pos, quat, turret, gun, speed, firing].
@@ -882,10 +892,16 @@ func _client_shell(s: Array) -> void:
 		sh._color = Color(0.45, 0.75, 1.0)
 	elif look == 2:
 		sh._color = Color(1.0, 0.5, 0.1)
+	elif look == 3:
+		# Lockdown's pierce round: flies through walls here too, with its glow and big boom.
+		sh.pierce = true
+		sh._color = Shell.PIERCE_COLOR
 	t.get_parent().add_child(sh)
 	sh.global_position = Vector3(float(s[1]), float(s[2]), float(s[3]))
 	if sh.source == "":
 		t.shot_fx()
+		if look == 3:
+			t.pierce_fx()
 
 
 func _client_hit(h: Array) -> void:
@@ -917,11 +933,19 @@ func _client_status(list: Array) -> void:
 		_apply_status(t, int(x[1]), float(x[2]), float(x[3]), float(x[4]), float(x[5]), float(x[6]))
 		if t.kit != null and t.kit.id == "mirage" and t.net_id != my_nid:
 			t.kit.passive_left = float(x[7]) if ((int(x[1]) & 8) != 0 and x.size() > 7) else 0.0
+		if t.kit != null and t.kit.id == "lockdown":
+			t.kit.ld_net_state((int(x[1]) & 16) != 0, (int(x[1]) & 64) != 0)
+			if t.net_id != my_nid:
+				t.kit.passive_left = float(x[7]) if ((int(x[1]) & 32) != 0 and x.size() > 7) else 0.0
 	for t in tanks:
 		if is_instance_valid(t) and not seen.has(t.net_id):
 			_apply_status(t, 0, 0.0, 0.0, 0.0, 0.0, 0.0)
 			if t.kit != null and t.kit.id == "mirage" and t.net_id != my_nid:
 				t.kit.passive_left = 0.0
+			if t.kit != null and t.kit.id == "lockdown":
+				t.kit.ld_net_state(false, false)
+				if t.net_id != my_nid:
+					t.kit.passive_left = 0.0
 
 
 func _apply_status(t: Tank, fl: int, clamped: float, stunned: float, shock: float, cloak: float, emp: float) -> void:

@@ -562,8 +562,76 @@ def mirage_textures(n=1024):
     save(col, "camo_mirage.jpg")
 
 
+def lockdown_textures(n=1024):
+    """Lockdown (support/sniper, Daniel's doc 2026-12-08, looks from his reference card): red and
+    black digital block camo, like camo_relentless but brighter red with more of it, and blocks
+    snapped to a 1/32 tile grid so the edges step like the card's pixel camo. Big stepped red and
+    black blocks, a charcoal shade on some black plates, a fringe of small square pixels on the
+    red edges, panel seams, rivets, chips, rust specks, grime and dust like the others."""
+    r = np.random.default_rng(311)
+    ys, xs = np.mgrid[0:n, 0:n] / n
+    base = np.array([0.038, 0.034, 0.033])
+    red = np.array([0.78, 0.05, 0.035])
+    col = np.broadcast_to(base, (n, n, 3)).copy()
+    g = 32  # grid cells per tile
+    gx = (xs * g).astype(int)
+    gy = (ys * g).astype(int)
+    # Slanted bands on 2x + y = c (tiles), stepped on the grid, red and black in turn.
+    u = ((2 * gx + gy) / g) % 1.0
+    wid = r.uniform(0.7, 1.4, 6)
+    edges = np.cumsum(wid / wid.sum()) - wid[0] / wid.sum() * 0.5
+    band = np.searchsorted(edges, u) % 6
+    out = (band % 2 == 0).astype(int)  # 1 red (more red than Relentless)
+    # Axis-aligned grid-snapped blocks over it, wrapping at the tile edges.
+    for k in range(16):
+        x0, y0 = r.integers(0, g, 2)
+        w, h = r.integers(3, 10), r.integers(3, 8)
+        m = (((gx - x0) % g) < w) & (((gy - y0) % g) < h)
+        out[m] = 0 if k % 3 != 2 else 1
+    pan = ((gx // 4 + (gy // 4) * 3) % 7 == 0) & (out == 0)
+    out[pan] = 2
+    is_red = out == 1
+    col[out == 2] = np.array([0.1, 0.098, 0.104])
+    col[is_red] = red
+    # Digital fringe: half-cell squares near the red borders flip colour at random.
+    cell = n // (g * 2)
+    redc = is_red[cell // 2::cell, cell // 2::cell]
+    edge = np.zeros_like(redc)
+    for sh in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        edge |= np.roll(redc, sh, axis=(0, 1)) != redc
+    flip = edge & (r.random(redc.shape) < 0.22)
+    flip_big = np.kron(flip, np.ones((cell, cell), dtype=bool))
+    to_red = flip_big & ~is_red
+    to_blk = flip_big & is_red
+    col[to_red] = red * 0.9
+    col[to_blk] = base
+    painted_red = (is_red & ~to_blk) | to_red
+    seam = panel_height(n)
+    col *= (0.7 + 0.3 * seam)[..., None]
+    rv = ((xs * 32) % 1.0 - 0.5) ** 2 + ((ys * 32) % 1.0 - 0.5) ** 2 < 0.012
+    rv &= value_noise(n, 32, 320) > 0.5
+    col[rv & painted_red] *= 0.55
+    col[rv & ~painted_red] += 0.07
+    chip_n = value_noise(n, 90, 321) * 0.55 + value_noise(n, 300, 322) * 0.45
+    chips = np.clip((chip_n - 0.84) / 0.04, 0, 1)[..., None]
+    pr = painted_red[..., None]
+    col = np.where(pr, col * (1 - chips * 0.7) + base * chips * 0.7, col)
+    scuff = np.clip((value_noise(n, 300, 323) - 0.72) / 0.08, 0, 1)[..., None]
+    col = np.where(pr, col, col + scuff * 0.05)
+    speck = value_noise(n, 400, 324) > 0.962
+    col[speck] = col[speck] * 0.5 + np.array([0.5, 0.25, 0.08]) * 0.5
+    grime = fbm(n, 325)
+    dust = np.clip((value_noise(n, 12, 326) - 0.45) * 2.0, 0, 1)[..., None]
+    col = col * (0.8 + 0.28 * grime)[..., None]
+    col = col * (1 - dust * 0.12) + np.array([0.4, 0.37, 0.36]) * dust * 0.12
+    save(col, "camo_lockdown.jpg")
+
+
 if __name__ == "__main__":
     import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "lockdown":
+        lockdown_textures()
+        sys.exit(0)
     if len(sys.argv) > 1 and sys.argv[1] == "mirage":
         mirage_textures()
         sys.exit(0)

@@ -14,11 +14,13 @@ var vehement := {"mine_hits": 0, "mine_dmg": 0, "overcharged_pens": 0} ## Veheme
 var enforcer := {"shocks": 0, "clamped": 0, "electric_pens": 0} ## Enforcer: shocks set off, clamps latched, damaging charged rounds
 var relentless := {"emps": 0, "caught": 0, "stopped": 0, "aps_hits": 0} ## Relentless: EMPs fired, enemies caught, Power Plays stopped, chain-gun hits
 var mirage := {"deploys": 0, "holo_shots": 0, "fake_hits": 0, "shot_at_holos": 0, "holos_shot_down": 0, "timed_out": 0, "real_me": 0} ## Mirage
+var lockdown := {"tanks": 0, "deploys": 0, "pierce_shots": 0, "pierce_hits": 0, "pierce_dmg": 0, "shoot_move": 0} ## Lockdown
 var last_pos := {}
 var still := {}
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS # a match that ends early pauses the tree: still report
 	if OS.get_environment("SIM_MODE") == "tdm":
 		GameConfig.mode = GameConfig.MODE_TDM
 	if OS.get_environment("SIM_TANK") != "":
@@ -61,6 +63,17 @@ func _ready() -> void:
 					mirage.holos_shot_down += 1
 				elif h.gone_why == "time":
 					mirage.timed_out += 1))
+	Events.ability_used.connect(func(_t, n):
+		if n == "Locked and loaded":
+			lockdown.deploys += 1
+		elif n == "Shoot and move":
+			lockdown.shoot_move += 1)
+	Events.shell_hit.connect(func(i):
+		if i.get("pierce", false):
+			lockdown.pierce_shots += 1
+			if i.target is Tank:
+				lockdown.pierce_hits += 1
+				lockdown.pierce_dmg += int(i.damage))
 	Events.shell_hit.connect(func(i): if i.get("electric", false) and i.damage > 0: enforcer.electric_pens += 1)
 	Events.tank_healed.connect(func(t, amount, healer):
 		if healer == t:
@@ -110,6 +123,16 @@ func _physics_process(_delta: float) -> void:
 			if tk.alive and (Vector2(tk.global_position.x, tk.global_position.z).length() < 14.0 or (bc != null and bc.state == BotController.State.CAPTURE)):
 				where.append("%s@%s%s wp=%s/%s next=%s spd=%.1f" % [tk.name, Vector3i(tk.global_position), "" if bc == null else bc.get_state_name(), bc._path_i if bc else -1, bc._path.size() if bc else -1, (Vector3i(bc._path[bc._path_i]) if bc and bc._path_i < bc._path.size() else null), tk.current_speed])
 		print("capturers ", where)
+		var lds := []
+		for n in get_tree().get_nodes_in_group("tanks"):
+			var tk := n as Tank
+			if tk.kit != null and tk.kit.id == "lockdown":
+				var bc := tk.get_node_or_null("Bot") as BotController
+				var f: Tank = null if bc == null else (bc.target if bc.target != null else bc.foe)
+				lds.append("%s m%d st%d f=%s" % [tk.name, tk.kit.marks, tk.kit.ld_state, "-" if f == null or not is_instance_valid(f) else "%.0fm" % f.global_position.distance_to(tk.global_position)])
+		lockdown.tanks = lds.size()
+		if not lds.is_empty():
+			print("lockdowns ", lds)
 		print("t=%ds score=%d-%d kills=%d-%d capture=%.2f owner=%d shots=%d hits=%d states=%s parked=%d %s stuck=%s" % [
 			frame / 60, g.score[0], g.score[1], g.kills[0], g.kills[1], g.capture, g.zone_owner, shots, hits, states, parked, parked_names, stuck])
 	if frame >= SIM_SECONDS * 60 or g.over:
@@ -120,5 +143,5 @@ func _physics_process(_delta: float) -> void:
 				for k in tk.kit.cloak_breaks:
 					ghost[k] = int(ghost.get(k, 0)) + int(tk.kit.cloak_breaks[k])
 		print("GHOST cloaks ended by: ", ghost)
-		print("SIM DONE over=", g.over, " winner=", g.winner, " abilities=", abilities, " heals=", heals, " vehement=", vehement, " burn_dmg=", Burn.total_damage, " enforcer=", enforcer, " clamps fired/latched=%d/%d" % [TreadClamp.fired, TreadClamp.latched], " relentless=", relentless, " mirage=", mirage)
+		print("SIM DONE over=", g.over, " winner=", g.winner, " abilities=", abilities, " heals=", heals, " vehement=", vehement, " burn_dmg=", Burn.total_damage, " enforcer=", enforcer, " clamps fired/latched=%d/%d" % [TreadClamp.fired, TreadClamp.latched], " relentless=", relentless, " mirage=", mirage, " lockdown=", lockdown)
 		get_tree().quit()

@@ -81,6 +81,9 @@ var _reveal_ok := false ## Ghost: cloaked and in place behind a target: fire (an
 ## retreats or hides; it fake-pushes first (MirageHologram.push_point, fanned out to its own
 ## side), then fights like a light tank that only pushes and strafes.
 var _holo: MirageHologram
+## Lockdown locked in place: seconds without a living enemy to aim at (3 s = cancel).
+var _ld_lost_t := 0.0
+const LOCK_MIN_RANGE := 20.0
 
 
 func _ready() -> void:
@@ -103,6 +106,8 @@ func _ready() -> void:
 			_angle_offset = deg_to_rad(20.0)
 		"support":
 			_preferred_range = 55.0
+		"support/sniper":
+			_preferred_range = 80.0
 		_:
 			_preferred_range = 45.0
 	_angle_offset *= 1.0 if _rng.randf() < 0.5 else -1.0
@@ -162,6 +167,45 @@ func _physics_process(delta: float) -> void:
 	_aim_and_fire(delta)
 	it.zoom = state == State.FIGHT and absf(tank.current_speed) < 0.6
 	it.ability = tank.kit != null and tank.kit.is_ready() and _want_ability()
+	if tank.kit != null and tank.kit.id == "lockdown":
+		_lockdown_tick(delta)
+
+
+## Lockdown on its legs (Hark's picks): sit still, aim at the enemy it's fighting (seen or
+## remembered, through cover: the pierce round goes through walls), fire as soon as the gun is
+## on it; give up (a fresh ability press retracts) after 3 s with nobody to aim at.
+func _lockdown_tick(delta: float) -> void:
+	var k := tank.kit
+	var it := tank.intent
+	if not k.is_stabilized():
+		_ld_lost_t = 0.0
+		return
+	it.throttle = 0.0
+	it.steer = 0.0
+	if k.ld_state != AbilityKit.LD_LOCKED:
+		it.fire = false
+		return
+	var aim_at: Tank = null
+	if target != null and target.alive:
+		aim_at = target
+	elif foe != null and is_instance_valid(foe) and foe.alive and not foe.is_hidden_from(tank.team):
+		aim_at = foe
+	if aim_at == null:
+		_ld_lost_t += delta
+		it.fire = false
+		if _ld_lost_t >= 3.0:
+			it.ability = true
+			_ld_lost_t = 0.0
+		return
+	_ld_lost_t = 0.0
+	var from := tank.get_muzzle_position()
+	var tp := aim_at.get_center()
+	var flight := from.distance_to(tp) / maxf(tank.data.shell_speed * AbilityKit.PIERCE_SPEED, 1.0)
+	var aim := tp + aim_at.velocity * flight + Vector3(0, 0.2, 0)
+	it.aim_point = aim
+	it.has_aim = true
+	var off := tank.get_gun_direction().angle_to(aim - from)
+	it.fire = tank.reload_left <= 0.0 and off < 0.012 and tank.dispersion < deg_to_rad(tank.data.base_dispersion) * 2.0
 
 
 # ---------------------------------------------------------------- decisions
@@ -348,6 +392,11 @@ func _enemy_home() -> Vector3:
 
 func _move(delta: float) -> void:
 	var it := tank.intent
+	if tank.kit != null and tank.kit.is_stabilized():
+		it.throttle = 0.0 # Lockdown on its legs: held in place on purpose
+		it.steer = 0.0
+		_reverse_t = 0.0
+		return
 	if _reverse_t > 0.0:
 		_reverse_t -= delta
 		it.throttle = _reverse_dir
@@ -725,6 +774,16 @@ func _want_ability() -> bool:
 				if e.kit != null and (e.kit.pp_active() or e.kit.is_ready()):
 					return true
 			return n >= 2
+		"lockdown":
+			# Locked and loaded (Hark's pick): with an enemy we're fighting (seen or remembered)
+			# 20-200 m out, the gun nearly loaded and HP above 30%. Never otherwise (no parking).
+			# The design said 60-200 m, but bot_sim fights in this arena are mostly 10-40 m and
+			# a 60 m floor meant Lockdown bots almost never deployed (0 in 300 s).
+			var f: Tank = target if target != null else foe
+			if f == null or not is_instance_valid(f) or not f.alive or f.is_hidden_from(tank.team):
+				return false
+			var fd := tank.global_position.distance_to(f.global_position)
+			return fd >= LOCK_MIN_RANGE and fd <= 200.0 and tank.reload_left < 1.0 and hp_frac > 0.3
 		"mirage":
 			# Holographic Copies (Hark's pick): in a fight with a target in range (the copies
 			# split the enemy's fire), or hurt with an enemy about (cover to slip away under).

@@ -115,6 +115,20 @@ extends Node
 ##              Mirage itself dispels them with no perk, an EMP that only catches holograms counts
 ##              as destroying them (Hark's picks).
 ##
+##   Lockdown   Locked and loaded: charges from 4 penetrating main-gun hits (Hark's pick; hits while
+##   (support/  stabilized and the pierce round's own hit don't count). F folds out the four
+##   sniper)    stabilizer legs (0.7 s, gun blocked), then the tank is LOCKED in place for up to
+##              10 s (no driving or hull turning; the turret still turns): aim time drops a lot
+##              (aim_mult 6.5, 2.6 s -> ~0.4 s) and the next shot is the pierce round (Shell.pierce:
+##              x2.5 flat damage, always penetrates, 1.6x faster, through walls / cover / shield
+##              walls / aircraft until the first enemy tank, shatters a Mirage hologram on its line
+##              and flies on). Firing, the 10 s running out, or a fresh F press retracts the legs
+##              (0.5 s, gun blocked). Tank.is_immobilized() is true from deploy to retract.
+##              Shoot and move: when the legs finish retracting (after firing, timeout or cancel),
+##              +30% driving speed for 5 s. An EMP (Relentless) retracts the legs with no perk;
+##              a shock stun doesn't cancel but its time counts toward the 10 s; death and
+##              MatchReset fold the legs at once (Hark's picks, 2026-12-08).
+##
 ## Power Plays that charge over time use charge_time; mark-based ones fill `charge` from marks.
 ## Drone rounds (info.source == "drone") don't earn marks.
 
@@ -131,7 +145,19 @@ const INFO := {
 	"ghost": ["The Unseen", "Cloak Aid Kit", 24.0],
 	"relentless_tank": ["EMP Heaven", "Armor-piercing solutions", 30.0],
 	"mirage": ["Holographic Copies", "The real me", 26.0],
+	"lockdown": ["Locked and loaded", "Shoot and move", 0.0],
 }
+# Lockdown (Hark's picks 2026-12-08 unless marked).
+const LOCK_HITS := 4 ## penetrating main-gun hits to fill Locked and loaded
+const LOCK_DEPLOY := 0.7 ## s, legs folding out (gun blocked)
+const LOCK_RETRACT := 0.5 ## s, legs folding back (gun blocked)
+const LOCK_MAX := 10.0 ## s locked before the legs retract by themselves
+const LOCK_AIM := 6.5 ## aim_mult while locked: 2.6 s aim time -> ~0.4 s
+const PIERCE_DAMAGE := 2.5 ## "greatly increased damage", flat (no damage roll)
+const PIERCE_SPEED := 1.6 ## the pierce round flies 1.6x the normal shell speed
+const SHOOT_MOVE_TIME := 5.0 ## Daniel's doc
+const SHOOT_MOVE_BONUS := 1.3 ## Daniel's doc: +30% driving speed
+enum { LD_IDLE, LD_DEPLOY, LD_LOCKED, LD_RETRACT }
 # Relentless the tank (id "relentless_tank"; RELENTLESS_* below are Strongarm's Power Play).
 const EMP_RADIUS := 30.0 ## Hark's pick (m, centre to centre)
 const EMP_DRAIN := 0.15 ## Daniel's card: 15% of the MAX Power Play charge
@@ -271,6 +297,15 @@ var holo_deploys := 0 ## Mirage: deploys (tests)
 var real_me_fires := 0 ## Mirage: perk triggers (tests)
 var net_holos := 0 ## online client: live holograms, from the host
 var _rm_fx: CPUParticles3D ## Mirage: The real me afterimage pixels
+var ld_state := LD_IDLE ## Lockdown: stabilizer state
+var ld_t := 0.0 ## Lockdown: seconds in the current state
+var ld_leg := 0.0 ## Lockdown: leg pose, 0 folded .. 1 deployed
+var _ld_perk_ok := false ## Lockdown: Shoot and move follows when the legs are in
+var ld_ends := {} ## Lockdown: how each lock ended ("fired", "time", "cancel", "emp") -> count (tests)
+var ld_pierce_shots := 0 ## Lockdown: pierce rounds fired (tests)
+var shoot_move_fires := 0 ## Lockdown: perk triggers (tests)
+var _ab_prev := false ## Lockdown: the ability button last frame (a fresh press cancels)
+var _sm_fx: CPUParticles3D ## Lockdown: Shoot and move exhaust streaks
 ## A Mirage hologram's own kit: nothing runs (no Power Play, no perk, no charge).
 var dummy := false
 ## Online client: the host runs every Power Play and Perk; this copy only shows the state the
@@ -299,7 +334,7 @@ func _ready() -> void:
 
 
 func is_ready() -> bool:
-	if dummy or holo_live:
+	if dummy or holo_live or ld_state != LD_IDLE:
 		return false
 	return charge >= 1.0 and active_left <= 0.0 and not volley_loaded and not is_guiding() and not skyguard_up() \
 		and not clamp_flying() and cloak_left <= 0.0 and emp_left <= 0.0 and aps_left <= 0
@@ -362,7 +397,7 @@ func take_volley() -> int:
 
 
 func uses_marks() -> bool:
-	return id == "strongarm" or id == "hamr-9" or id == "duo" or id == "vehement"
+	return id == "strongarm" or id == "hamr-9" or id == "duo" or id == "vehement" or id == "lockdown"
 
 
 func mark_goal() -> int:
@@ -370,6 +405,8 @@ func mark_goal() -> int:
 		return DUO_HITS
 	if id == "vehement":
 		return VEHEMENT_HITS
+	if id == "lockdown":
+		return LOCK_HITS
 	return STRIKE_MARKS if id == "hamr-9" else RELENTLESS_MARKS
 
 
@@ -379,6 +416,8 @@ func skyguard_up() -> bool:
 
 ## True while the fire button belongs to the Power Play (HAMR-9 lock-on, Ripoff missile).
 func blocks_gun() -> bool:
+	if ld_state == LD_DEPLOY or ld_state == LD_RETRACT:
+		return true # Lockdown: legs moving
 	if is_guiding():
 		_hold_fire = _human()
 		return true
@@ -395,6 +434,9 @@ func _physics_process(delta: float) -> void:
 		if id == "mirage":
 			_clock += delta
 			_real_me_fx(passive_left > 0.0 and tank.alive)
+		if id == "lockdown":
+			_clock += delta
+			_ld_net_tick(delta)
 		return
 	if not tank.alive:
 		return
@@ -411,6 +453,9 @@ func _physics_process(delta: float) -> void:
 	_clock += delta
 	if tank.intent.ability and is_ready() and not tank.is_stunned():
 		_activate()
+	elif id == "lockdown" and ld_state == LD_LOCKED and tank.intent.ability and not _ab_prev:
+		_ld_retract(true, "cancel") # a fresh F press while locked (not the press that deployed)
+	_ab_prev = tank.intent.ability
 	if pulse_t >= 0.0:
 		_tick_pulse(delta)
 	active_left = maxf(active_left - delta, 0.0)
@@ -466,6 +511,9 @@ func _activate() -> void:
 			_emp_blast()
 		"mirage":
 			_deploy_holos()
+		"lockdown":
+			marks = 0
+			_ld_deploy()
 	PowerPlayFx.activate(tank, id)
 	Events.ability_used.emit(tank, active_name)
 
@@ -746,6 +794,171 @@ func _real_me_fx(on: bool) -> void:
 			_rm_fx = null
 
 
+# ---------------------------------------------------------------- Lockdown
+
+## Lockdown: legs are out or moving (deploying, locked or retracting): the tank can't drive.
+func is_stabilized() -> bool:
+	return ld_state != LD_IDLE
+
+
+## Lockdown: locked with the pierce round in the gun.
+func pierce_loaded() -> bool:
+	return ld_state == LD_LOCKED
+
+
+## Tank calls this when it fires: true = this is the pierce round (the legs start retracting).
+func take_pierce() -> bool:
+	if ld_state != LD_LOCKED or net_passive:
+		return false
+	ld_pierce_shots += 1
+	_ld_retract(true, "fired")
+	return true
+
+
+func _ld_deploy() -> void:
+	ld_state = LD_DEPLOY
+	ld_t = 0.0
+	_ld_perk_ok = false
+	tank.current_speed = 0.0
+	if tank.is_inside_tree():
+		Effects.flash(tank.get_parent(), tank.global_position + Vector3(0, 0.4, 0), Color(1.0, 0.35, 0.2, 0.7), 6.0, 0.4)
+		Sfx.play_at(tank.get_parent(), Sfx.CLAMP_LATCH, tank.get_center(), 0.0 if tank.is_player else -3.0, 0.62, 16.0, 180.0)
+		Sfx.play_at(tank.get_parent(), Sfx.CANISTER_RISE, tank.get_center(), -4.0 if tank.is_player else -7.0, 0.7, 14.0, 140.0)
+
+
+## The legs fold back in. perk_ok: Shoot and move follows once they are in (not after an EMP).
+func _ld_retract(perk_ok: bool, why: String) -> void:
+	if ld_state == LD_IDLE:
+		return
+	if ld_state == LD_RETRACT:
+		_ld_perk_ok = _ld_perk_ok and perk_ok
+		return
+	ld_state = LD_RETRACT
+	ld_t = 0.0
+	_ld_perk_ok = perk_ok
+	ld_ends[why] = int(ld_ends.get(why, 0)) + 1
+	LockdownModel.set_charged(tank, false)
+	if tank.is_inside_tree():
+		Sfx.play_at(tank.get_parent(), Sfx.CLAMP_LATCH, tank.get_center(), -2.0 if tank.is_player else -5.0, 0.8, 14.0, 150.0)
+
+
+func _tick_lockdown(delta: float) -> void:
+	ld_t += delta
+	match ld_state:
+		LD_DEPLOY:
+			ld_leg = minf(ld_leg + delta / LOCK_DEPLOY, 1.0)
+			if ld_leg >= 1.0:
+				ld_state = LD_LOCKED
+				ld_t = 0.0
+				if tank.is_inside_tree():
+					# Feet down: a dust puff at each foot and a heavy clunk.
+					for l in tank.get_meta("lockdown_legs", []):
+						var leg: Node3D = l[0]
+						if is_instance_valid(leg):
+							var foot := leg.global_transform * Vector3(0, -LockdownModel.LEG_LEN, 0)
+							Effects.flash(tank.get_parent(), foot + Vector3(0, 0.2, 0), Color(0.72, 0.66, 0.56, 0.5), 2.4, 0.4)
+					Sfx.play_at(tank.get_parent(), Sfx.MINE_STICK, tank.get_center(), 2.0 if tank.is_player else -1.0, 0.55, 16.0, 180.0)
+		LD_LOCKED:
+			if ld_t >= LOCK_MAX:
+				_ld_retract(true, "time")
+		LD_RETRACT:
+			ld_leg = maxf(ld_leg - delta / LOCK_RETRACT, 0.0)
+			if ld_leg <= 0.0:
+				ld_state = LD_IDLE
+				ld_t = 0.0
+				if _ld_perk_ok and tank.alive:
+					_shoot_move_start()
+				_ld_perk_ok = false
+	LockdownModel.pose_legs(tank, ld_leg)
+	LockdownModel.set_charged(tank, ld_state == LD_LOCKED, _clock)
+	_shoot_move_fx(passive_left > 0.0 and tank.alive)
+
+
+## Online client: the host runs the states; legs follow the state Net sets from the status flags.
+func _ld_net_tick(delta: float) -> void:
+	var out := ld_state == LD_DEPLOY or ld_state == LD_LOCKED
+	ld_leg = move_toward(ld_leg, 1.0 if out else 0.0, delta / (LOCK_DEPLOY if out else LOCK_RETRACT))
+	LockdownModel.pose_legs(tank, ld_leg)
+	LockdownModel.set_charged(tank, ld_state == LD_LOCKED, _clock)
+	_shoot_move_fx(passive_left > 0.0 and tank.alive)
+
+
+## Net: the host's view of this Lockdown (status flags 16 stabilized, 64 retracting).
+func ld_net_state(stabilized: bool, retracting: bool) -> void:
+	if stabilized:
+		ld_state = LD_LOCKED
+	elif retracting:
+		ld_state = LD_RETRACT
+	else:
+		ld_state = LD_IDLE
+
+
+## Shoot and move: +30% driving speed for 5 s.
+func _shoot_move_start() -> void:
+	passive_left = SHOOT_MOVE_TIME
+	shoot_move_fires += 1
+	if tank.is_inside_tree():
+		Effects.flash(tank.get_parent(), tank.get_center(), Color(1.0, 0.35, 0.18, 0.8), 5.5, 0.35)
+		PowerPlayFx._ring(tank.get_parent(), tank.global_position + Vector3(0, 0.15, 0), Color(1.0, 0.3, 0.15), 7.0, 0.45)
+		Sfx.play_at(tank.get_parent(), Sfx.MISSILE_LAUNCH, tank.get_center(), -4.0 if tank.is_player else -7.0, 1.3, 14.0, 150.0)
+	Events.ability_used.emit(tank, passive_name)
+
+
+## Shoot and move on the tank: red streaks blowing back off the rear deck while it runs.
+func _shoot_move_fx(on: bool) -> void:
+	var have := _sm_fx != null and is_instance_valid(_sm_fx)
+	if on and not have:
+		var p := CPUParticles3D.new()
+		p.name = "ShootMoveFx"
+		p.amount = 40
+		p.lifetime = 0.5
+		p.local_coords = false
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+		var s := tank.data.hull_size
+		p.emission_box_extents = Vector3(s.x * 0.45, 0.2, 0.3)
+		p.position = Vector3(0, Tank.GROUND_CLEARANCE + s.y * 0.8, s.z * 0.5)
+		p.direction = Vector3(0, 0.3, 1)
+		p.spread = 15.0
+		p.initial_velocity_min = 3.0
+		p.initial_velocity_max = 6.0
+		p.gravity = Vector3.ZERO
+		p.scale_amount_min = 0.1
+		p.scale_amount_max = 0.22
+		var bm := BoxMesh.new()
+		bm.size = Vector3(1, 1, 2.5)
+		p.mesh = bm
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		mat.vertex_color_use_as_albedo = true
+		p.material_override = mat
+		var g := Gradient.new()
+		g.offsets = PackedFloat32Array([0.0, 1.0])
+		g.colors = PackedColorArray([Color(1.0, 0.45, 0.25, 0.9), Color(1.0, 0.1, 0.05, 0.0)])
+		p.color_ramp = g
+		tank.add_child(p)
+		p.emitting = true
+		_sm_fx = p
+	elif have and not on:
+		if not _sm_fx.is_queued_for_deletion():
+			_sm_fx.queue_free()
+		_sm_fx = null
+
+
+## Death / match reset: legs folded at once, nothing loaded, no perk.
+func _ld_clear() -> void:
+	ld_state = LD_IDLE
+	ld_t = 0.0
+	ld_leg = 0.0
+	_ld_perk_ok = false
+	_ab_prev = false
+	if id == "lockdown":
+		LockdownModel.pose_legs(tank, 0.0)
+		LockdownModel.set_charged(tank, false)
+		_shoot_move_fx(false)
+
+
 ## EMP Heaven: the blast itself. Every living enemy tank within EMP_RADIUS (cloaked or not).
 func _emp_blast() -> void:
 	PowerPlayFx.emp_blast(tank, EMP_RADIUS)
@@ -894,6 +1107,15 @@ func _running_states(stop: bool) -> PackedStringArray:
 				if stop:
 					passive_left = 0.0
 					_real_me_fx(false)
+		"lockdown":
+			if ld_state != LD_IDLE and not (ld_state == LD_RETRACT and not _ld_perk_ok):
+				out.append("stabilizers") # legs retract, and no Shoot and move (Hark's pick)
+				if stop:
+					if ld_state == LD_RETRACT:
+						_ld_perk_ok = false
+						ld_ends["emp"] = int(ld_ends.get("emp", 0)) + 1
+					else:
+						_ld_retract(false, "emp")
 		"relentless_tank":
 			if aps_left > 0:
 				out.append("chain gun")
@@ -1226,6 +1448,8 @@ func _tick_passive(delta: float) -> void:
 			_tick_aps(delta)
 		"mirage":
 			_tick_mirage(delta)
+		"lockdown":
+			_tick_lockdown(delta)
 		"ghost":
 			if cloak_left > 0.0:
 				cloak_left = maxf(cloak_left - delta, 0.0)
@@ -1298,6 +1522,11 @@ func _apply_modifiers() -> void:
 		speed *= 1.0 + 0.1 * n
 		reload *= 1.0 - 0.1 * n
 		glow = 1.0 + 0.4 * n
+	if id == "lockdown":
+		if passive_left > 0.0:
+			speed *= SHOOT_MOVE_BONUS
+			glow = 1.8
+		tank.aim_mult = LOCK_AIM if ld_state == LD_LOCKED else 1.0
 	tank.speed_mult = speed
 	tank.damage_mult = dmg
 	tank.reload_mult = reload
@@ -1342,6 +1571,12 @@ func _on_shell_hit(info: Dictionary) -> void:
 	if id == "mirage":
 		if not holo_live:
 			charge = minf(charge + info.damage * MIRAGE_DAMAGE_CHARGE, 1.0)
+		return
+	if id == "lockdown":
+		# Locked and loaded: 4 penetrating main-gun hits. Not while stabilized, and the pierce
+		# round's own hit doesn't count.
+		if ld_state == LD_IDLE and not info.get("pierce", false):
+			marks = mini(marks + 1, LOCK_HITS)
 		return
 	if id == "relentless_tank":
 		charge = minf(charge + EMP_HIT_CHARGE, 1.0) # (held while EMP'D)
@@ -1439,6 +1674,7 @@ func _on_destroyed() -> void:
 	if id == "mirage":
 		dispel_holos("owner", false) # the Mirage died: its holograms go, no The real me
 		_real_me_fx(false)
+	_ld_clear()
 	if repair_drone_up():
 		repair_drone.leave()
 	_hit_times.clear()
@@ -1518,6 +1754,7 @@ func reset_all() -> void:
 	net_holos = 0
 	if id == "mirage":
 		_real_me_fx(false)
+	_ld_clear()
 	if id == "ghost":
 		tank.set_cloaked(false, false)
 	if id == "pulse":
@@ -1534,13 +1771,21 @@ func is_fresh() -> bool:
 		and not skyguard_up() and not repair_drone_up() and (mine == null or not is_instance_valid(mine)) \
 		and not clamp_flying() and (_barrel_arcs == null or not is_instance_valid(_barrel_arcs)) \
 		and cloak_left == 0.0 and not tank.is_cloaked() and emp_left == 0.0 and aps_left == 0 \
-		and holos.is_empty() and not holo_live
+		and holos.is_empty() and not holo_live and ld_state == LD_IDLE and ld_leg == 0.0
 
 
 ## Short status for the HUD's Power Play line ("2/4 MARKS", "READY", "3.2 s").
 func get_active_status() -> String:
 	if emp_left > 0.0:
 		return "EMP'D %.1fs" % emp_left
+	if id == "lockdown" and ld_state != LD_IDLE:
+		match ld_state:
+			LD_DEPLOY:
+				return "DEPLOYING"
+			LD_LOCKED:
+				return "LOCKED - FIRE!  %.0f s" % ceil(maxf(LOCK_MAX - ld_t, 0.0))
+			_:
+				return "RETRACTING"
 	if id == "mirage" and (holo_live or net_holos > 0) and holo_count() > 0:
 		return "HOLOGRAMS %d  %.1fs" % [holo_count(), active_left]
 	if cloak_left > 0.0:
@@ -1579,6 +1824,10 @@ func get_passive_status() -> String:
 		if holo_count() > 0:
 			return "when both holograms are gone"
 		return "after Holographic Copies"
+	if id == "lockdown":
+		if passive_left > 0.0:
+			return "+30%% SPEED  %.1fs" % passive_left
+		return "when the stabilizers retract"
 	if id == "relentless_tank":
 		if aps_left > 0:
 			return "CHAIN GUN FIRING  %d" % aps_left

@@ -637,6 +637,12 @@ func _power_play() -> void:
 		Sfx.play_at(self, Sfx.GHOST_CLOAK, tk.get_center(), 4.0, 1.0, 30.0, 300.0)
 	if id == "relentless_tank":
 		PowerPlayFx.emp_blast(tk, AbilityKit.EMP_RADIUS, false) # the look only: nobody is caught in it
+	if id == "lockdown":
+		# The look only: the legs swing out and back in (no lock, no pierce round).
+		var tw := create_tween()
+		tw.tween_method(func(v: float) -> void: LockdownModel.pose_legs(tk, v), 0.0, 1.0, 0.7)
+		tw.tween_interval(1.4)
+		tw.tween_method(func(v: float) -> void: LockdownModel.pose_legs(tk, v), 1.0, 0.0, 0.5)
 	if id == "mirage":
 		# The look only: the deploy flicker and holo-materialize (no holograms in the cinematic).
 		MirageHologram.flicker_tank(tk, MirageHologram.MATERIALIZE)
