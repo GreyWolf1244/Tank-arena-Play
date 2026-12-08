@@ -102,6 +102,19 @@ extends Node
 ##              front, else the aim point); it then rearms for 8 s (hits don't count meanwhile).
 ##              Chain-gun hits never count toward the perk or the EMP.
 ##
+##   Mirage     Holographic Copies: charges over time (26 s) and with damage dealt (1/3000 per point,
+##   (APC light) a full mag of hits is about 45%; Hark's picks); it doesn't build while holograms
+##              are out. F deploys two MirageHolograms, one each side of the Mirage (it flickers
+##              with them, so for that moment all three look the same). They are bot-driven copies:
+##              same model, tag, plate, flashes, tracers and sounds, 500 HP each, up to 10 s; their
+##              shells are fake (the target sees hit marker / damage number / shake / HP-bar
+##              flicker, nothing real happens). Shot down they shatter in a holographic glitch: no
+##              wreck, no kill, no score. Hits on holograms don't charge anyone's Power Play or perk.
+##              The real me: once both holograms are gone (timed out or destroyed), +40% damage and
+##              +40% speed for 8 s. The Mirage dying clears them and there's no perk; an EMP on the
+##              Mirage itself dispels them with no perk, an EMP that only catches holograms counts
+##              as destroying them (Hark's picks).
+##
 ## Power Plays that charge over time use charge_time; mark-based ones fill `charge` from marks.
 ## Drone rounds (info.source == "drone") don't earn marks.
 
@@ -117,6 +130,7 @@ const INFO := {
 	"enforcer": ["Going somewhere?", "Oh. You thought.", 20.0],
 	"ghost": ["The Unseen", "Cloak Aid Kit", 24.0],
 	"relentless_tank": ["EMP Heaven", "Armor-piercing solutions", 30.0],
+	"mirage": ["Holographic Copies", "The real me", 26.0],
 }
 # Relentless the tank (id "relentless_tank"; RELENTLESS_* below are Strongarm's Power Play).
 const EMP_RADIUS := 30.0 ## Hark's pick (m, centre to centre)
@@ -148,6 +162,9 @@ const REPAIR_TIME := 6.0 ## Hark's pick
 const REPAIR_RATE := 45.0 ## Hark's pick: HP per second while the drone works (270 a sortie)
 const REPAIR_COOLDOWN := 10.0 ## Daniel's doc; counts from when the drone leaves
 const DUO_HITS := 10
+const MIRAGE_DAMAGE_CHARGE := 1.0 / 3000.0 ## Hark's pick: per point of real damage dealt
+const REAL_ME_TIME := 8.0 ## Daniel's doc
+const REAL_ME_BONUS := 1.4 ## Daniel's doc: +40% damage and +40% speed
 const MARK_TIME := 1.0
 const MARK_BONUS := 1.5
 
@@ -248,6 +265,14 @@ var aps_fired := 0 ## Relentless: chain-gun rounds fired in total (tests)
 var aps_bursts := 0 ## Relentless: bursts fired (tests)
 var _aps_t := 0.0
 var _aps_round: TankData
+var holos: Array = [] ## Mirage: its holograms from the last deploy (untyped: they get freed)
+var holo_live := false ## Mirage: a deployment is out; The real me fires when it empties
+var holo_deploys := 0 ## Mirage: deploys (tests)
+var real_me_fires := 0 ## Mirage: perk triggers (tests)
+var net_holos := 0 ## online client: live holograms, from the host
+var _rm_fx: CPUParticles3D ## Mirage: The real me afterimage pixels
+## A Mirage hologram's own kit: nothing runs (no Power Play, no perk, no charge).
+var dummy := false
 ## Online client: the host runs every Power Play and Perk; this copy only shows the state the
 ## host sends (Net applies it) and keeps the speed/reload modifiers in step for driving.
 var net_passive := false
@@ -274,6 +299,8 @@ func _ready() -> void:
 
 
 func is_ready() -> bool:
+	if dummy or holo_live:
+		return false
 	return charge >= 1.0 and active_left <= 0.0 and not volley_loaded and not is_guiding() and not skyguard_up() \
 		and not clamp_flying() and cloak_left <= 0.0 and emp_left <= 0.0 and aps_left <= 0
 
@@ -361,12 +388,17 @@ func blocks_gun() -> bool:
 
 
 func _physics_process(delta: float) -> void:
+	if dummy:
+		return
 	if net_passive:
 		_apply_modifiers()
+		if id == "mirage":
+			_clock += delta
+			_real_me_fx(passive_left > 0.0 and tank.alive)
 		return
 	if not tank.alive:
 		return
-	if charge_time > 0.0 and cloak_left <= 0.0:
+	if charge_time > 0.0 and cloak_left <= 0.0 and not holo_live:
 		charge = minf(charge + delta / charge_time, 1.0)
 	elif uses_marks():
 		charge = float(marks) / mark_goal()
@@ -432,6 +464,8 @@ func _activate() -> void:
 			_cloak()
 		"relentless_tank":
 			_emp_blast()
+		"mirage":
+			_deploy_holos()
 	PowerPlayFx.activate(tank, id)
 	Events.ability_used.emit(tank, active_name)
 
@@ -579,6 +613,139 @@ func _cloak() -> void:
 	Sfx.play_at(tank.get_parent(), Sfx.GHOST_CLOAK, tank.get_center(), 2.0 if tank.is_player else 0.0, 1.0, 16.0, 160.0)
 
 
+## Holographic Copies: two holograms, flanking the Mirage left and right.
+func _deploy_holos() -> void:
+	holos.clear()
+	holo_live = true
+	holo_deploys += 1
+	for side: float in [-1.0, 1.0]:
+		var h := MirageHologram.make(tank, side, MirageHologram.spawn_transform(tank, side))
+		tank.get_parent().add_child(h)
+		holos.append(h)
+		if Net.is_host():
+			Net.register_holo(h)
+		_holo_bot(h)
+	active_left = MirageHologram.HOLO_LIFE
+	MirageHologram.flicker_tank(tank, MirageHologram.MATERIALIZE)
+	MirageHologram.materialize_fx(tank)
+
+
+## Each hologram gets its own bot driver (BotController knows a hologram and fake-pushes).
+func _holo_bot(h: MirageHologram) -> void:
+	var main := tank.get_tree().current_scene
+	var bot := BotController.new()
+	bot.name = "Bot"
+	bot.tank = h
+	bot.arena = MirageHologram.find_arena(tank)
+	bot.game = main.get("game") as MatchState if main != null else null
+	bot.personality = "holo"
+	h.add_child(bot)
+
+
+## Live holograms from the last deploy.
+func holo_count() -> int:
+	if net_passive:
+		return net_holos
+	var n := 0
+	for h in holos: # untyped: may be freed
+		if h != null and is_instance_valid(h) and not h.gone:
+			n += 1
+	return n
+
+
+## A hologram calls this as it goes (MirageHologram.vanish). The perk check runs in _tick_passive.
+func holo_gone(_h: Node) -> void:
+	pass
+
+
+## Clears every hologram of the last deploy. perk_ok false: The real me won't follow (the Mirage
+## died, an EMP hit the Mirage, a match reset).
+func dispel_holos(why: String, perk_ok := false) -> void:
+	if not perk_ok:
+		holo_live = false
+		active_left = 0.0
+	for h in holos: # untyped: may be freed
+		if h != null and is_instance_valid(h) and not h.gone:
+			h.vanish(why)
+	if not perk_ok:
+		holos.clear()
+
+
+func _tick_mirage(_delta: float) -> void:
+	if holo_live:
+		var n := 0
+		var left := 0.0
+		for h in holos: # untyped: may be freed
+			if h != null and is_instance_valid(h) and not h.gone:
+				n += 1
+				left = maxf(left, h.life_left)
+		active_left = left
+		if n == 0:
+			holo_live = false
+			holos.clear()
+			active_left = 0.0
+			if tank.alive:
+				_real_me_start()
+	_real_me_fx(passive_left > 0.0 and tank.alive)
+
+
+## The real me: +40% damage and speed for 8 s.
+func _real_me_start() -> void:
+	passive_left = REAL_ME_TIME
+	real_me_fires += 1
+	if tank.is_inside_tree():
+		Effects.flash(tank.get_parent(), tank.get_center() + Vector3(0, 0.4, 0), Color(0.4, 0.8, 1.0, 0.8), 6.5, 0.4)
+		PowerPlayFx._ring(tank.get_parent(), tank.global_position + Vector3(0, 0.15, 0), Color(0.35, 0.8, 1.0), 9.0, 0.5)
+		Sfx.play_at(tank.get_parent(), Sfx.EMP_BLAST, tank.get_center(), -4.0 if tank.is_player else -7.0, 1.7, 14.0, 160.0)
+	Events.ability_used.emit(tank, passive_name)
+
+
+## The real me on the tank: light strips burn bright, blue pixel afterimages stream off the hull.
+func _real_me_fx(on: bool) -> void:
+	if id != "mirage":
+		return
+	MirageModel.set_buff(tank, on, _clock)
+	var have := _rm_fx != null and is_instance_valid(_rm_fx)
+	if on and not have:
+		var p := CPUParticles3D.new()
+		p.name = "RealMeFx"
+		p.amount = 56
+		p.lifetime = 0.8
+		p.local_coords = false
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+		var s := tank.data.hull_size
+		p.emission_box_extents = Vector3(s.x * 0.5, s.y * 0.6, s.z * 0.5)
+		p.position = Vector3(0, Tank.GROUND_CLEARANCE + s.y * 0.6, 0)
+		p.direction = Vector3.UP
+		p.spread = 25.0
+		p.initial_velocity_min = 0.5
+		p.initial_velocity_max = 1.6
+		p.gravity = Vector3(0, 1.2, 0)
+		p.scale_amount_min = 0.12
+		p.scale_amount_max = 0.28
+		var bm := BoxMesh.new()
+		bm.size = Vector3.ONE
+		p.mesh = bm
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		mat.vertex_color_use_as_albedo = true
+		p.material_override = mat
+		var g := Gradient.new()
+		g.offsets = PackedFloat32Array([0.0, 1.0])
+		g.colors = PackedColorArray([Color(0.55, 0.88, 1.0, 0.9), Color(0.2, 0.5, 1.0, 0.0)])
+		p.color_ramp = g
+		tank.add_child(p)
+		p.emitting = true
+		_rm_fx = p
+	elif have:
+		_rm_fx.emitting = on
+		if not on and not _rm_fx.is_queued_for_deletion():
+			_rm_fx.queue_free()
+			_rm_fx = null
+
+
 ## EMP Heaven: the blast itself. Every living enemy tank within EMP_RADIUS (cloaked or not).
 func _emp_blast() -> void:
 	PowerPlayFx.emp_blast(tank, EMP_RADIUS)
@@ -592,6 +759,11 @@ func _emp_blast() -> void:
 		if t.get_center().distance_to(tank.get_center()) > EMP_RADIUS:
 			continue
 		emp_caught += 1
+		if t is MirageHologram:
+			# Counterplay (Hark's pick): the EMP dispels a hologram on the spot.
+			(t as MirageHologram).vanish("emp")
+			emp_stopped.append("mirage:hologram")
+			continue
 		if t.kit == null:
 			continue
 		var what := t.kit.emp_hit(tank)
@@ -712,6 +884,16 @@ func _running_states(stop: bool) -> PackedStringArray:
 				out.append("cloak")
 				if stop:
 					break_cloak("emp")
+		"mirage":
+			if holo_live and holo_count() > 0:
+				out.append("holograms") # dispelled, and no The real me (Hark's pick)
+				if stop:
+					dispel_holos("emp", false)
+			if passive_left > 0.0:
+				out.append("real me")
+				if stop:
+					passive_left = 0.0
+					_real_me_fx(false)
 		"relentless_tank":
 			if aps_left > 0:
 				out.append("chain gun")
@@ -880,7 +1062,7 @@ func allies_in_heal_range() -> Array[Tank]:
 	var out: Array[Tank] = []
 	for n in tank.get_tree().get_nodes_in_group("tanks"):
 		var t := n as Tank
-		if t == tank or not t.alive or t.team != tank.team:
+		if t == tank or not t.alive or t.team != tank.team or t is MirageHologram:
 			continue
 		if t.global_position.distance_to(tank.global_position) <= HEAL_RADIUS:
 			out.append(t)
@@ -1042,6 +1224,8 @@ func _tick_passive(delta: float) -> void:
 			_show_charged(passive_left > 0.0)
 		"relentless_tank":
 			_tick_aps(delta)
+		"mirage":
+			_tick_mirage(delta)
 		"ghost":
 			if cloak_left > 0.0:
 				cloak_left = maxf(cloak_left - delta, 0.0)
@@ -1104,12 +1288,18 @@ func _apply_modifiers() -> void:
 	if id == "ghost" and cloak_left > 0.0:
 		speed *= CLOAK_SPEED
 		glow = 1.6
+	var dmg := 1.0
+	if id == "mirage" and passive_left > 0.0:
+		speed *= REAL_ME_BONUS
+		dmg *= REAL_ME_BONUS
+		glow = 2.4
 	if id == "wasp":
 		var n := speed_marks.size()
 		speed *= 1.0 + 0.1 * n
 		reload *= 1.0 - 0.1 * n
 		glow = 1.0 + 0.4 * n
 	tank.speed_mult = speed
+	tank.damage_mult = dmg
 	tank.reload_mult = reload
 	tank.set_glow(glow)
 	for z in tank.armor_zones:
@@ -1121,8 +1311,8 @@ func _apply_modifiers() -> void:
 # ---------------------------------------------------------------- events
 
 func _on_shell_hit(info: Dictionary) -> void:
-	if net_passive:
-		return
+	if net_passive or dummy or info.get("fake", false):
+		return # a hologram's fake shell: nothing real happens
 	if cloak_left > 0.0 and info.target == tank and info.get("result", -1) != -1 and info.shooter is Node \
 			and is_instance_valid(info.shooter) and info.shooter.get("team") != tank.team:
 		break_cloak("hit") # The Unseen: anything that lands on the Ghost gives it away
@@ -1137,8 +1327,8 @@ func _on_shell_hit(info: Dictionary) -> void:
 	if info.shooter != tank or info.target == null or not (info.target is Tank):
 		return
 	var t := info.target as Tank
-	if t.team == tank.team:
-		return
+	if t.team == tank.team or t is MirageHologram:
+		return # hits on a Mirage hologram charge nothing (Hark's pick)
 	var from_gun: bool = info.get("source", "") == ""
 	if from_gun:
 		_engaged = t
@@ -1148,6 +1338,10 @@ func _on_shell_hit(info: Dictionary) -> void:
 		marked_until[t.get_instance_id()] = Time.get_ticks_msec() / 1000.0 + MARK_TIME
 		passive_left = MARK_TIME
 	if info.result != ArmorMath.Result.PENETRATION or not from_gun:
+		return
+	if id == "mirage":
+		if not holo_live:
+			charge = minf(charge + info.damage * MIRAGE_DAMAGE_CHARGE, 1.0)
 		return
 	if id == "relentless_tank":
 		charge = minf(charge + EMP_HIT_CHARGE, 1.0) # (held while EMP'D)
@@ -1242,6 +1436,9 @@ func _on_destroyed() -> void:
 	aps_target = null
 	if id == "relentless_tank":
 		RelentlessTankModel.reset_rws(tank)
+	if id == "mirage":
+		dispel_holos("owner", false) # the Mirage died: its holograms go, no The real me
+		_real_me_fx(false)
 	if repair_drone_up():
 		repair_drone.leave()
 	_hit_times.clear()
@@ -1311,6 +1508,16 @@ func reset_all() -> void:
 	_aps_t = 0.0
 	if id == "relentless_tank":
 		RelentlessTankModel.reset_rws(tank)
+	for h in holos: # untyped: MatchReset may have freed them already
+		if h != null and is_instance_valid(h):
+			if h.get_parent() != null:
+				h.get_parent().remove_child(h)
+			h.queue_free()
+	holos.clear()
+	holo_live = false
+	net_holos = 0
+	if id == "mirage":
+		_real_me_fx(false)
 	if id == "ghost":
 		tank.set_cloaked(false, false)
 	if id == "pulse":
@@ -1326,13 +1533,16 @@ func is_fresh() -> bool:
 		and passive_left == 0.0 and not targeting and pulse_t < 0.0 and not is_guiding() \
 		and not skyguard_up() and not repair_drone_up() and (mine == null or not is_instance_valid(mine)) \
 		and not clamp_flying() and (_barrel_arcs == null or not is_instance_valid(_barrel_arcs)) \
-		and cloak_left == 0.0 and not tank.is_cloaked() and emp_left == 0.0 and aps_left == 0
+		and cloak_left == 0.0 and not tank.is_cloaked() and emp_left == 0.0 and aps_left == 0 \
+		and holos.is_empty() and not holo_live
 
 
 ## Short status for the HUD's Power Play line ("2/4 MARKS", "READY", "3.2 s").
 func get_active_status() -> String:
 	if emp_left > 0.0:
 		return "EMP'D %.1fs" % emp_left
+	if id == "mirage" and (holo_live or net_holos > 0) and holo_count() > 0:
+		return "HOLOGRAMS %d  %.1fs" % [holo_count(), active_left]
 	if cloak_left > 0.0:
 		return "CLOAKED %.1fs" % cloak_left
 	if is_guiding():
@@ -1363,6 +1573,12 @@ func get_passive_status() -> String:
 		return "TARGET MARKED" if passive_left > 0.0 else "hits mark enemies"
 	if id == "vehement":
 		return "CHARGED - NEXT ROUND BURNS" if overcharged else "penetrate to charge"
+	if id == "mirage":
+		if passive_left > 0.0:
+			return "+40%% DMG  +40%% SPEED  %.1fs" % passive_left
+		if holo_count() > 0:
+			return "when both holograms are gone"
+		return "after Holographic Copies"
 	if id == "relentless_tank":
 		if aps_left > 0:
 			return "CHAIN GUN FIRING  %d" % aps_left

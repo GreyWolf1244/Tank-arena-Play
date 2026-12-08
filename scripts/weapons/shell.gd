@@ -23,6 +23,10 @@ var electric := false
 ## Online client: the host's shell, shown here. It flies and flashes where it lands; the host
 ## decides what it did.
 var ghost := false
+## Mirage's holograms fire fake shells: the armour rules run and the hit is reported like any
+## other (info.fake = true), so the target sees the hit marker, damage number and shake, but
+## nobody loses HP and nothing charges or burns.
+var fake := false
 var _announced := false
 
 var _life := 0.0
@@ -100,7 +104,7 @@ func _handle_hit(hit: Dictionary) -> void:
 	var info := {
 		"shooter": shooter, "target": null, "zone": "", "position": pos,
 		"result": -1, "damage": 0, "effective": 0.0, "angle": 0.0, "overmatch": false,
-		"source": source, "overcharged": false, "electric": electric,
+		"source": source, "overcharged": false, "electric": electric, "fake": fake,
 	}
 	if zone != null and zone.tank != null and zone.tank.alive and zone.tank.team == shooter.team:
 		# No friendly fire: the shell passes through teammates.
@@ -120,7 +124,8 @@ func _handle_hit(hit: Dictionary) -> void:
 		# An aircraft (Duo's Skyguard): enemies' shells damage it, friendly ones pass through.
 		var air: Node = hit.collider.get_meta("aircraft")
 		if is_instance_valid(air) and air.team != shooter.team:
-			air.take_hit(damage, shooter)
+			if not fake:
+				air.take_hit(damage, shooter)
 			Effects.flash(get_parent(), pos, Color(1.0, 0.6, 0.2), 1.4, 0.2)
 			queue_free()
 			return
@@ -169,6 +174,10 @@ func _handle_hit(hit: Dictionary) -> void:
 				dmg = int(dmg * AbilityKit.MARK_BONUS)
 			info.damage = dmg
 			Effects.flash(get_parent(), pos, Color(1.0, 0.5, 0.15), 2.4, 0.3)
+			if fake:
+				Events.shell_hit.emit(info) # looks and reports like a hit; deals nothing
+				queue_free()
+				return
 			zone.tank.apply_hit(dmg, shooter)
 			if overcharged and zone.tank.alive:
 				Burn.apply(zone.tank, shooter)

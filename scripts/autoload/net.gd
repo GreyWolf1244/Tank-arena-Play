@@ -17,6 +17,10 @@ extends Node
 ##   st {plan, mode}    the tank list everyone builds: [nid, team, tank, tag, peer, slot, number, role]
 ##   begin              everyone has loaded, go
 ##   s  {...}           snapshot (see _host_snapshot)
+##                      "ho" lists Mirage holograms: [nid (1000+), owner nid, plate hp, pos, quat,
+##                      turret yaw, gun pitch, speed, firing]; one missing from it is gone (the
+##                      client shatters its copy). Their shells and fake hits ride in "sh" / "h"
+##                      like any tank's (hits carry a fake flag).
 ##   o  {w, sc, kl, st} match over: winner, score, kills, per-tank [nid, kills, zone s]
 ## client -> host (the relay wraps them as {t:"c", from, d}):
 ##   rdy                loaded
@@ -71,6 +75,8 @@ var _pps: Array = []
 var _abs: Array = []
 var _names: Array = []
 var _fx: Array = []
+var holos := {} ## Mirage holograms, both sides: net id (MirageHologram.NET_BASE+) -> hologram
+var _holo_seq := 0
 var _ents := {} ## host: eid -> node. client: eid -> [kind, owner nid, proxy or null]
 var _ent_ids := {} ## host: node instance id -> eid
 var _next_eid := 1
@@ -164,6 +170,8 @@ func leave() -> void:
 	built = false
 	_ents.clear()
 	_ent_ids.clear()
+	holos.clear()
+	_holo_seq = 0
 	_buf.clear()
 	_clock_ok = false
 	_ready_peers.clear()
@@ -561,6 +569,13 @@ func shell_spawned(s: Shell) -> void:
 	_shells.append([s.shooter.net_id, _r(p.x), _r(p.y), _r(p.z), _r(s.velocity.x), _r(s.velocity.y), _r(s.velocity.z), s.tracer_scale, s.source, look])
 
 
+## A Mirage hologram on the host gets a network id (its shells and hits use it like a tank's).
+func register_holo(h: Tank) -> void:
+	h.net_id = MirageHologram.NET_BASE + _holo_seq
+	_holo_seq += 1
+	holos[h.net_id] = h
+
+
 ## Drones, missiles, rockets, guided missiles and the Skyguard register on the host.
 func track(n: Node3D, kind: String) -> void:
 	var eid := _next_eid
@@ -593,7 +608,7 @@ func _host_on_hit(info: Dictionary) -> void:
 		return
 	var p: Vector3 = info.position
 	_hits.append([sh.net_id, tg.net_id, int(info.result), int(info.damage), _r(p.x), _r(p.y), _r(p.z),
-		str(info.get("source", "")), str(info.get("zone", "")), int(info.get("effective", 0.0))])
+		str(info.get("source", "")), str(info.get("zone", "")), int(info.get("effective", 0.0)), 1 if info.get("fake", false) else 0])
 
 
 func _host_on_kill(victim: Node, killer: Node) -> void:
@@ -642,7 +657,7 @@ func _host_snapshot() -> void:
 			kits.append([t.net_id, _r3(k.charge), k.marks, _r(k.active_left), _r(k.passive_left), _r(k.passive_cooldown),
 				1 if k.passive_used else 0, k.speed_marks.size(), 1 if k.volley_loaded else 0, 1 if k.targeting else 0,
 				k.locked.net_id if (k.locked != null and is_instance_valid(k.locked)) else -1, k._fast_hits, k._hit_times.size(),
-				_r(t.reload_left), _r(t.reload_total), t.ammo, 1 if t.clip_reloading else 0])
+				_r(t.reload_left), _r(t.reload_total), t.ammo, 1 if t.clip_reloading else 0, k.holo_count()])
 	# Statuses, only for tanks that have one: [nid, flags, clamped, stunned, shock, cloak, emp]
 	# flags: 1 burning, 2 cloaked, 4 Vehement round charged.
 	var x := []
@@ -660,8 +675,24 @@ func _host_snapshot() -> void:
 			fl |= 4
 		var cl: float = k.cloak_left if k != null else 0.0
 		var em: float = k.emp_left if k != null else 0.0
+		var rm := 0.0 # Mirage: The real me seconds left (flag 8)
+		if k != null and k.id == "mirage" and k.passive_left > 0.0:
+			fl |= 8
+			rm = k.passive_left
 		if fl != 0 or t.clamped_left > 0.0 or t.stunned_left > 0.0 or t.shock > 0.0 or cl > 0.0 or em > 0.0:
-			x.append([t.net_id, fl, _r(t.clamped_left), _r(t.stunned_left), _r(t.shock), _r(cl), _r(em)])
+			x.append([t.net_id, fl, _r(t.clamped_left), _r(t.stunned_left), _r(t.shock), _r(cl), _r(em), _r(rm)])
+	# Mirage holograms: [nid, owner nid, plate hp, pos, quat, turret, gun, speed, firing].
+	var ho := []
+	for nid in holos.keys():
+		var h = holos[nid]
+		if not is_instance_valid(h) or h.gone:
+			holos.erase(nid)
+			continue
+		var hp3: Vector3 = h.global_position
+		var hq: Quaternion = h.global_basis.get_rotation_quaternion()
+		var own: int = h.source.net_id if (h.source != null and is_instance_valid(h.source)) else -1
+		ho.append([nid, own, h.hp, _r(hp3.x), _r(hp3.y), _r(hp3.z), _r3(hq.x), _r3(hq.y), _r3(hq.z), _r3(hq.w),
+			_r3(h.turret.rotation.y), _r3(h.gun.rotation.x), _r(h.current_speed), 1 if h.intent.fire else 0])
 	var e := []
 	for eid in _ents.keys():
 		var n = _ents[eid][0]
@@ -697,6 +728,8 @@ func _host_snapshot() -> void:
 		m["x"] = x
 	if not _fx.is_empty():
 		m["fx"] = _fx
+	if not ho.is_empty():
+		m["ho"] = ho
 	var txt := JSON.stringify(m)
 	if _ws != null and _ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		_ws.send_text(txt)
@@ -758,6 +791,7 @@ func _client_snapshot(m: Dictionary) -> void:
 		var t := _tank(nm[0])
 		if t != null:
 			t.username = str(nm[1])
+	_client_holos(ht, m.get("ho", []))
 	for s in m.get("sh", []):
 		_client_shell(s)
 	for h in m.get("h", []):
@@ -820,6 +854,7 @@ func _client_snapshot(m: Dictionary) -> void:
 		t.reload_total = float(k[14])
 		t.ammo = int(k[15])
 		t.clip_reloading = int(k[16]) == 1
+		kit.net_holos = int(k[17]) if k.size() > 17 else 0
 	_client_status(m.get("x", []))
 	for f in m.get("fx", []):
 		_client_fx(f)
@@ -866,6 +901,7 @@ func _client_hit(h: Array) -> void:
 	Events.shell_hit.emit({
 		"shooter": sh, "target": tg, "zone": str(h[8]), "position": Vector3(float(h[4]), float(h[5]), float(h[6])),
 		"result": res, "damage": int(h[3]), "effective": float(h[9]), "angle": 0.0, "overmatch": false, "source": src,
+		"fake": h.size() > 10 and int(h[10]) == 1,
 	})
 
 
@@ -879,9 +915,13 @@ func _client_status(list: Array) -> void:
 			continue
 		seen[t.net_id] = true
 		_apply_status(t, int(x[1]), float(x[2]), float(x[3]), float(x[4]), float(x[5]), float(x[6]))
+		if t.kit != null and t.kit.id == "mirage" and t.net_id != my_nid:
+			t.kit.passive_left = float(x[7]) if ((int(x[1]) & 8) != 0 and x.size() > 7) else 0.0
 	for t in tanks:
 		if is_instance_valid(t) and not seen.has(t.net_id):
 			_apply_status(t, 0, 0.0, 0.0, 0.0, 0.0, 0.0)
+			if t.kit != null and t.kit.id == "mirage" and t.net_id != my_nid:
+				t.kit.passive_left = 0.0
 
 
 func _apply_status(t: Tank, fl: int, clamped: float, stunned: float, shock: float, cloak: float, emp: float) -> void:
@@ -917,6 +957,48 @@ func _apply_status(t: Tank, fl: int, clamped: float, stunned: float, shock: floa
 			k.overcharged = oc
 			if t.data.model == "vehement":
 				VehementModel.set_charged(t, oc)
+
+
+## Mirage holograms from the host: build a puppet copy for each new one, pose it, shatter the
+## ones the host dropped.
+func _client_holos(ht: float, list: Array) -> void:
+	var seen := {}
+	for e in list:
+		var nid := int(e[0])
+		seen[nid] = true
+		var pos := Vector3(float(e[3]), float(e[4]), float(e[5]))
+		var quat := Quaternion(float(e[6]), float(e[7]), float(e[8]), float(e[9])).normalized()
+		var h = holos.get(nid)
+		if h == null or not is_instance_valid(h):
+			var owner := _tank(e[1])
+			if owner == null or main == null:
+				continue
+			var nh := MirageHologram.make(owner, 1.0, Transform3D(Basis(quat), pos))
+			nh.net_mode = Tank.NetMode.PUPPET
+			nh.net_id = nid
+			nh.start_hp = int(e[2])
+			owner.get_parent().add_child(nh)
+			if nh.kit != null:
+				nh.kit.net_passive = true
+			holos[nid] = nh
+			h = nh
+		if h.gone:
+			continue
+		var hp := int(e[2])
+		if hp != h.hp:
+			h.hp = hp
+			h.hp_changed.emit(hp, h.data.max_hp)
+		h.current_speed = float(e[12])
+		h.intent.fire = int(e[13]) == 1
+		_push("h%d" % nid, [ht, pos, quat, float(e[10]), float(e[11])])
+	for nid in holos.keys():
+		if seen.has(nid):
+			continue
+		var h = holos[nid]
+		holos.erase(nid)
+		_buf.erase("h%d" % nid)
+		if is_instance_valid(h) and not h.gone:
+			h.vanish("net")
 
 
 func _client_fx(f: Array) -> void:
@@ -1099,6 +1181,16 @@ func _client_interp(delta: float) -> void:
 		t.global_transform = Transform3D(Basis(s[2] as Quaternion), s[1])
 		t.turret.rotation.y = float(s[3])
 		t.gun.rotation.x = float(s[4])
+	for nid in holos.keys():
+		var h = holos[nid]
+		if not is_instance_valid(h) or h.gone:
+			continue
+		var hs := _sample("h%d" % nid)
+		if hs.is_empty():
+			continue
+		h.global_transform = Transform3D(Basis(hs[2] as Quaternion), hs[1])
+		h.turret.rotation.y = float(hs[3])
+		h.gun.rotation.x = float(hs[4])
 	_trail_t -= delta
 	var trail := _trail_t <= 0.0
 	if trail:
@@ -1197,6 +1289,9 @@ func _end_online(why: String) -> void:
 
 func _tank(nid) -> Tank:
 	var i := int(nid)
+	if i >= MirageHologram.NET_BASE:
+		var h = holos.get(i)
+		return h if (h != null and is_instance_valid(h)) else null
 	if i < 0 or i >= tanks.size():
 		return null
 	var t: Tank = tanks[i]

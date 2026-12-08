@@ -9,7 +9,7 @@ extends RefCounted
 ##  - static marks: AbilityKit.marked_until (You can't hide) and reveal_until (Ripoff)
 ##  - things in the world: shells, missiles, guided missiles, drones, repair drones, Skyguards,
 ##    sticky mines, Burn fire, flares, tread clamps (flying or latched), electric arcs,
-##    floating combat text
+##    floating combat text, Mirage holograms
 ##  - Enforcer statuses on every tank: clamp, Electric Charge buildup, shock (Tank.clear_status)
 ##  - MatchState: clock, score, kills, zone, kill feed, per-tank stats (MVP)
 ##  - crew chief (Callouts): no line playing, cooldowns and one-offs cleared
@@ -21,7 +21,7 @@ extends RefCounted
 static func is_play_leftover(n: Node) -> bool:
 	return n is Shell or n is Missile or n is GuidedMissile or n is Drone or n is RepairDrone \
 		or n is Skyguard or n is StickyMine or n is Burn or n is PowerPlayFx.Flare \
-		or n is TreadClamp or n is ElectricArcs
+		or n is TreadClamp or n is ElectricArcs or n is MirageHologram
 
 
 static func reset(main: Node) -> void:

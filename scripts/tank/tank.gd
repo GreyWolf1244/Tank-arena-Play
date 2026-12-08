@@ -64,6 +64,10 @@ var _engine_rev := 0.0
 var dispersion_mult := 1.0
 var aim_mult := 1.0
 var shot_mult := 1.0 ## damage and penetration of the next shot
+var damage_mult := 1.0 ## damage of every shot while it lasts (Mirage's The real me)
+## Mirage's holograms: every shell this tank fires is fake (Shell.fake: looks and reports like a
+## hit, deals nothing).
+var fake_shots := false
 var reload_mult := 1.0
 
 var turret: Node3D
@@ -386,6 +390,10 @@ func _launch_shell() -> void:
 		shell.damage = int(shell.damage * shot_mult)
 		shell.penetration *= shot_mult
 		shot_mult = 1.0
+	if damage_mult != 1.0:
+		shell.damage = int(round(shell.damage * damage_mult))
+	if fake_shots:
+		shell.fake = true
 	if kit != null and kit.charged_rounds():
 		# Enforcer's "Oh. You thought.": this round carries Electric Charge.
 		shell.electric = true
@@ -425,6 +433,14 @@ func shot_fx() -> void:
 			Sfx.play_at(get_parent(), Sfx.CHAINGUN, muzzle.global_position, 0.0 if is_player else -3.0, randf_range(1.15, 1.3), 16.0, 220.0)
 		_barrel_spin = maxf(_barrel_spin, 30.0)
 		_spun_up = true
+	elif data.model == "mirage":
+		# Chain gun, 0.3 s a round: an autocannon thump per round and a flash at each of the
+		# two muzzle ports.
+		var fwd := -gun.global_basis.z
+		var rgt := gun.global_basis.x
+		for px: float in [-0.14, 0.14]:
+			Effects.flash(get_parent(), muzzle.global_position + rgt * px + fwd * 0.25, Color(1.0, 0.8, 0.45), 0.8, 0.07)
+		Sfx.play_at(get_parent(), Sfx.CHAINGUN, muzzle.global_position, 1.0 if is_player else -2.0, randf_range(0.86, 0.94), 18.0, 240.0)
 	elif data.role == "Light" or data.role == "Flanker":
 		Sfx.play_at(get_parent(), Sfx.CANNON_LIGHT, muzzle.global_position, 2.0 if is_player else 0.0, 1.0, 20.0)
 	else:
@@ -486,8 +502,9 @@ func _kick_gun() -> void:
 		th.tween_property(visual, "rotation", Vector3(rock.x, 0.0, rock.z), 0.07).set_ease(Tween.EASE_OUT)
 		th.tween_property(visual, "rotation", Vector3.ZERO, 0.6).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_ELASTIC)
 		return
-	tw.tween_property(gv, "position:z", 0.35, 0.05)
-	tw.tween_property(gv, "position:z", 0.0, 0.35).set_ease(Tween.EASE_OUT)
+	var kick := 0.14 if data.model == "mirage" else 0.35 # chain gun: a short jab per round
+	tw.tween_property(gv, "position:z", kick, 0.04)
+	tw.tween_property(gv, "position:z", 0.0, 0.2 if data.model == "mirage" else 0.35).set_ease(Tween.EASE_OUT)
 
 
 # ---------------------------------------------------------------- Enforcer statuses (clamp, Electric Charge)
@@ -959,6 +976,8 @@ func _build() -> void:
 				mats = GhostModel.build(self, visual, tvis, gvis)
 			"relentless_tank":
 				mats = RelentlessTankModel.build(self, visual, tvis, gvis)
+			"mirage":
+				mats = MirageModel.build(self, visual, tvis, gvis)
 		_body_mat = mats.body
 		_trim_mat = mats.trim
 		_accent_mat = mats.accent

@@ -74,7 +74,7 @@ func _physics_process(delta: float) -> void:
 	in_zone = [0, 0]
 	for t in get_tree().get_nodes_in_group("tanks"):
 		var tank := t as Tank
-		if tank.alive and is_in_zone(tank.global_position):
+		if tank.alive and not (tank is MirageHologram) and is_in_zone(tank.global_position): # holograms don't capture
 			in_zone[tank.team] += 1
 			_stat(tank).zone += delta
 	contested = in_zone[0] > 0 and in_zone[1] > 0
@@ -176,7 +176,7 @@ func mvp(team: int) -> Tank:
 	var best_s := -1.0
 	for n in get_tree().get_nodes_in_group("tanks"):
 		var t := n as Tank
-		if t.team != team:
+		if t.team != team or t is MirageHologram:
 			continue
 		var s: float = personal_score(t) + stats.get(t, {"kills": 0}).kills * 0.01 + (0.001 if t.is_player else 0.0)
 		if s > best_s:

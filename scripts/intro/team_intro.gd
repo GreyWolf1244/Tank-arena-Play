@@ -637,6 +637,10 @@ func _power_play() -> void:
 		Sfx.play_at(self, Sfx.GHOST_CLOAK, tk.get_center(), 4.0, 1.0, 30.0, 300.0)
 	if id == "relentless_tank":
 		PowerPlayFx.emp_blast(tk, AbilityKit.EMP_RADIUS, false) # the look only: nobody is caught in it
+	if id == "mirage":
+		# The look only: the deploy flicker and holo-materialize (no holograms in the cinematic).
+		MirageHologram.flicker_tank(tk, MirageHologram.MATERIALIZE)
+		MirageHologram.materialize_fx(tk)
 	Effects.flash(self, tk.get_center() + Vector3(0, 1.0, 0), PowerPlayFx.COLORS.get(id, Color(1, 0.8, 0.4)), 6.0, 0.5)
 	Sfx.play_at(self, Sfx.HEAL_PULSE if id == "pulse" else Sfx.MISSILE_LAUNCH, tk.get_center(), 4.0, 0.7, 30.0, 300.0)
 	_shake = maxf(_shake, 0.5)
@@ -1237,7 +1241,7 @@ func _build_tanks() -> void:
 	var red: Array[Tank] = []
 	for n in get_tree().get_nodes_in_group("tanks"):
 		var tk := n as Tank
-		if tk == player:
+		if tk == player or tk is MirageHologram:
 			continue
 		(blue if tk.team == player.team else red).append(tk)
 	blue.sort_custom(func(a: Tank, b: Tank) -> bool: return a.number_index < b.number_index)

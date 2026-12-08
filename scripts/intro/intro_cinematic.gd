@@ -501,6 +501,8 @@ func _stage_battle() -> void:
 	var red: Array[Tank] = []
 	for n in get_tree().get_nodes_in_group("tanks"):
 		var tk := n as Tank
+		if tk is MirageHologram:
+			continue
 		(blue if tk.team == 0 else red).append(tk)
 	for list: Array[Tank] in [blue, red]:
 		for i in list.size():

@@ -10,6 +10,12 @@ extends Node
 ##   duel:  host + 1 client, bots off = 1v1 of humans only. Client shot damages the host's
 ##          tank and the client sees the HP; score syncs; the client's last kill wins the
 ##          match and the end reaches both; the client is paid GSL Credits locally.
+##   mirage: host + 1 client, both in Mirages (NET_TANK=mirage), bots off. The host deploys
+##          Holographic Copies at 6 s: they reach the client as perfect copies (same tag, no
+##          tint), shoot the client's tank: fake hits reach the client's HUD, no HP lost; after
+##          10 s they shatter and the host's The real me shows on the client. The client deploys
+##          at 18 s: its own holograms come back tinted, its HUD counts them, their hits on the
+##          host are fake, then The real me runs on the client (speed x1.4 locally) and ends.
 ## The harness lives under the root (main.tscn replaces this scene), drives "your" tank itself
 ## (NET_TEST_BOT=drive: no PlayerController) and quits when done.
 
@@ -33,6 +39,8 @@ var _hit_seen := false
 var _hp_low_set := false
 var _end_t := -1.0
 var _score_seen := false
+var _fake_on_me := 0
+var _fake_on_other := 0 ## fake hits on a real tank that isn't ours (host: on the client's tank)
 
 
 func _ready() -> void:
@@ -50,6 +58,12 @@ func _ready() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Credits.file))
 	GameConfig.tank_path = "res://data/tanks/%s.tres" % (OS.get_environment("NET_TANK") if OS.get_environment("NET_TANK") != "" else "strongarm")
 	Net.changed.connect(_on_changed)
+	Events.shell_hit.connect(func(info: Dictionary) -> void:
+		var me: Tank = Net._me()
+		if me != null and info.get("target") == me and info.get("fake", false) and info.get("shooter") is MirageHologram:
+			_fake_on_me += 1
+		elif info.get("fake", false) and info.get("target") is Tank and not (info.get("target") is MirageHologram):
+			_fake_on_other += 1)
 	print("NET_TEST start role=", role, " scenario=", scenario, " relay=", Net.relay_url())
 	var m := OS.get_environment("NET_MODE") if OS.get_environment("NET_MODE") != "" else "tdm"
 	var room := OS.get_environment("NET_ROOM_FILE") # private room: host makes it, clients read the code
@@ -239,6 +253,9 @@ func _host_match() -> void:
 		me.current_speed = 0.0
 		_host_tank_max = me.data.max_hp
 		print("NET_TEST host placed its tank at ", p, " client at ", ct.global_position)
+	if scenario == "mirage":
+		_mirage_host(me, ct)
+		return
 	if _rec.has("placed") and not _hit_seen and me.hp < _host_tank_max:
 		_hit_seen = true
 		print("NET_TEST host: client shot hit, host tank hp=", me.hp)
@@ -254,6 +271,102 @@ func _host_match() -> void:
 	if g.over and _end_t < 0.0:
 		_end_t = t
 		ok("host match over, client's team won", g.winner == ct.team, "winner=%d client team=%d kills=%s" % [g.winner, ct.team, g.kills])
+		phase = "after"
+
+
+## Mirage scenario, host side. The host deploys at 6 s (its holograms shoot the client's real
+## tank), the client at 18 s (its holograms shoot the host's).
+func _mirage_host(me: Tank, ct: Tank) -> void:
+	if tm > 5.6 and not _rec.has("charged"):
+		_rec["charged"] = true
+		me.kit.charge = 1.0
+	if tm > 17.0 and not _rec.has("charged2"):
+		_rec["charged2"] = true
+		ct.kit.charge = 1.0
+	if tm > 6.0 and tm < 7.0:
+		me.intent.ability = not me.kit.holo_live # held until it goes off (physics may not tick every frame)
+	elif tm >= 7.0 and tm < 7.2:
+		me.intent.ability = false
+	if tm > 7.5 and not _rec.has("m_up"):
+		_rec["m_up"] = true
+		ok("host: its Mirage deployed 2 holograms (registered for the net)", me.kit.holo_count() == 2 and Net.holos.size() == 2,
+			"host %d net %d" % [me.kit.holo_count(), Net.holos.size()])
+	if tm > 16.5 and not _rec.has("m_perk"):
+		_rec["m_perk"] = true
+		print("NET_TEST host: fake hits by the host's holograms on the client's tank: %d" % _fake_on_other)
+		ok("host: its holograms gone after 10 s, The real me", Net.holos.is_empty() and me.kit.passive_left > 0.0,
+			"net holos %d, host perk %.1f" % [Net.holos.size(), me.kit.passive_left])
+	if tm > 19.5 and not _rec.has("m_up2"):
+		_rec["m_up2"] = true
+		ok("host: the client's F deployed its holograms here", ct.kit.holo_count() == 2 and Net.holos.size() == 2, "client %d net %d" % [ct.kit.holo_count(), Net.holos.size()])
+		_rec["hp_me"] = me.hp
+		_fake_on_me = 0
+	if tm > 27.5 and not _rec.has("m_fake"):
+		_rec["m_fake"] = true
+		ok("host: the client's holograms' hits are fake", _fake_on_me > 0 and me.hp == _rec["hp_me"], "%d fake hits, hp %d -> %d" % [_fake_on_me, _rec["hp_me"], me.hp])
+	if tm > 28.8 and not _rec.has("m_perk2"):
+		_rec["m_perk2"] = true
+		ok("host: the client's holograms gone, its The real me running", Net.holos.is_empty() and ct.kit.passive_left > 0.0, "client perk %.1f" % ct.kit.passive_left)
+	if tm > 38.0 and not _rec.has("m_end"):
+		_rec["m_end"] = true
+		ok("host: The real me ended", me.kit.passive_left == 0.0 and ct.kit.passive_left == 0.0)
+		_end_t = t
+		phase = "after"
+
+
+## Mirage scenario, client side.
+func _mirage_client(me: Tank, host: Tank) -> void:
+	if tm > 18.0 and tm < 19.0:
+		me.intent.ability = me.kit.net_holos == 0 # held until the host's snapshot shows them out
+	elif tm >= 19.0 and tm < 19.2:
+		me.intent.ability = false
+	var counts := func() -> Array:
+		var mine := 0
+		var theirs := 0
+		var tint_ok := true
+		var tag_ok := true
+		for nid in Net.holos:
+			var h = Net.holos[nid]
+			if not is_instance_valid(h) or h.gone:
+				continue
+			if h.source == me:
+				mine += 1
+				tint_ok = tint_ok and h._tinted
+			elif h.source == host:
+				theirs += 1
+				tint_ok = tint_ok and not h._tinted
+			tag_ok = tag_ok and h.username == h.source.username and h.number_index == h.source.number_index and h.is_in_group("tanks")
+		return [mine, theirs, tint_ok, tag_ok]
+	if tm > 8.0 and not _rec.has("m_up"):
+		_rec["m_up"] = true
+		var c: Array = counts.call()
+		ok("client: the host's 2 holograms synced, untinted (perfect copies), same tag/number", c[1] == 2 and c[0] == 0 and c[2] and c[3], str(c))
+		_rec["hp_me"] = me.hp
+	if tm > 15.5 and not _rec.has("m_fake"):
+		_rec["m_fake"] = true
+		var hud: Hud = Net.main.hud
+		ok("client: the host's holograms' fake hits reach my HUD, no HP lost", _fake_on_me > 0 and int(hud._fake_hit[0]) > 0 and me.hp == _rec["hp_me"],
+			"%d fake hits, HUD %d, hp %d -> %d" % [_fake_on_me, int(hud._fake_hit[0]), _rec["hp_me"], me.hp])
+	if tm > 17.0 and not _rec.has("m_perk"):
+		_rec["m_perk"] = true
+		var c: Array = counts.call()
+		ok("client: the host's holograms shattered after 10 s; its The real me buff shown", c[1] == 0 and host.kit.passive_left > 0.0 and host.get_node_or_null("RealMeFx") != null,
+			"left %d, host perk %.1f fx %s" % [c[1], host.kit.passive_left, host.get_node_or_null("RealMeFx") != null])
+	if tm > 20.0 and not _rec.has("m_up2"):
+		_rec["m_up2"] = true
+		var c: Array = counts.call()
+		ok("client: my 2 holograms synced back to me, tinted", c[0] == 2 and c[2] and c[3], str(c))
+		ok("client: HUD shows my holograms", me.kit.holo_count() == 2 and me.kit.get_active_status().begins_with("HOLOGRAMS 2"), me.kit.get_active_status())
+	if tm > 29.3 and not _rec.has("m_perk2"):
+		_rec["m_perk2"] = true
+		var c: Array = counts.call()
+		ok("client: my holograms shattered; The real me synced (speed x1.4 locally)",
+			c[0] == 0 and me.kit.passive_left > 0.0 and is_equal_approx(me.speed_mult, 1.4) and me.get_node_or_null("RealMeFx") != null,
+			"left %d, perk %.1f x%.2f" % [c[0], me.kit.passive_left, me.speed_mult])
+	if tm > 38.5 and not _rec.has("m_end"):
+		_rec["m_end"] = true
+		ok("client: The real me ended", me.kit.passive_left == 0.0 and host.kit.passive_left == 0.0 and is_equal_approx(me.speed_mult, 1.0))
+		_end_t = t
 		phase = "after"
 
 
@@ -308,6 +421,9 @@ func _client_match() -> void:
 	# duel
 	var host := _tank_of(Net.host_id)
 	if host == null:
+		return
+	if scenario == "mirage":
+		_mirage_client(me, host)
 		return
 	if tm > 7.0:
 		me.intent.aim_point = host.global_position + Vector3(0, 1.3, 0)

@@ -133,7 +133,7 @@ func _build_team() -> void:
 	var mates: Array[Tank] = []
 	for n in get_tree().get_nodes_in_group("tanks"):
 		var t := n as Tank
-		if t.team == team and t != _mvp:
+		if t.team == team and t != _mvp and not (t is MirageHologram):
 			mates.append(t)
 	# The player rides right behind the MVP when they aren't it.
 	mates.sort_custom(func(a: Tank, b: Tank) -> bool: return a.is_player and not b.is_player)

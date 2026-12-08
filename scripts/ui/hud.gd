@@ -31,6 +31,11 @@ var _callout_time := 0.0
 var _hit_flash := 0.0
 var _heal_flash := {} ## tank id -> engine-clock second it was last healed (green plate flash)
 var _respawn_at := 0.0
+## A Mirage hologram's fake hit on us: [damage, engine-clock second] (the HP bar flickers as if
+## it took it, then shows the truth).
+var _fake_hit := [0, -9.0]
+const FAKE_FLICKER := 0.45
+const HOLO_UI := Color(0.45, 0.8, 1.0) ## Mirage: holograms / The real me
 
 
 func setup(p_tank: Tank, p_cam: TankCamera) -> void:
@@ -46,6 +51,7 @@ func reset_state() -> void:
 	_callout = ""
 	_callout_time = 0.0
 	_respawn_at = 0.0
+	_fake_hit = [0, -9.0]
 
 
 func _ready() -> void:
@@ -101,6 +107,8 @@ func _on_shell_hit(info: Dictionary) -> void:
 	elif info.target == tank:
 		if info.result == ArmorMath.Result.PENETRATION:
 			_hit_flash = 1.0
+			if info.get("fake", false):
+				_fake_hit = [int(info.damage), Time.get_ticks_msec() / 1000.0]
 		elif info.result == ArmorMath.Result.RICOCHET:
 			_set_callout("ARMOR HELD - RICOCHET", CYAN)
 		elif info.result == ArmorMath.Result.NO_PENETRATION:
@@ -284,6 +292,14 @@ func _draw_status(size: Vector2) -> void:
 	_canvas.draw_rect(Rect2(origin - Vector2(12, 34), Vector2(340, 104)), Color(0, 0.02, 0.06, 0.55))
 	_text(origin, "%s  -  %s" % [d.display_name.to_upper(), d.role.to_upper()], 18, Tank.TEAM_COLORS[tank.team])
 	var frac := float(tank.hp) / float(d.max_hp)
+	var shown_hp := tank.hp
+	var fake_age := Time.get_ticks_msec() / 1000.0 - float(_fake_hit[1])
+	if fake_age < FAKE_FLICKER and tank.alive:
+		# A hologram "hit" us: the bar drops as if it were real and flickers back.
+		var drop := mini(int(_fake_hit[0]), tank.hp - 1)
+		if fake_age < 0.15 or int(fake_age * 22.0) % 2 == 0:
+			shown_hp = tank.hp - drop
+			frac = float(shown_hp) / float(d.max_hp)
 	var hp_rect := Rect2(origin + Vector2(0, 14), Vector2(310, 16))
 	_canvas.draw_rect(hp_rect, Color(1, 1, 1, 0.12))
 	var hp_col := GREEN if frac > 0.5 else (YELLOW if frac > 0.25 else RED)
@@ -292,7 +308,9 @@ func _draw_status(size: Vector2) -> void:
 	if hf > 0.0: # just healed: the bar glows green for a moment
 		_canvas.draw_rect(hp_rect.grow(3.0), Color(0.35, 1.0, 0.5, 0.8 * hf), false, 2.0)
 		_canvas.draw_rect(Rect2(hp_rect.position, Vector2(310 * frac, 16)), Color(0.6, 1.0, 0.7, 0.45 * hf))
-	_text(origin + Vector2(4, 56), "HP %d / %d     %d km/h" % [tank.hp, d.max_hp, int(absf(tank.current_speed) * 3.6)], 16, Color.WHITE)
+	if shown_hp != tank.hp:
+		_canvas.draw_rect(Rect2(hp_rect.position + Vector2(310 * frac, 0), Vector2(310 * float(tank.hp - shown_hp) / d.max_hp, 16)), Color(1, 1, 1, 0.8))
+	_text(origin + Vector2(4, 56), "HP %d / %d     %d km/h" % [shown_hp, d.max_hp, int(absf(tank.current_speed) * 3.6)], 16, Color.WHITE)
 
 	# Reload + ability, bottom center.
 	var bc := Vector2(size.x * 0.5, size.y - 60)
@@ -399,6 +417,23 @@ func _draw_own_status(origin: Vector2, size: Vector2) -> void:
 		_canvas.draw_rect(Rect2(r3.position, Vector2(r3.size.x * ke.emp_left / AbilityKit.EMP_LOCKOUT, r3.size.y)), EMP_UI)
 		_text(Vector2(origin.x, y - 8), "EMP'D  %.1fs  -  POWER PLAY OFFLINE" % ke.emp_left, 15, EMP_UI)
 		y -= 34.0
+	if tank.kit != null and tank.kit.id == "mirage":
+		var km := tank.kit
+		var nh := km.holo_count()
+		if nh > 0 or km.passive_left > 0.0:
+			var r4 := Rect2(Vector2(origin.x, y), Vector2(310, 10))
+			_canvas.draw_rect(r4.grow(4.0), Color(0, 0.02, 0.06, 0.6))
+			_canvas.draw_rect(r4, Color(1, 1, 1, 0.1))
+			if km.passive_left > 0.0:
+				# The real me: draining bar, flickering a touch, and a tag under the reticle.
+				var fl := 0.8 + 0.2 * sin(now * 14.0)
+				_canvas.draw_rect(Rect2(r4.position, Vector2(r4.size.x * km.passive_left / AbilityKit.REAL_ME_TIME, r4.size.y)), Color(HOLO_UI, fl))
+				_text(Vector2(origin.x, y - 8), "THE REAL ME  %.1fs   +40%% DAMAGE   +40%% SPEED" % km.passive_left, 15, HOLO_UI)
+				_text_centered(size * 0.5 + Vector2(0, 150), "THE REAL ME  %.1fs" % km.passive_left, 28, Color(0.75, 0.92, 1.0, 0.85 + 0.15 * sin(now * 5.0)))
+			else:
+				_canvas.draw_rect(Rect2(r4.position, Vector2(r4.size.x * km.active_left / MirageHologram.HOLO_LIFE, r4.size.y)), HOLO_UI)
+				_text(Vector2(origin.x, y - 8), "HOLOGRAMS  %d / 2   %.1fs" % [nh, km.active_left], 15, HOLO_UI)
+			y -= 34.0
 	if tank.clamped_left > 0.0:
 		_text(Vector2(origin.x, y), "CLAMPED  %.1fs  -  TRACKS LOCKED" % tank.clamped_left, 15, ZAP)
 	var c := size * 0.5
@@ -597,6 +632,8 @@ func _draw_health_plate(t: Tank, p: Vector2, d: float) -> void:
 	if true:
 		var fs := maxi(int(round(15.0 * scale)), 12)
 		var label := t.tag().to_upper()
+		if t is MirageHologram and t.team == tank.team:
+			label += "  (HOLO)" # your own side knows which is which; the enemy sees the plain tag
 		var w := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		var lx := p.x - w * 0.5
 		_canvas.draw_string_outline(_font, Vector2(lx, y0 - 5.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.9))

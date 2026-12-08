@@ -81,3 +81,6 @@ Banner slams and glitch ticks reuse cannon_heavy.ogg and ui_type_tick.ogg; the s
 ## Relentless (2026-12-07)
 - `emp_blast.ogg`: "lowFrequency_explosion_000" from Kenney's Sci-Fi Sounds pack (https://kenney.nl/assets/sci-fi-sounds), with "forceField_000" pitched down to 0.7x and "laserLarge_002" pitched down to 0.55x under it, plus an ffmpeg electric crackle (randomly gated white noise, band-limited 400 Hz-9 kHz, 1.3 s fade), mixed with ffmpeg, mono, -14 LUFS (2.0 s). EMP Heaven going off. CC0 + generated.
 - The Armor-piercing solutions chain gun reuses `chaingun_shot.ogg`; tanks caught in the EMP reuse `shock_zap.ogg`.
+
+## Mirage (2026-12-08)
+- No new sound files. The chain gun reuses `chaingun_shot.ogg` (pitched 0.86-0.94, one per round); hologram materialize reuses `ghost_cloak.ogg` (1.35x), the hologram shatter `ghost_decloak.ogg` (1.5x) with `shock_zap.ogg` (1.6x, quiet); The real me reuses `emp_blast.ogg` (1.7x, quiet).

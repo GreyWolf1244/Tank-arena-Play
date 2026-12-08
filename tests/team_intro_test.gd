@@ -84,6 +84,9 @@ func _plant() -> void:
 			t.kit.emp_hit(red) # EMP'D by a Relentless in the staged fight
 			if t.kit.id == "relentless_tank":
 				t.kit._aps_start(red) # a chain-gun burst in progress
+			if t.kit.id == "mirage":
+				t.kit._deploy_holos() # holograms still out from the staged fight
+				t.kit.passive_left = 5.0 # and The real me running
 		AbilityKit.marked_until[t.get_instance_id()] = Time.get_ticks_msec() / 1000.0 + 60.0
 	AbilityKit.reveal_until[0] = Time.get_ticks_msec() / 1000.0 + 60.0
 	var g: MatchState = main.game
@@ -99,8 +102,8 @@ func _plant() -> void:
 	var crew := main.get_node("Callouts") as Callouts
 	crew.say("kill")
 	crew.say("respawn")
-	print("PLANTED leaks: burning %s, marks/charge on all, kill by %s, kills %s, suppressed %d" % [
-		[red.name, main.player.name], red.name, g.kills, crew.suppressed])
+	print("PLANTED leaks: burning %s, marks/charge on all, kill by %s, kills %s, suppressed %d, holograms %d" % [
+		[red.name, main.player.name], red.name, g.kills, crew.suppressed, get_tree().get_nodes_in_group("holograms").size()])
 
 
 func _check(team: TeamIntro) -> void:
@@ -110,6 +113,9 @@ func _check(team: TeamIntro) -> void:
 		fails.append(b)
 	if not planted:
 		fails.append("leaks were never planted")
+	for h in get_tree().get_nodes_in_group("holograms"):
+		if not h.is_queued_for_deletion():
+			fails.append("Mirage hologram left: %s" % h.name)
 	if crew.said != said_before:
 		fails.append("crew chief spoke during the team intro (%d lines)" % (crew.said - said_before))
 	if crew.suppressed < 2:

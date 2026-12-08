@@ -494,8 +494,79 @@ def relentless_textures(n=1024):
     print("wrote emblem_gsl_white.png")
 
 
+def mirage_textures(n=1024):
+    """Mirage (APC light, Daniel's doc 2026-12-08, looks from his reference card): blue, white
+    and black digital-block camo. Big slanted blocks (bands on 2x + y = c, so it tiles) in
+    azure, off-white and near-black, cut across where the colour changes, axis-aligned panels
+    laid over them, a fringe of small square "digital" pixels along the block borders, a
+    charcoal shade on some black plates; rivets, chips, grime and dust like the others."""
+    r = np.random.default_rng(307)
+    ys, xs = np.mgrid[0:n, 0:n] / n
+    base = np.array([0.045, 0.048, 0.055])
+    blue = np.array([0.1, 0.42, 0.86])
+    white = np.array([0.82, 0.83, 0.85])
+    pal = [base, blue, white, np.array([0.11, 0.115, 0.125])]
+    u = (2 * xs + ys) % 1.0
+    wid = r.uniform(0.7, 1.4, 7)
+    edges = np.cumsum(wid / wid.sum()) - wid[0] / wid.sum() * 0.5
+    band = np.searchsorted(edges, u) % 7
+    seq = [1, 2, 0, 1, 2, 1, 2]
+    out = np.array(seq)[band]
+    for k in range(7):
+        c1, c2 = np.sort(r.uniform(0, 1, 2))
+        m = (band == k) & (ys > c1) & (ys < c2)
+        out[m] = (out[m] + 1 + (k % 2)) % 3
+    for k in range(16):
+        x0, y0 = r.uniform(0, 1, 2)
+        w, h = r.uniform(0.1, 0.28), r.uniform(0.08, 0.22)
+        m = (((xs - x0) % 1.0) < w) & (((ys - y0) % 1.0) < h)
+        out[m] = [2, 1, 0, 2][k % 4]
+    pan = (((xs * 8).astype(int) + (ys * 8).astype(int) * 3) % 7 == 0) & (out == 0)
+    out[pan] = 3
+    # Digital fringe: 1/64-tile squares on the block borders take a neighbour's colour.
+    cell = 16
+    oc = out[cell // 2::cell, cell // 2::cell]
+    edge = np.zeros_like(oc, dtype=bool)
+    nb = oc.copy()
+    for sh in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        rolled = np.roll(oc, sh, axis=(0, 1))
+        d = rolled != oc
+        nb = np.where(d & ~edge, rolled, nb)
+        edge |= d
+    flip = edge & (r.random(oc.shape) < 0.08)
+    newc = np.where(flip, nb, oc)
+    big = np.kron(newc, np.ones((cell, cell), dtype=int))
+    fb = np.kron(flip, np.ones((cell, cell), dtype=bool))
+    out = np.where(fb, big, out)
+    col = np.zeros((n, n, 3))
+    for i, c in enumerate(pal):
+        col[out == i] = c
+    painted = ((out == 1) | (out == 2))[..., None]
+    seam = panel_height(n)
+    col *= (0.72 + 0.28 * seam)[..., None]
+    rv = ((xs * 32) % 1.0 - 0.5) ** 2 + ((ys * 32) % 1.0 - 0.5) ** 2 < 0.012
+    rv &= value_noise(n, 32, 320) > 0.5
+    col[rv & painted[..., 0]] *= 0.6
+    col[rv & ~painted[..., 0]] += 0.07
+    chip_n = value_noise(n, 90, 321) * 0.55 + value_noise(n, 300, 322) * 0.45
+    chips = np.clip((chip_n - 0.83) / 0.04, 0, 1)[..., None]
+    col = np.where(painted, col * (1 - chips * 0.7) + base * chips * 0.7, col)
+    scuff = np.clip((value_noise(n, 300, 323) - 0.72) / 0.08, 0, 1)[..., None]
+    col = np.where(painted, col, col + scuff * 0.05)
+    speck = value_noise(n, 400, 324) > 0.968
+    col[speck] = col[speck] * 0.5 + np.array([0.45, 0.25, 0.1]) * 0.5
+    grime = fbm(n, 325)
+    dust = np.clip((value_noise(n, 12, 326) - 0.45) * 2.0, 0, 1)[..., None]
+    col = col * (0.82 + 0.24 * grime)[..., None]
+    col = col * (1 - dust * 0.12) + np.array([0.4, 0.38, 0.38]) * dust * 0.12
+    save(col, "camo_mirage.jpg")
+
+
 if __name__ == "__main__":
     import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "mirage":
+        mirage_textures()
+        sys.exit(0)
     if len(sys.argv) > 1 and sys.argv[1] == "relentless":
         relentless_textures()
         sys.exit(0)

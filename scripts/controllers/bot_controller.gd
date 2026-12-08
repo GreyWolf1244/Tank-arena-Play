@@ -77,10 +77,15 @@ var _blind_t := 0.0
 var _blind_at := Vector3.INF
 var _flank_goal := Vector3.INF ## Ghost: where we're sneaking to under the cloak
 var _reveal_ok := false ## Ghost: cloaked and in place behind a target: fire (and decloak)
+## Driving a Mirage hologram (personality "holo", Hark's picks): nothing to lose, so it never
+## retreats or hides; it fake-pushes first (MirageHologram.push_point, fanned out to its own
+## side), then fights like a light tank that only pushes and strafes.
+var _holo: MirageHologram
 
 
 func _ready() -> void:
 	_rng.randomize()
+	_holo = tank as MirageHologram
 	match tank.data.role.to_lower():
 		"sniper":
 			_preferred_range = 85.0
@@ -188,7 +193,7 @@ func _decide() -> void:
 	elif foe != null and (not foe.alive or _foe_t <= 0.0):
 		foe = null
 	var hp_frac := float(tank.hp) / float(tank.data.max_hp)
-	if hp_frac < RETREAT_HP and _retreat_t < 10.0 and (foe != null or state == State.RETREAT):
+	if _holo == null and hp_frac < RETREAT_HP and _retreat_t < 10.0 and (foe != null or state == State.RETREAT):
 		if state != State.RETREAT:
 			_cover = Vector3.INF
 		state = State.RETREAT
@@ -232,6 +237,13 @@ func _pick_target() -> Tank:
 ## so the bot doesn't dither.
 func _pick_tactic(hp_frac: float) -> void:
 	var prev := tactic
+	if _holo != null:
+		# Fake push: close in on them, then circle at fighting range.
+		var d := tank.global_position.distance_to(foe.global_position)
+		tactic = Tactic.PUSH if d > _preferred_range * 1.1 else Tactic.STRAFE
+		if tactic != prev:
+			_tactic_t = 0.0
+		return
 	var mag := tank.data.magazine_size > 1
 	var long_reload := tank.clip_reloading or (not mag and tank.reload_left > 0.9)
 	var ready_soon := not tank.clip_reloading and tank.reload_left < 0.5
@@ -315,7 +327,7 @@ func _support_buddy() -> Tank:
 	var best_d := INF
 	for n in get_tree().get_nodes_in_group("tanks"):
 		var t := n as Tank
-		if t == tank or not t.alive or t.team != tank.team:
+		if t == tank or not t.alive or t.team != tank.team or t is MirageHologram:
 			continue
 		var d := tank.global_position.distance_to(t.global_position)
 		if d < best_d:
@@ -347,6 +359,14 @@ func _move(delta: float) -> void:
 		return
 	if _cloak_run(delta):
 		return
+	if _holo != null and state != State.FIGHT and _holo.push_point != Vector3.INF:
+		# Fake push: out to its own side and forward first, then the usual plan.
+		if _flat(tank.global_position).distance_to(_holo.push_point) < 8.0:
+			_holo.push_point = Vector3.INF
+		else:
+			_go(_holo.push_point, 1.0)
+			_check_stuck(delta)
+			return
 	match state:
 		State.CAPTURE:
 			if game != null and game.is_tdm():
@@ -705,6 +725,12 @@ func _want_ability() -> bool:
 				if e.kit != null and (e.kit.pp_active() or e.kit.is_ready()):
 					return true
 			return n >= 2
+		"mirage":
+			# Holographic Copies (Hark's pick): in a fight with a target in range (the copies
+			# split the enemy's fire), or hurt with an enemy about (cover to slip away under).
+			if target != null and d < 110.0:
+				return true
+			return hp_frac < 0.5 and foe != null
 		"pulse":
 			# Only when the pulse would really help: 400+ HP of healing to hand out, or a
 			# teammate in range is in trouble.
@@ -776,7 +802,7 @@ func _heal_run(delta: float) -> bool:
 	var best_s := INF
 	for n in get_tree().get_nodes_in_group("tanks"):
 		var t := n as Tank
-		if t == tank or not t.alive or t.team != tank.team:
+		if t == tank or not t.alive or t.team != tank.team or t is MirageHologram:
 			continue
 		var missing := t.data.max_hp - t.hp
 		var d := tank.global_position.distance_to(t.global_position)

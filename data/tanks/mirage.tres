@@ -1,0 +1,46 @@
+[gd_resource type="Resource" script_class="TankData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/tank/tank_data.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+display_name = "Mirage"
+role = "Light"
+tier = "epic"
+quote = "Doin’ what I do best… making the enemy team REGRET joining!"
+hull_size = Vector3(3.9, 1.1, 7.4)
+turret_size = Vector3(2.9, 0.78, 3.8)
+turret_offset_z = 0.35
+barrel_length = 5.0
+barrel_radius = 0.11
+body_color = Color(0.1, 0.42, 0.86, 1)
+model = "mirage"
+gun_pivot = Vector3(0, 0.42, -1.45)
+max_hp = 1600
+forward_speed = 16.67
+reverse_speed = 9.0
+acceleration = 22.0
+hull_turn_rate = 70.0
+turret_traverse = 72.0
+gun_elevation = 18.0
+gun_depression = 9.0
+reload_time = 0.3
+magazine_size = 15
+clip_reload = 5.0
+shell_damage = 90
+shell_penetration = 165.0
+shell_caliber = 40.0
+shell_speed = 400.0
+base_dispersion = 0.42
+aim_time = 1.1
+move_bloom = 1.1
+traverse_bloom = 0.8
+armor_hull_front = 70.0
+armor_hull_lower = 55.0
+armor_hull_side = 40.0
+armor_hull_rear = 25.0
+armor_hull_roof = 20.0
+armor_turret_front = 90.0
+armor_turret_side = 55.0
+armor_turret_rear = 35.0
+armor_turret_roof = 20.0

@@ -13,6 +13,7 @@ var heals := {"pulse_hits": 0, "pulse_hp": 0, "drone_hp": 0} ## Pulse: allies he
 var vehement := {"mine_hits": 0, "mine_dmg": 0, "overcharged_pens": 0} ## Vehement: mine damage, overcharged penetrations
 var enforcer := {"shocks": 0, "clamped": 0, "electric_pens": 0} ## Enforcer: shocks set off, clamps latched, damaging charged rounds
 var relentless := {"emps": 0, "caught": 0, "stopped": 0, "aps_hits": 0} ## Relentless: EMPs fired, enemies caught, Power Plays stopped, chain-gun hits
+var mirage := {"deploys": 0, "holo_shots": 0, "fake_hits": 0, "shot_at_holos": 0, "holos_shot_down": 0, "timed_out": 0, "real_me": 0} ## Mirage
 var last_pos := {}
 var still := {}
 
@@ -41,6 +42,25 @@ func _ready() -> void:
 			relentless.stopped += 1)
 	Events.shell_hit.connect(func(i): if i.get("source", "") == "aps" and i.target != null: relentless.aps_hits += 1)
 	Events.tank_clamped.connect(func(_t, _by): enforcer.clamped += 1)
+	Events.ability_used.connect(func(_t, n):
+		if n == "Holographic Copies":
+			mirage.deploys += 1
+		elif n == "The real me":
+			mirage.real_me += 1)
+	Events.shot_fired.connect(func(t): if t is MirageHologram: mirage.holo_shots += 1)
+	Events.shell_hit.connect(func(i):
+		if i.get("fake", false) and i.target is Tank:
+			mirage.fake_hits += 1
+		if i.target is MirageHologram and not i.get("fake", false):
+			mirage.shot_at_holos += 1)
+	get_tree().node_added.connect(func(n: Node) -> void:
+		if n is MirageHologram:
+			(n as MirageHologram).tree_exiting.connect(func() -> void:
+				var h := n as MirageHologram
+				if h.gone_why == "shot":
+					mirage.holos_shot_down += 1
+				elif h.gone_why == "time":
+					mirage.timed_out += 1))
 	Events.shell_hit.connect(func(i): if i.get("electric", false) and i.damage > 0: enforcer.electric_pens += 1)
 	Events.tank_healed.connect(func(t, amount, healer):
 		if healer == t:
@@ -100,5 +120,5 @@ func _physics_process(_delta: float) -> void:
 				for k in tk.kit.cloak_breaks:
 					ghost[k] = int(ghost.get(k, 0)) + int(tk.kit.cloak_breaks[k])
 		print("GHOST cloaks ended by: ", ghost)
-		print("SIM DONE over=", g.over, " winner=", g.winner, " abilities=", abilities, " heals=", heals, " vehement=", vehement, " burn_dmg=", Burn.total_damage, " enforcer=", enforcer, " clamps fired/latched=%d/%d" % [TreadClamp.fired, TreadClamp.latched], " relentless=", relentless)
+		print("SIM DONE over=", g.over, " winner=", g.winner, " abilities=", abilities, " heals=", heals, " vehement=", vehement, " burn_dmg=", Burn.total_damage, " enforcer=", enforcer, " clamps fired/latched=%d/%d" % [TreadClamp.fired, TreadClamp.latched], " relentless=", relentless, " mirage=", mirage)
 		get_tree().quit()
