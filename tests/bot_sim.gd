@@ -11,6 +11,7 @@ var hits := 0
 var abilities := {}
 var heals := {"pulse_hits": 0, "pulse_hp": 0, "drone_hp": 0} ## Pulse: allies healed by the pulse, HP from pulses and drones
 var vehement := {"mine_hits": 0, "mine_dmg": 0, "overcharged_pens": 0} ## Vehement: mine damage, overcharged penetrations
+var enforcer := {"shocks": 0, "clamped": 0, "electric_pens": 0} ## Enforcer: shocks set off, clamps latched, damaging charged rounds
 var last_pos := {}
 var still := {}
 
@@ -31,6 +32,9 @@ func _ready() -> void:
 			vehement.mine_dmg += i.damage
 		elif i.get("overcharged", false) and i.result == ArmorMath.Result.PENETRATION:
 			vehement.overcharged_pens += 1)
+	Events.tank_shocked.connect(func(_t, _by): enforcer.shocks += 1)
+	Events.tank_clamped.connect(func(_t, _by): enforcer.clamped += 1)
+	Events.shell_hit.connect(func(i): if i.get("electric", false) and i.damage > 0: enforcer.electric_pens += 1)
 	Events.tank_healed.connect(func(t, amount, healer):
 		if healer == t:
 			heals.drone_hp += amount
@@ -45,7 +49,9 @@ func _physics_process(_delta: float) -> void:
 	if frame % 60 == 0:
 		for t in get_tree().get_nodes_in_group("tanks"):
 			var p: Vector3 = t.global_position
-			if last_pos.has(t) and t.alive and p.distance_to(last_pos[t]) < 0.3:
+			if t.is_immobilized():
+				still[t] = 0 # clamped or shocked by an Enforcer: held still on purpose, not parked
+			elif last_pos.has(t) and t.alive and p.distance_to(last_pos[t]) < 0.3:
 				still[t] = still.get(t, 0) + 1
 				var bt := t.get_node_or_null("Bot") as BotController
 				if OS.get_environment("PARK_DEBUG") != "" and bt != null and still[t] >= 2:
@@ -80,5 +86,5 @@ func _physics_process(_delta: float) -> void:
 		print("t=%ds score=%d-%d kills=%d-%d capture=%.2f owner=%d shots=%d hits=%d states=%s parked=%d %s stuck=%s" % [
 			frame / 60, g.score[0], g.score[1], g.kills[0], g.kills[1], g.capture, g.zone_owner, shots, hits, states, parked, parked_names, stuck])
 	if frame >= SIM_SECONDS * 60 or g.over:
-		print("SIM DONE over=", g.over, " winner=", g.winner, " abilities=", abilities, " heals=", heals, " vehement=", vehement, " burn_dmg=", Burn.total_damage)
+		print("SIM DONE over=", g.over, " winner=", g.winner, " abilities=", abilities, " heals=", heals, " vehement=", vehement, " burn_dmg=", Burn.total_damage, " enforcer=", enforcer, " clamps fired/latched=%d/%d" % [TreadClamp.fired, TreadClamp.latched])
 		get_tree().quit()

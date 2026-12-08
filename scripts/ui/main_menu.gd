@@ -6,6 +6,7 @@ extends Control
 const CYAN := Color(0.3, 0.9, 1.0)
 const PANEL := Color(0.08, 0.11, 0.18, 0.92)
 const TANK_BLURB := {
+	"enforcer": "Medium, 1600 HP, 200 damage, 2 s reload.  Going somewhere?: charges over time and faster with hits; F fires a tread clamp that latches onto an enemy tank and locks its tracks for 5 s (it can still aim and shoot). Miss and you keep 30% of the charge.  Oh. You thought.: every time you're hit, your shots for the next 4 s carry Electric Charge: 40 a hit, and at 100 the target is shocked for 3 s (no moving, turning or firing) and loses 30% of its Power Play charge.",
 	"vehement": "Heavy, 2000 HP, 600 damage, 8 s reload.  Go boom: after 2 hits, F lobs a sticky mine that clamps onto a wall, the floor or an enemy tank (and rides along), then blows 1 s later: 400 damage around it.  Overcharge: every hit charges your next round: it can't be stopped by armour (ricochets still bounce) and sets the target on fire, 5% of its max HP a second for 5 s.",
 	"pulse": "Support, 1400 HP.  And the backup has arrived: charges over time and faster with hits; F raises the two canisters, they spin up and slam down, and a healing pulse gives every ally within 28 m up to 500 HP.  The backup has backup: below 50% HP a repair drone flies out and heals you 45 HP a second for 6 s (10 s cooldown after it leaves).",
 	"duo": "Striker, 1600 HP.  Death from the sky: after 10 hits, F calls in the Skyguard attack helicopter: it strafes every enemy on a flyby, then hoses one with its machine gun for 4 s and flies out.  You can't hide: every hit marks that enemy for 1 s on your whole team's screens, and marked enemies take 1.5x from the Skyguard.",
@@ -29,6 +30,16 @@ var _mode_name: Label
 var _mode_desc: Label
 var _tag_button: Button
 var _tag_popup: Control
+var _credits_label: Label
+var _credits_plus: Label
+var _credits_icon: TextureRect
+var _cred_from := 0 ## garage counter ticks from here to the saved total after a match
+var _cred_to := 0
+var _cred_t := -1.0
+var _cred_tick: AudioStreamPlayer
+var _cred_last := -1
+const CRED_WAIT := 1.1 ## s after the garage appears (the loading screen slides off first)
+const CRED_COUNT := 1.3
 
 ## Stat bars: label, getter, and whether lower is better. Bars are scaled to the best tank.
 const STATS: Array = [
@@ -101,11 +112,15 @@ func _build() -> void:
 	list.add_theme_constant_override("separation", (5 if packed else 7) if crowded else 10)
 	add_child(list)
 	list.add_child(_heading("YOUR TANKS"))
+	var dense := _tanks.size() >= 9 # nine and up: one line per card (name - role)
+	if dense:
+		list.add_theme_constant_override("separation", 5)
 	for i in _tanks.size():
 		var d := _tanks[i]
-		var b := _card_button("%s\n%s" % [d.display_name.to_upper(), d.role], d.body_color, Vector2(270, (50 if packed else 56) if crowded else 66))
+		var label := ("%s   %s" % [d.display_name.to_upper(), d.role]) if dense else "%s\n%s" % [d.display_name.to_upper(), d.role]
+		var b := _card_button(label, d.body_color, Vector2(270, 40 if dense else ((50 if packed else 56) if crowded else 66)))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.add_theme_font_size_override("font_size", 18)
+		b.add_theme_font_size_override("font_size", 16 if dense else 18)
 		b.pressed.connect(_select_tank.bind(i))
 		list.add_child(b)
 		_tank_buttons.append(b)
@@ -115,6 +130,8 @@ func _build() -> void:
 	soon.disabled = true
 	soon.modulate = Color(1, 1, 1, 0.45)
 	list.add_child(soon)
+
+	_build_credits()
 
 	# Tank info panel, top right.
 	var info := PanelContainer.new()
@@ -286,6 +303,100 @@ func _bar_box(c: Color) -> StyleBoxFlat:
 	s.bg_color = c
 	s.set_corner_radius_all(4)
 	return s
+
+
+## GSL Credits counter, top right next to the tank info panel: the coin and the total. After a
+## match it starts at the old total and ticks up to the new one, with a "+N" that fades out.
+func _build_credits() -> void:
+	var box := PanelContainer.new()
+	var st := _box(Color(0.05, 0.05, 0.07, 0.9), Color(1.0, 0.76, 0.2, 0.75), 2)
+	st.content_margin_left = 10
+	st.content_margin_right = 18
+	st.content_margin_top = 6
+	st.content_margin_bottom = 6
+	box.add_theme_stylebox_override("panel", st)
+	box.anchor_left = 1.0
+	box.anchor_right = 1.0
+	box.offset_right = -516
+	box.offset_left = -716
+	box.offset_top = 32
+	box.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	box.tooltip_text = "GSL Credits: earned after every match"
+	add_child(box)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	box.add_child(row)
+	_credits_icon = TextureRect.new()
+	_credits_icon.texture = preload("res://textures/ui/gsl_credit.png")
+	_credits_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_credits_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_credits_icon.custom_minimum_size = Vector2(40, 40)
+	_credits_icon.pivot_offset = Vector2(20, 20)
+	row.add_child(_credits_icon)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", -4)
+	row.add_child(col)
+	_credits_label = Label.new()
+	_credits_label.add_theme_font_size_override("font_size", 24)
+	_credits_label.add_theme_color_override("font_color", Color(1.0, 0.84, 0.32))
+	col.add_child(_credits_label)
+	var cap := Label.new()
+	cap.text = "GSL CREDITS"
+	cap.add_theme_font_size_override("font_size", 12)
+	cap.add_theme_color_override("font_color", Color(1, 1, 1, 0.6))
+	col.add_child(cap)
+	_credits_plus = Label.new()
+	_credits_plus.add_theme_font_size_override("font_size", 20)
+	_credits_plus.add_theme_color_override("font_color", Color(1.0, 0.84, 0.32))
+	_credits_plus.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	_credits_plus.add_theme_constant_override("outline_size", 6)
+	_credits_plus.anchor_left = 1.0
+	_credits_plus.anchor_right = 1.0
+	_credits_plus.offset_left = -700
+	_credits_plus.offset_right = -520
+	_credits_plus.offset_top = 84
+	_credits_plus.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_credits_plus.modulate.a = 0.0
+	_credits_plus.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_credits_plus)
+	_cred_to = Credits.total()
+	_cred_from = maxi(_cred_to - Credits.pending_tick, 0)
+	if Credits.pending_tick > 0:
+		_credits_plus.text = "+%s" % Credits.fmt(Credits.pending_tick)
+		_cred_t = 0.0
+		Credits.pending_tick = 0
+		_cred_tick = AudioStreamPlayer.new()
+		_cred_tick.stream = preload("res://audio/ui_type_tick.ogg")
+		_cred_tick.volume_db = -16.0
+		_cred_tick.max_polyphony = 3
+		add_child(_cred_tick)
+	_credits_label.text = Credits.fmt(_cred_from)
+
+
+func _process(delta: float) -> void:
+	if _cred_t < 0.0:
+		return
+	_cred_t += delta
+	var ct := _cred_t - CRED_WAIT
+	if ct < 0.0:
+		return
+	_credits_plus.modulate.a = clampf(ct / 0.2, 0.0, 1.0) * clampf((CRED_COUNT + 1.6 - ct) / 0.5, 0.0, 1.0)
+	_credits_plus.offset_top = 84.0 - 10.0 * clampf(ct / (CRED_COUNT + 1.6), 0.0, 1.0)
+	var k := clampf(ct / CRED_COUNT, 0.0, 1.0)
+	var n := int(round(lerpf(_cred_from, _cred_to, 1.0 - pow(1.0 - k, 2.2))))
+	if n != _cred_last:
+		if _cred_last >= 0 and _cred_tick != null and (n / 5) != (_cred_last / 5):
+			_cred_tick.pitch_scale = 0.9 + 0.5 * k
+			_cred_tick.play()
+		_cred_last = n
+		_credits_label.text = Credits.fmt(n)
+	# The coin pops when the count lands.
+	var pop := 1.0 + 0.25 * exp(-maxf(ct - CRED_COUNT, 0.0) * 7.0) * float(k >= 1.0)
+	_credits_icon.scale = Vector2.ONE * pop
+	if ct > CRED_COUNT + 2.2:
+		_cred_t = -1.0
+		_credits_plus.modulate.a = 0.0
+		_credits_icon.scale = Vector2.ONE
 
 
 func _heading(text: String) -> Label:

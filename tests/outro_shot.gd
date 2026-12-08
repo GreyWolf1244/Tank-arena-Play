@@ -13,6 +13,8 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	GameConfig.show_loading = false
 	get_tree().root.add_child.call_deferred(load("res://tests/return_watch.gd").new())
+	if OS.get_environment("TANK") != "":
+		GameConfig.tank_path = "res://data/tanks/%s.tres" % OS.get_environment("TANK")
 	if OS.get_environment("MODE") == "tdm":
 		GameConfig.mode = GameConfig.MODE_TDM
 	main = load("res://scenes/main.tscn").instantiate()
@@ -36,7 +38,7 @@ func _process(_d: float) -> void:
 		if crew != null:
 			crew.spoke.connect(func(cat, len): print("VOICE %s (%.2f s) frame=%d outro=%s music_bus=%.1f dB" % [cat, len, frame, main.has_node("Outro"), Music.bus_db()]))
 	if frame == 5:
-		g.stats[main.player] = {"kills": 7, "zone": 24.0}
+		g.stats[main.player] = {"kills": 7, "zone": 24.0, "damage": 2840, "assists": 3}
 		if OS.get_environment("LOSE") == "1":
 			g.score[1] = 100.0
 		else:

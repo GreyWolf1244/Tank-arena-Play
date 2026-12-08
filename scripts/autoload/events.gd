@@ -11,3 +11,9 @@ signal ability_used(tank: Node, ability_name: String)
 signal tank_healed(tank: Node, amount: int, healer: Node)
 ## Something blew up (missiles, mines, crashing aircraft; power ~0.3 small .. 1 huge). The player camera shakes by distance.
 signal explosion(pos: Vector3, power: float)
+## Enforcer's tread clamp latched on `tank` (by = the Enforcer).
+signal tank_clamped(tank: Node, by: Node)
+## Electric Charge reached 100 on `tank`: it's shocked (stunned) for 3 s.
+signal tank_shocked(tank: Node, by: Node)
+## A tank lost HP to `attacker` (gun, missiles, mines, burn...). amount = HP actually taken.
+signal tank_damaged(tank: Node, amount: int, attacker: Node)

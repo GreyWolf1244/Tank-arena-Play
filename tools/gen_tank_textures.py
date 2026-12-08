@@ -17,7 +17,7 @@ from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "textures", "tanks")
 os.makedirs(OUT, exist_ok=True)
-NUMBERS = ["07", "03", "12", "21", "44", "05", "09", "17", "33", "88", "02", "11", "26", "39", "51", "01"]  # 01 = Commander (index 15)
+NUMBERS = ["07", "03", "12", "21", "44", "05", "09", "17", "33", "88", "02", "11", "26", "39", "04", "01"]  # 01 = Commander (index 15), 04 = Enforcer (index 14, was 51)
 
 
 def value_noise(n, cells, seed):
@@ -331,10 +331,56 @@ def vehement_textures(n=1024):
     save(col, "camo_vehement.jpg")
 
 
+def enforcer_textures(n=1024):
+    """Enforcer (medium, Daniel's card 2026-12-07): black/charcoal armour with big angular white
+    panels, and bold blue diagonal stripes running across the white (some cross onto the dark),
+    chipped and dirty like the others. Also the yellow-black hazard stripes for its front rams."""
+    ys, xs = np.mgrid[0:n, 0:n] / n
+    base = np.array([0.075, 0.078, 0.085])
+    col = np.broadcast_to(base, (n, n, 3)).copy()
+    region = camo_cells(n, seed=113)
+    white = region == 1  # one cell class: about 40% of the armour is white
+    col[white] = np.array([0.86, 0.865, 0.86])
+    u = (xs + ys) % 1.0  # tileable diagonal (whole periods on both axes)
+    blue = ((u > 0.08) & (u < 0.2)) | ((u > 0.24) & (u < 0.27)) | ((u > 0.58) & (u < 0.68))
+    deep = np.array([0.06, 0.27, 0.9])
+    col[white & blue] = deep
+    # A thinner stripe that carries on across some dark panels, like the card's hull side.
+    blue2 = (u > 0.71) & (u < 0.74) & (region == 2)
+    col[blue2] = deep * 0.9
+    painted = (white | blue2)[..., None]
+    seam = panel_height(n)
+    col *= (0.72 + 0.28 * seam)[..., None]
+    chip_n = value_noise(n, 90, 141) * 0.55 + value_noise(n, 300, 142) * 0.45
+    chips = np.clip((chip_n - 0.79) / 0.04, 0, 1)[..., None]
+    col = np.where(painted, col * (1 - chips * 0.7) + base * chips * 0.7, col)
+    scuff = np.clip((value_noise(n, 300, 143) - 0.72) / 0.08, 0, 1)[..., None]
+    col = np.where(painted, col, col + scuff * 0.05)
+    # Bolt heads / rust specks on the white (the card's little orange dots).
+    speck = (value_noise(n, 400, 150) > 0.93) & white
+    col[speck] = col[speck] * 0.5 + np.array([0.45, 0.25, 0.1]) * 0.5
+    grime = fbm(n, 150)
+    dust = np.clip((value_noise(n, 12, 160) - 0.45) * 2.0, 0, 1)[..., None]
+    col = col * (0.8 + 0.28 * grime)[..., None]
+    col = col * (1 - dust * 0.18) + np.array([0.4, 0.37, 0.33]) * dust * 0.18
+    save(col, "camo_enforcer.jpg")
+    # Hazard stripes: 45 degree yellow / black bands (triplanar on the ram blocks).
+    m = 256
+    ys, xs = np.mgrid[0:m, 0:m] / m
+    band = ((xs + ys) * 4.0) % 1.0 < 0.5
+    hz = np.where(band[..., None], np.array([0.95, 0.72, 0.05]), np.array([0.06, 0.06, 0.06]))
+    hz = hz * (0.82 + 0.2 * fbm(m, 170, ((8, 0.5), (32, 0.3), (64, 0.2))))[..., None]
+    save(hz, "hazard.jpg")
+
+
 if __name__ == "__main__":
     import sys
     if len(sys.argv) > 1 and sys.argv[1] == "vehement":
         vehement_textures()
+        sys.exit(0)
+    if len(sys.argv) > 1 and sys.argv[1] == "enforcer":
+        enforcer_textures()
+        numbers()
         sys.exit(0)
     if len(sys.argv) > 1 and sys.argv[1] == "pulse":
         pulse_textures()

@@ -27,14 +27,38 @@ var in_zone: Array[int] = [0, 0]
 var over := false
 var winner := -1
 var kill_feed: Array[Dictionary] = [] ## {killer, victim, killer_team, victim_team, time}
-## Per-tank numbers for the MVP: Tank -> {kills, zone} (zone = seconds alive in the zone).
+## Per-tank numbers for the MVP and GSL Credits: Tank -> {kills, zone, damage, assists}
+## (zone = seconds alive in the zone, damage = HP taken off enemy tanks).
 var stats := {}
+## GSL Credits paid for this match (Credits.award); empty until the match is paid out.
+var credits_result := {}
+## Who hurt whom lately, for assists: victim -> {attacker: engine-clock second}.
+var _dmg_log := {}
 ## The end-of-match cinematic takes over the exit; tests without it go back after a delay.
 var auto_restart := true
 
 
 func _ready() -> void:
 	Events.tank_destroyed.connect(_on_destroyed)
+	Events.tank_damaged.connect(_on_damaged)
+
+
+func _on_damaged(victim: Node, amount: int, attacker: Node) -> void:
+	if over or victim == null or attacker == null or not is_instance_valid(attacker) or not (attacker is Tank):
+		return
+	if attacker.team == victim.team:
+		return
+	_stat(attacker).damage += amount
+	if not _dmg_log.has(victim):
+		_dmg_log[victim] = {}
+	_dmg_log[victim][attacker] = Time.get_ticks_msec() / 1000.0
+
+
+## Stats and assist memory back to nothing (MatchReset).
+func clear_tracking() -> void:
+	stats.clear()
+	_dmg_log.clear()
+	credits_result = {}
 
 
 func _physics_process(delta: float) -> void:
@@ -85,6 +109,14 @@ func _on_destroyed(victim: Node, killer: Node) -> void:
 	if kt >= 0 and kt != vt:
 		kills[kt] += 1
 		_stat(killer).kills += 1
+	# Assists: everyone else on the killing side who hurt it in the last ASSIST_WINDOW s.
+	var hurt: Dictionary = _dmg_log.get(victim, {})
+	var now := Time.get_ticks_msec() / 1000.0
+	for a in hurt: # untyped: an attacker may have been freed
+		if is_instance_valid(a) and a != killer and a.team != vt and now - float(hurt[a]) <= Credits.ASSIST_WINDOW:
+			_stat(a).assists += 1
+	_dmg_log.erase(victim)
+	if kt >= 0 and kt != vt:
 		score[kt] += 1.0 if mode == GameConfig.MODE_TDM else KILL_POINTS
 	kill_feed.append({
 		"killer": _tag(killer) if kt >= 0 else "", "victim": _tag(victim),
@@ -118,8 +150,13 @@ func _tag(t: Node) -> String:
 
 func _stat(t: Node) -> Dictionary:
 	if not stats.has(t):
-		stats[t] = {"kills": 0, "zone": 0.0}
+		stats[t] = {"kills": 0, "zone": 0.0, "damage": 0, "assists": 0}
 	return stats[t]
+
+
+## A tank's numbers (zeros if it has none yet).
+func stat_of(t: Node) -> Dictionary:
+	return stats.get(t, {"kills": 0, "zone": 0.0, "damage": 0, "assists": 0})
 
 
 ## A tank's MVP score: kills in deathmatch; in zone control kills are worth KILL_POINTS and

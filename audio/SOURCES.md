@@ -67,3 +67,9 @@ Generated in ElevenLabs by Daniel ("Tank Commander - Female" voice) and supplied
 | voice/narrator_team.ogg | Narrator in the buildup: "Let's meet the contestants!" (transcribed with faster-whisper small.en); music ducks under it (Music.duck) | ElevenLabs clip ("Sports Narrator" voice, generated 2026-12-07 20:46) supplied by Daniel | Daniel-supplied (ElevenLabs output) |
 
 Banner slams and glitch ticks reuse cannon_heavy.ogg and ui_type_tick.ogg; the smoke burst reuses mine_blast.ogg and missile_launch.ogg (all listed above).
+
+## Enforcer (2026-12-07)
+- `clamp_fire.ogg`: "laserLarge_001" from Kenney's Sci-Fi Sounds pack (https://kenney.nl/assets/sci-fi-sounds), mono, -14 LUFS. The tread clamp leaving the gun (played at pitch 0.85). CC0.
+- `clamp_latch.ogg`: "impactMetal_003" with "forceField_003" 7 dB under it, both from the same Kenney pack, mixed with ffmpeg, mono, -14 LUFS. The clamp latching onto a tank's tracks. CC0.
+- `shock_zap.ogg`: an electric crackle made with ffmpeg (random-gated noise bursts plus a 110 Hz sawtooth buzz, band-limited 300 Hz-9 kHz, 0.95 s decay; no outside source) layered with "forceField_001" from the same Kenney pack (pitched up 1.25x, -6 dB), mono, -14 LUFS. A tank getting shocked by Electric Charge. CC0 + generated.
+- GSL Credits count-ups (end of match, garage counter) reuse ui_type_tick.ogg.

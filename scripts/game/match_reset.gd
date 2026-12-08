@@ -8,7 +8,9 @@ extends RefCounted
 ##    AbilityKit.reset_all() (charge, marks, Duo/Ripoff/Vehement/Pulse counters, buffs, Overcharge)
 ##  - static marks: AbilityKit.marked_until (You can't hide) and reveal_until (Ripoff)
 ##  - things in the world: shells, missiles, guided missiles, drones, repair drones, Skyguards,
-##    sticky mines, Burn fire, flares, floating combat text
+##    sticky mines, Burn fire, flares, tread clamps (flying or latched), electric arcs,
+##    floating combat text
+##  - Enforcer statuses on every tank: clamp, Electric Charge buildup, shock (Tank.clear_status)
 ##  - MatchState: clock, score, kills, zone, kill feed, per-tank stats (MVP)
 ##  - crew chief (Callouts): no line playing, cooldowns and one-offs cleared
 ##  - HUD damage ghosts / flashes, player camera shake and kick
@@ -18,7 +20,8 @@ extends RefCounted
 ## Node types that only exist because of play and must not survive a reset.
 static func is_play_leftover(n: Node) -> bool:
 	return n is Shell or n is Missile or n is GuidedMissile or n is Drone or n is RepairDrone \
-		or n is Skyguard or n is StickyMine or n is Burn or n is PowerPlayFx.Flare
+		or n is Skyguard or n is StickyMine or n is Burn or n is PowerPlayFx.Flare \
+		or n is TreadClamp or n is ElectricArcs
 
 
 static func reset(main: Node) -> void:
@@ -53,7 +56,7 @@ static func reset(main: Node) -> void:
 		g.contested = false
 		g.in_zone = [0, 0]
 		g.kill_feed.clear()
-		g.stats.clear()
+		g.clear_tracking()
 		g.over = false
 		g.winner = -1
 	var crew := main.get_node_or_null("Callouts") as Callouts
@@ -103,6 +106,8 @@ static func audit(main: Node, check_visible := true) -> PackedStringArray:
 			bad.append("%s marked" % t.name)
 		if t.kit != null and not t.kit.is_fresh():
 			bad.append("%s kit not fresh (charge %.2f marks %d overcharged %s)" % [t.name, t.kit.charge, t.kit.marks, t.kit.overcharged])
+		if t.clamped_left > 0.0 or t.shock > 0.0 or t.stunned_left > 0.0:
+			bad.append("%s status clamp %.1f shock %.0f stun %.1f" % [t.name, t.clamped_left, t.shock, t.stunned_left])
 		if t.invulnerable:
 			bad.append("%s invulnerable" % t.name)
 		if check_visible and not t.visible:

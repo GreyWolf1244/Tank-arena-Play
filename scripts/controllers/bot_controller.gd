@@ -515,7 +515,7 @@ func _park_watchdog(delta: float) -> void:
 		return
 	var p := _flat(tank.global_position)
 	if _wd_pos != Vector3.INF and p.distance_to(_wd_pos) < 0.8 and _reverse_t <= 0.2 \
-			and not (tank.kit != null and tank.kit.is_guiding()):
+			and not (tank.kit != null and tank.kit.is_guiding()) and not tank.is_immobilized():
 		_wd_flip = -_wd_flip
 		_reverse_dir = -1.0 if _wd_flip > 0.0 else 1.0
 		_reverse_t = _rng.randf_range(1.2, 1.6)
@@ -525,6 +525,9 @@ func _park_watchdog(delta: float) -> void:
 
 
 func _check_stuck(delta: float) -> void:
+	if tank.is_immobilized():
+		_stuck_t = 0.0 # clamped or shocked: not stuck on anything, just wait it out
+		return
 	var it := tank.intent
 	if absf(it.throttle) > 0.3 and absf(tank.current_speed) < 1.0:
 		_stuck_t += delta
@@ -640,6 +643,14 @@ func _want_ability() -> bool:
 			# Lob the sticky mine at whoever we're fighting when it can reach them; it sticks
 			# and the 8 m blast catches them even if it lands short.
 			return target != null and d < 85.0
+		"enforcer":
+			# Clamp whoever we're fighting when it's in range and not already clamped; best on
+			# a tank that's moving (pinning a flanker or a runner) or close.
+			if target == null or d > TreadClamp.RANGE * 0.8 or target.is_immobilized():
+				return false
+			if not _has_los(tank.get_muzzle_position(), target.get_center()):
+				return false
+			return target.velocity.length() > 2.0 or d < 45.0
 		"pulse":
 			# Only when the pulse would really help: 400+ HP of healing to hand out, or a
 			# teammate in range is in trouble.

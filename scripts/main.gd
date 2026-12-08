@@ -179,6 +179,8 @@ func _setup_ui() -> void:
 ## The end-of-match cinematic (scripts/intro/end_cinematic.gd) takes it from here and hands
 ## over to the loading screen back to the garage. OUTRO=0 keeps the old 9 s results screen.
 func _on_match_ended(_winner: int) -> void:
+	# GSL Credits: paid once, right as the match ends (the outro and the results show them).
+	Credits.award(game, player)
 	if game.auto_restart:
 		return
 	# Straight into the cinematic: no results overlay, no click-to-deploy screen.

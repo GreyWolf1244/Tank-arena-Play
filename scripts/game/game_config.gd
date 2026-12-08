@@ -16,9 +16,10 @@ const TANKS: Array = [
 	"res://data/tanks/duo.tres",
 	"res://data/tanks/pulse.tres",
 	"res://data/tanks/vehement.tres",
+	"res://data/tanks/enforcer.tres",
 ]
 ## Hull number (index into textures/tanks/numbers.png) each tank wears when the player drives it.
-const PLAYER_NUMBERS := {"strongarm": 0, "wasp": 1, "hamr-9": 6, "commander": 15, "ripoff": 0, "duo": 0, "pulse": 2, "vehement": 15}
+const PLAYER_NUMBERS := {"strongarm": 0, "wasp": 1, "hamr-9": 6, "commander": 15, "ripoff": 0, "duo": 0, "pulse": 2, "vehement": 15, "enforcer": 14}
 ## Bot personalities handed out by slot, so a team of the same tank still plays differently.
 const BOT_ROLES: Array = ["capture", "flank", "capture", "capture", "flank"]
 

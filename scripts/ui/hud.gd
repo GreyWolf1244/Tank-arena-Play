@@ -15,6 +15,7 @@ var game: MatchState
 
 const BLUE_UI := Color(0.35, 0.6, 1.0)
 const RED_UI := Color(1.0, 0.35, 0.3)
+const ZAP := Color(0.45, 0.75, 1.0) ## Enforcer's electric blue (clamp, Electric Charge, charged rounds)
 
 var _canvas: Control
 var _font: Font
@@ -307,6 +308,11 @@ func _draw_status(size: Vector2) -> void:
 		# Vehement's Overcharge: the next round is charged (the barrel glows the same orange).
 		var oc := 0.6 + 0.4 * sin(Time.get_ticks_msec() / 1000.0 * 7.0)
 		_text_centered(bc + Vector2(0, -30), "OVERCHARGED  -  NEXT ROUND BURNS", 17, Color(1.0, 0.55, 0.12, oc))
+	if tank.kit != null and tank.kit.charged_rounds():
+		# Enforcer's "Oh. You thought.": shots carry Electric Charge (the barrel arcs blue too).
+		var zc := 0.65 + 0.35 * sin(Time.get_ticks_msec() / 1000.0 * 11.0)
+		_text_centered(bc + Vector2(0, -30), "CHARGED ROUNDS  %.1fs" % tank.kit.passive_left, 18, Color(ZAP, zc))
+	_draw_own_status(origin, size)
 	_draw_ability(Vector2(size.x * 0.5 + 170, size.y - 66))
 
 	# Top banner.
@@ -349,6 +355,38 @@ func _draw_ability(c: Vector2) -> void:
 	var ps := kit.get_passive_status()
 	var pc := YELLOW if kit.passive_left > 0.0 else Color(1, 1, 1, 0.65)
 	_text(c + Vector2(r + 16, 14), "PERK  %s  -  %s" % [kit.passive_name.to_upper(), ps], 13, pc)
+
+
+## Clamped / Electric Charge / shocked on the player's own tank: a meter over the HP panel and
+## a big warning under the reticle.
+func _draw_own_status(origin: Vector2, size: Vector2) -> void:
+	if not tank.alive:
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	var y := origin.y - 64.0
+	if tank.shock > 0.0 or tank.is_stunned():
+		var r := Rect2(Vector2(origin.x, y), Vector2(310, 10))
+		_canvas.draw_rect(r.grow(4.0), Color(0, 0.02, 0.06, 0.6))
+		_canvas.draw_rect(r, Color(1, 1, 1, 0.1))
+		var f := 1.0 if tank.is_stunned() else tank.shock / Tank.SHOCK_MAX
+		var fl := 0.75 + 0.25 * sin(now * 30.0) if tank.is_stunned() else 1.0
+		_canvas.draw_rect(Rect2(r.position, Vector2(r.size.x * f, r.size.y)), Color(ZAP, fl))
+		for k in [0.4, 0.8]:
+			_canvas.draw_line(Vector2(r.position.x + r.size.x * k, y), Vector2(r.position.x + r.size.x * k, y + 10), Color(0, 0.02, 0.06, 0.9), 2.0)
+		var label := ("SHOCKED  %.1fs" % tank.stunned_left) if tank.is_stunned() else "ELECTRIC CHARGE  %d / 100" % int(ceil(tank.shock))
+		_text(Vector2(origin.x, y - 8), label, 15, ZAP)
+		y -= 34.0
+	if tank.clamped_left > 0.0:
+		_text(Vector2(origin.x, y), "CLAMPED  %.1fs  -  TRACKS LOCKED" % tank.clamped_left, 15, ZAP)
+	var c := size * 0.5
+	var big := ""
+	if tank.is_stunned():
+		big = "SHOCKED"
+	elif tank.clamped_left > 0.0:
+		big = "CLAMPED"
+	if big != "":
+		var a := 0.7 + 0.3 * sin(now * 9.0)
+		_text_centered(c + Vector2(0, 150), big, 30, Color(ZAP, a))
 
 
 func _team_ui(team: int) -> Color:
@@ -464,6 +502,20 @@ func _draw_health_plate(t: Tank, p: Vector2, d: float) -> void:
 	if Burn.is_burning(t):
 		var fl := 0.5 + 0.5 * sin(now * 19.0) * sin(now * 7.0)
 		_skew_rect(x0 - tab - 5.0, y0 - 4.0, bw + tab + 10.0, bh + 8.0, sk, Color(1.0, 0.45, 0.1, 0.25 + 0.25 * fl))
+	# Enforcer's statuses: Electric Charge meter under the bar, CLAMPED / SHOCKED tag.
+	if t.shock > 0.0 or t.is_stunned():
+		var f := 1.0 if t.is_stunned() else t.shock / Tank.SHOCK_MAX
+		var mh := maxf(3.0 * scale, 2.0)
+		_skew_rect(x0 - 1.0, y0 + bh + 2.0, bw + 2.0, mh + 2.0, sk * 0.4, Color(0.02, 0.03, 0.06, 0.8))
+		var zc := ZAP if not t.is_stunned() else Color(ZAP, 0.7 + 0.3 * sin(now * 30.0))
+		_skew_rect(x0, y0 + bh + 3.0, bw * f, mh, sk * 0.4, zc)
+	if t.is_stunned() or t.clamped_left > 0.0:
+		var st := "SHOCKED" if t.is_stunned() else "CLAMPED"
+		var sfs := maxi(int(round(13.0 * scale)), 11)
+		var sw := _font.get_string_size(st, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs).x
+		var sp := Vector2(p.x - sw * 0.5, y0 + bh + 8.0 + sfs)
+		_canvas.draw_string_outline(_font, sp, st, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs, 4, Color(0, 0, 0, 0.9))
+		_canvas.draw_string(_font, sp, st, HORIZONTAL_ALIGNMENT_LEFT, -1, sfs, ZAP)
 	# Just healed: a green glow over the bar that fades out.
 	var hf: float = 1.0 - (now - float(_heal_flash.get(id, -9.0))) / 0.9
 	if hf > 0.0:
@@ -591,7 +643,9 @@ func _draw_end_overlay(size: Vector2, c: Vector2) -> void:
 	_text_centered(c + Vector2(0, -40), title, 72, col)
 	_text_centered(c + Vector2(0, 20), "BLUE %d  -  %d RED" % [int(game.score[0]), int(game.score[1])], 28, Color.WHITE)
 	_text_centered(c + Vector2(0, 60), "Kills  %d  -  %d" % [game.kills[0], game.kills[1]], 20, Color(1, 1, 1, 0.8))
-	_text_centered(c + Vector2(0, 110), "Back to the menu in a few seconds  (Q to go now)", 18, Color(1, 1, 1, 0.7))
+	if not game.credits_result.is_empty():
+		_text_centered(c + Vector2(0, 88), "+%s GSL CREDITS" % Credits.fmt(int(game.credits_result.total)), 22, Color(1.0, 0.8, 0.25))
+	_text_centered(c + Vector2(0, 130), "Back to the menu in a few seconds  (Q to go now)", 18, Color(1, 1, 1, 0.7))
 
 
 func _draw_start_overlay(size: Vector2, c: Vector2) -> void:

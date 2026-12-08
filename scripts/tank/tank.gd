@@ -93,6 +93,25 @@ var _mg_shot := 0
 var _spun_up := false
 var _barrels: Node3D
 
+# Enforcer's statuses, on any tank (Daniel's card 2026-12-07):
+## Tread clamp ("Going somewhere?"): seconds left with the tracks locked (no driving or hull
+## turning; turret, gun, Power Play and perk still work).
+var clamped_left := 0.0
+## Electric Charge buildup, 0..SHOCK_MAX. Enforcer's charged rounds add SHOCK_PER_HIT per
+## damaging gun hit. At SHOCK_MAX the tank is shocked (stunned_left) and loses
+## SHOCK_PP_LOSS of its Power Play charge.
+var shock := 0.0
+## Seconds left shocked: no driving, no turret or gun movement, no firing, no Power Play.
+var stunned_left := 0.0
+var _shock_quiet := 0.0 ## seconds since the last Electric Charge landed (decay starts at SHOCK_DECAY_WAIT)
+var _shock_fx: Node3D
+const SHOCK_MAX := 100.0
+const SHOCK_PER_HIT := 40.0 ## Daniel's card
+const SHOCK_STUN := 3.0 ## Daniel's card
+const SHOCK_PP_LOSS := 0.3 ## Daniel's card: 30% of the current Power Play charge
+const SHOCK_DECAY_WAIT := 3.0 ## Daniel's card
+const SHOCK_DECAY := 5.0 ## per second (5% of max), Daniel's card
+
 
 func _ready() -> void:
 	if data == null:
@@ -128,14 +147,20 @@ func _physics_process(delta: float) -> void:
 	if data.model == "ripoff":
 		_update_barrels(delta)
 	if alive:
+		_tick_status(delta)
 		_drive(delta)
-		_aim_turret(delta)
+		if stunned_left <= 0.0:
+			_aim_turret(delta)
+		else:
+			_gun_turn_rate = 0.0
 		_update_dispersion(delta)
 		reload_left = maxf(reload_left - delta, 0.0)
 		if clip_reloading and reload_left <= 0.0:
 			_finish_clip()
-		var gun_blocked := kit != null and kit.blocks_gun()
-		if _volley_left > 0:
+		var gun_blocked := (kit != null and kit.blocks_gun()) or stunned_left > 0.0
+		if stunned_left > 0.0:
+			pass # shocked: nothing fires (a volley in progress waits)
+		elif _volley_left > 0:
 			_volley_t -= delta
 			if _volley_t <= 0.0:
 				_volley_left -= 1
@@ -173,6 +198,16 @@ func _update_engine(delta: float) -> void:
 
 
 func _drive(delta: float) -> void:
+	if is_immobilized():
+		# Clamped or shocked: the tracks are locked. Stop hard, no hull turning.
+		current_speed = move_toward(current_speed, 0.0, 45.0 * delta)
+		var f := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
+		velocity.x = f.x * current_speed
+		velocity.z = f.z * current_speed
+		_apply_gravity(delta)
+		move_and_slide()
+		_tilt_to_ground(delta)
+		return
 	var target := 0.0
 	if intent.throttle > 0.0:
 		target = intent.throttle * data.forward_speed * speed_mult
@@ -291,6 +326,10 @@ func _launch_shell() -> void:
 		shell.damage = int(shell.damage * shot_mult)
 		shell.penetration *= shot_mult
 		shot_mult = 1.0
+	if kit != null and kit.charged_rounds():
+		# Enforcer's "Oh. You thought.": this round carries Electric Charge.
+		shell.electric = true
+		shell._color = Color(0.45, 0.75, 1.0)
 	var heavy := data.model == "vehement"
 	if heavy:
 		shell.tracer_scale = 1.5
@@ -385,13 +424,113 @@ func _kick_gun() -> void:
 	tw.tween_property(gv, "position:z", 0.0, 0.35).set_ease(Tween.EASE_OUT)
 
 
+# ---------------------------------------------------------------- Enforcer statuses (clamp, Electric Charge)
+
+func is_stunned() -> bool:
+	return stunned_left > 0.0
+
+
+## Tracks locked: clamped by a tread clamp, or shocked.
+func is_immobilized() -> bool:
+	return clamped_left > 0.0 or stunned_left > 0.0
+
+
+## Tread clamp: lock the tracks for `duration` s (a new clamp restarts the time).
+func clamp_tracks(duration: float, by: Node = null) -> void:
+	if not alive:
+		return
+	clamped_left = maxf(clamped_left, duration)
+	Events.tank_clamped.emit(self, by)
+
+
+## Electric Charge. Returns true when this charge set off the shock. While shocked the tank
+## takes no new charge (Hark's pick: no re-stun chain; after the stun it starts again from 0).
+func add_shock(amount: float, by: Node = null) -> bool:
+	if not alive or invulnerable or stunned_left > 0.0 or amount <= 0.0:
+		return false
+	shock = minf(shock + amount, SHOCK_MAX)
+	_shock_quiet = 0.0
+	if shock < SHOCK_MAX:
+		return false
+	stunned_left = SHOCK_STUN
+	current_speed = 0.0
+	_volley_left = 0
+	if kit != null:
+		kit.drain_charge(SHOCK_PP_LOSS)
+	_start_shock_fx()
+	Sfx.play_at(get_parent(), Sfx.SHOCK_ZAP, get_center(), 4.0, 1.0, 20.0, 220.0)
+	Effects.flash(get_parent(), get_center() + Vector3(0, 0.6, 0), Color(0.5, 0.8, 1.0), 5.0, 0.35)
+	Effects.floating_text(get_parent(), get_center() + Vector3(0, 2.2, 0), "SHOCKED", Color(0.5, 0.8, 1.0), 110)
+	Events.tank_shocked.emit(self, by)
+	return true
+
+
+func _tick_status(delta: float) -> void:
+	clamped_left = maxf(clamped_left - delta, 0.0)
+	if stunned_left > 0.0:
+		stunned_left -= delta
+		if stunned_left <= 0.0:
+			stunned_left = 0.0
+			shock = 0.0 # Daniel's card: the buildup resets after the shock
+			_shock_quiet = 0.0
+			_stop_shock_fx()
+	elif shock > 0.0:
+		_shock_quiet += delta
+		if _shock_quiet >= SHOCK_DECAY_WAIT:
+			shock = maxf(shock - SHOCK_DECAY * delta, 0.0)
+
+
+## Clamp, Electric Charge and shock all gone (death, respawn, match reset).
+func clear_status() -> void:
+	clamped_left = 0.0
+	stunned_left = 0.0
+	shock = 0.0
+	_shock_quiet = 0.0
+	_stop_shock_fx()
+	var c := get_node_or_null(TreadClamp.NODE_NAME)
+	if c != null:
+		remove_child(c)
+		c.queue_free()
+
+
+## Sparks and arcs all over the hull and turret while shocked.
+func _start_shock_fx() -> void:
+	_stop_shock_fx()
+	var s := data.hull_size
+	var ts := data.turret_size
+	var fx := ElectricArcs.new()
+	fx.name = "Shock"
+	fx.boxes = [
+		AABB(Vector3(-s.x * 0.5, 0.2, -s.z * 0.5), Vector3(s.x, s.y + 0.4, s.z)),
+		AABB(Vector3(-ts.x * 0.5, GROUND_CLEARANCE + s.y, data.turret_offset_z - ts.z * 0.5), Vector3(ts.x, ts.y + 0.3, ts.z)),
+	]
+	fx.bolts = 14
+	fx.segments = 7
+	fx.width = 0.1
+	fx.light_energy = 3.0
+	fx.life = SHOCK_STUN + 0.1
+	add_child(fx)
+	_shock_fx = fx
+
+
+func _stop_shock_fx() -> void:
+	if _shock_fx != null and is_instance_valid(_shock_fx):
+		if _shock_fx.get_parent() != null:
+			_shock_fx.get_parent().remove_child(_shock_fx)
+		_shock_fx.queue_free()
+	_shock_fx = null
+
+
 # ---------------------------------------------------------------- damage, death, respawn
 
 func apply_hit(damage: int, attacker: Node) -> void:
 	if not alive or invulnerable:
 		return
+	var before := hp
 	hp = maxi(hp - damage, 0)
 	hp_changed.emit(hp, data.max_hp)
+	if before > hp:
+		Events.tank_damaged.emit(self, before - hp, attacker)
 	if hp <= 0:
 		_die(attacker)
 
@@ -412,6 +551,7 @@ func heal(amount: int, healer: Node = null) -> int:
 func _die(killer: Node) -> void:
 	alive = false
 	_volley_left = 0
+	clear_status()
 	intent.clear()
 	wreck_visual()
 	var center := global_position + Vector3(0, data.hull_size.y, 0)
@@ -465,6 +605,7 @@ func reset_for_match() -> void:
 	_spun_up = false
 	_engine_rev = 0.0
 	dispersion = deg_to_rad(data.base_dispersion)
+	clear_status()
 	if kit != null:
 		kit._on_destroyed()
 		kit._on_respawned()
@@ -488,6 +629,7 @@ func _respawn() -> void:
 	_apply_colors()
 	_engine_rev = 0.0
 	dispersion = deg_to_rad(data.base_dispersion) * 2.0
+	clear_status()
 	hp_changed.emit(hp, data.max_hp)
 	respawned.emit()
 	Events.tank_respawned.emit(self)
@@ -651,6 +793,8 @@ func _build() -> void:
 				mats = PulseModel.build(self, visual, tvis, gvis)
 			"vehement":
 				mats = VehementModel.build(self, visual, tvis, gvis)
+			"enforcer":
+				mats = EnforcerModel.build(self, visual, tvis, gvis)
 		_body_mat = mats.body
 		_trim_mat = mats.trim
 		_accent_mat = mats.accent

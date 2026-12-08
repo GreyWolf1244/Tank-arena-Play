@@ -61,6 +61,18 @@ extends Node
 ##              target's max HP per second for 5 s (Burn, doesn't stack, a new burn restarts it).
 ##              Mine hits don't count toward either.
 ##
+##   Enforcer   Going somewhere?: charges over time (20 s) and faster with hits (damage dealt, like
+##              Commander and Pulse; Hark's pick). F shoots a TreadClamp out of the gun (150 m/s,
+##              110 m): on an enemy tank it latches on and locks its tracks for 5 s (no driving or
+##              hull turning; turret, gun, Power Play and perk still work). A miss gives 30% of
+##              the charge back (Hark's pick).
+##              Oh. You thought.: every time Enforcer is hit (any hit that lands on it from an
+##              enemy, bounces and non-pens too; Hark's pick), its shots for the next 4 s are
+##              charged rounds (the timer goes back to 4 s on every hit). A charged round that
+##              deals damage adds 40 Electric Charge (Tank.add_shock); at 100 the target is
+##              shocked for 3 s: no driving, turret or firing, and it loses 30% of its Power
+##              Play charge. Buildup decays 5/s after 3 s without new charge.
+##
 ## Power Plays that charge over time use charge_time; mark-based ones fill `charge` from marks.
 ## Drone rounds (info.source == "drone") don't earn marks.
 
@@ -73,7 +85,9 @@ const INFO := {
 	"duo": ["Death from the sky", "You can't hide", 0.0],
 	"pulse": ["And the backup has arrived", "The backup has backup", 22.0],
 	"vehement": ["Go boom", "Overcharge", 0.0],
+	"enforcer": ["Going somewhere?", "Oh. You thought.", 20.0],
 }
+const CHARGED_TIME := 4.0 ## Enforcer: Daniel's card
 const VEHEMENT_HITS := 2 ## Daniel's doc
 const HEAL_AMOUNT := 500 ## Daniel's doc
 const HEAL_RADIUS := 28.0 ## Hark's pick
@@ -164,6 +178,8 @@ var _pulse_fired := false
 var repair_drone: RepairDrone ## Pulse: the perk's drone while it's out
 var overcharged := false ## Vehement: the next round is charged (Overcharge)
 var mine: StickyMine ## Vehement: the last mine fired
+var clamp_shot: TreadClamp ## Enforcer: the clamp while it flies
+var _barrel_arcs: ElectricArcs ## Enforcer: arcs along the barrel while rounds are charged
 
 
 func _ready() -> void:
@@ -179,7 +195,26 @@ func _ready() -> void:
 
 
 func is_ready() -> bool:
-	return charge >= 1.0 and active_left <= 0.0 and not volley_loaded and not is_guiding() and not skyguard_up()
+	return charge >= 1.0 and active_left <= 0.0 and not volley_loaded and not is_guiding() and not skyguard_up() \
+		and not clamp_flying()
+
+
+func clamp_flying() -> bool:
+	return clamp_shot != null and is_instance_valid(clamp_shot) and not clamp_shot.is_queued_for_deletion() and clamp_shot.target == null
+
+
+## Enforcer's perk is running: the shots it fires now carry Electric Charge.
+func charged_rounds() -> bool:
+	return id == "enforcer" and passive_left > 0.0 and tank.alive
+
+
+## Electric Charge's shock: lose `frac` of the Power Play charge (marks for mark-based tanks).
+func drain_charge(frac: float) -> void:
+	if uses_marks():
+		marks = maxi(marks - roundi(marks * frac), 0)
+		charge = float(marks) / mark_goal()
+	else:
+		charge = maxf(charge * (1.0 - frac), 0.0)
 
 
 func is_guiding() -> bool:
@@ -229,7 +264,7 @@ func _physics_process(delta: float) -> void:
 		charge = float(marks) / mark_goal()
 	_engaged_t += delta
 	_clock += delta
-	if tank.intent.ability and is_ready():
+	if tank.intent.ability and is_ready() and not tank.is_stunned():
 		_activate()
 	if pulse_t >= 0.0:
 		_tick_pulse(delta)
@@ -278,6 +313,8 @@ func _activate() -> void:
 		"vehement":
 			marks = 0
 			_fire_mine()
+		"enforcer":
+			_fire_clamp()
 	PowerPlayFx.activate(tank, id)
 	Events.ability_used.emit(tank, active_name)
 
@@ -391,6 +428,28 @@ func _fire_mine() -> void:
 	Effects.flash(tank.get_parent(), tank.get_muzzle_position(), Color(1.0, 0.55, 0.15), 3.0, 0.25)
 	Sfx.play_at(tank.get_parent(), Sfx.CANNON, tank.get_muzzle_position(), 0.0 if tank.is_player else -3.0, 1.35, 20.0, 260.0)
 	Sfx.play_at(tank.get_parent(), Sfx.MISSILE_LAUNCH, tank.get_muzzle_position(), -2.0, 0.75, 16.0, 200.0)
+
+
+## Going somewhere?: the tread clamp leaves the gun. The player's flies down the barrel line;
+## bots lead the tank they're fighting.
+func _fire_clamp() -> void:
+	var dir := tank.get_gun_direction()
+	if not tank.is_player:
+		var t := engaged_target()
+		if t == null:
+			t = nearest_enemy(TreadClamp.RANGE)
+		if t != null:
+			var from := tank.get_muzzle_position()
+			var flight := from.distance_to(t.get_center()) / TreadClamp.SPEED
+			dir = (t.get_center() + t.velocity * flight - from).normalized()
+	var c := TreadClamp.new()
+	tank.get_parent().add_child(c)
+	c.launch(tank, dir)
+	clamp_shot = c
+	c.finished.connect(func(hit: bool) -> void:
+		if not hit and is_instance_valid(tank) and tank.alive:
+			charge = maxf(charge, TreadClamp.MISS_REFUND))
+	Effects.flash(tank.get_parent(), tank.get_muzzle_position(), Color(0.45, 0.75, 1.0), 2.6, 0.22)
 
 
 ## Overcharge: Tank calls this when it fires; true = this round is the charged one.
@@ -583,12 +642,36 @@ func _tick_passive(delta: float) -> void:
 		"vehement":
 			passive_left = 1.0 if overcharged else 0.0
 			VehementModel.set_charged(tank, overcharged, _clock)
+		"enforcer":
+			_show_charged(passive_left > 0.0)
 		"wasp":
 			for i in range(speed_marks.size() - 1, -1, -1):
 				speed_marks[i] -= delta
 				if speed_marks[i] <= 0.0:
 					speed_marks.remove_at(i)
 			passive_left = speed_marks.max() if not speed_marks.is_empty() else 0.0
+
+
+## Enforcer: barrel band glow and arcs along the barrel while rounds are charged.
+func _show_charged(on: bool) -> void:
+	EnforcerModel.set_charged(tank, on, _clock)
+	var have := _barrel_arcs != null and is_instance_valid(_barrel_arcs)
+	if on and not have:
+		var L := tank.data.barrel_length
+		var a := ElectricArcs.new()
+		a.name = "ChargeArcs"
+		a.boxes = [AABB(Vector3(-0.3, -0.3, -L - 0.15), Vector3(0.6, 0.6, L - 1.0))]
+		a.bolts = 3
+		a.segments = 8
+		a.width = 0.03
+		a.jitter = 0.04
+		a.sparks = false
+		a.light_energy = 1.0
+		tank.gun.add_child(a)
+		_barrel_arcs = a
+	elif not on and have:
+		_barrel_arcs.queue_free()
+		_barrel_arcs = null
 
 
 func _apply_modifiers() -> void:
@@ -624,6 +707,14 @@ func _apply_modifiers() -> void:
 # ---------------------------------------------------------------- events
 
 func _on_shell_hit(info: Dictionary) -> void:
+	if id == "enforcer" and info.target == tank and tank.alive and info.shooter is Tank \
+			and is_instance_valid(info.shooter) and info.shooter.team != tank.team:
+		# Oh. You thought.: hit by an enemy = charged rounds for 4 s (refreshes on every hit).
+		if passive_left <= 0.0:
+			Effects.flash(tank.get_parent(), tank.get_muzzle_position(), Color(0.45, 0.75, 1.0), 1.8, 0.3)
+			Events.ability_used.emit(tank, passive_name)
+		passive_left = CHARGED_TIME
+		return
 	if info.shooter != tank or info.target == null or not (info.target is Tank):
 		return
 	var t := info.target as Tank
@@ -707,6 +798,8 @@ func _on_destroyed() -> void:
 	if id == "vehement":
 		overcharged = false
 		VehementModel.set_charged(tank, false)
+	if id == "enforcer":
+		_show_charged(false)
 	if id == "pulse":
 		pulse_t = -1.0
 		PulseModel.set_lit(tank, false)
@@ -732,7 +825,7 @@ func reset_all() -> void:
 	# Untyped on purpose: one of these may already be freed (MatchReset clears mines and
 	# drones first), and a typed loop variable errors on a freed object, which aborted the
 	# whole hand-over on web and left a black screen after the broadcast intro.
-	for v in [guiding, skyguard, _drone, repair_drone, mine]:
+	for v in [guiding, skyguard, _drone, repair_drone, mine, clamp_shot, _barrel_arcs]:
 		if v == null or not is_instance_valid(v):
 			continue
 		var n := v as Node
@@ -744,6 +837,8 @@ func reset_all() -> void:
 	_drone = null
 	repair_drone = null
 	mine = null
+	clamp_shot = null
+	_barrel_arcs = null
 	charge = 0.0
 	marks = 0
 	active_left = 0.0
@@ -765,6 +860,8 @@ func reset_all() -> void:
 	overcharged = false
 	if id == "vehement":
 		VehementModel.set_charged(tank, false)
+	if id == "enforcer":
+		EnforcerModel.set_charged(tank, false)
 	if id == "pulse":
 		PulseModel.pose(tank, -1.0)
 		PulseModel.set_lit(tank, true)
@@ -776,7 +873,8 @@ func is_fresh() -> bool:
 	return charge == 0.0 and marks == 0 and _fast_hits == 0 and _hit_times.is_empty() \
 		and not overcharged and not volley_loaded and speed_marks.is_empty() and active_left == 0.0 \
 		and passive_left == 0.0 and not targeting and pulse_t < 0.0 and not is_guiding() \
-		and not skyguard_up() and not repair_drone_up() and (mine == null or not is_instance_valid(mine))
+		and not skyguard_up() and not repair_drone_up() and (mine == null or not is_instance_valid(mine)) \
+		and not clamp_flying() and (_barrel_arcs == null or not is_instance_valid(_barrel_arcs))
 
 
 ## Short status for the HUD's Power Play line ("2/4 MARKS", "READY", "3.2 s").
@@ -791,6 +889,8 @@ func get_active_status() -> String:
 		return "%.1f s" % active_left
 	if volley_loaded:
 		return "LOADED - FIRE!"
+	if clamp_flying():
+		return "CLAMP AWAY"
 	if is_ready():
 		return "READY"
 	if skyguard_up():
@@ -807,6 +907,8 @@ func get_passive_status() -> String:
 		return "TARGET MARKED" if passive_left > 0.0 else "hits mark enemies"
 	if id == "vehement":
 		return "CHARGED - NEXT ROUND BURNS" if overcharged else "penetrate to charge"
+	if id == "enforcer":
+		return ("CHARGED ROUNDS %.1fs" % passive_left) if passive_left > 0.0 else "get hit to charge"
 	if id == "pulse":
 		if repair_drone_up():
 			return "DRONE REPAIRING  %.0f s" % ceil(passive_left)

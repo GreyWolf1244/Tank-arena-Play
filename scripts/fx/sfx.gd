@@ -20,6 +20,9 @@ const MINE_STICK := preload("res://audio/mine_stick.ogg")
 const MINE_BEEP := preload("res://audio/mine_beep.ogg")
 const MINE_BLAST := preload("res://audio/mine_blast.ogg")
 const BURN_FIRE := preload("res://audio/burn_fire.ogg")
+const CLAMP_FIRE := preload("res://audio/clamp_fire.ogg")
+const CLAMP_LATCH := preload("res://audio/clamp_latch.ogg")
+const SHOCK_ZAP := preload("res://audio/shock_zap.ogg")
 
 const MAX_VOICES := 24 ## web audio gets crackly with too many players at once
 static var _voices := 0

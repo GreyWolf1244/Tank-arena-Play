@@ -9,7 +9,9 @@ extends Node3D
 ##     to a stop while the camera swings round to a front three-quarter view (team out of shot).
 ##  4. The MVP banner slams together on screen with the stat that earned it (KILLS: 7 in
 ##     deathmatch, SCORE: 45 in zone control).
-##  5. The camera whips away and the loading screen slides in for the trip to the garage.
+##  5. Under it the GSL Credits the match paid (Credits.award, done when the match ended) tick up
+##     with their breakdown.
+##  6. The camera whips away and the loading screen slides in for the trip to the garage.
 ## Any key or click after the first second skips to the garage.
 ## Banner pieces come from tools/split_banner.py (textures/banners/<name>/parts.json).
 
@@ -30,6 +32,10 @@ const RESUME_AFTER := 1.6 ## seconds of freeze before the MVP carries on
 const YAW_END := -0.7 ## how far the MVP turns while skidding (radians; turns to show its side)
 const CAM_START := Vector3(-14.0, 2.6, 52.0) ## off to the side so the ramp curb shows, over the crates at (-8, 70)
 const CAM_NEAR := Vector3(-5.0, 2.2, 52.0) ## where it drifts to as the MVP comes down
+const CRED_DELAY := 0.9 ## s after the MVP banner starts before the credits panel slides in
+const CRED_COUNT := 1.4 ## s the number takes to tick up
+const CREDIT_ICON := preload("res://textures/ui/gsl_credit.png")
+const TICK := preload("res://audio/ui_type_tick.ogg")
 
 var main: Node
 var arena: Arena
@@ -68,6 +74,13 @@ var _mvp_label: Label
 var _mvp_box: Control
 var _dust: CPUParticles3D
 var _theta := 0.0
+var _cred: Dictionary = {} ## Credits.award result for this match
+var _cred_box: Control
+var _cred_amount: Label
+var _cred_lines: Label
+var _cred_icon: TextureRect
+var _cred_shown := -1
+var _tick: AudioStreamPlayer
 
 
 func _ready() -> void:
@@ -228,6 +241,7 @@ func _process(delta: float) -> void:
 	if not _cam.current:
 		_cam.make_current()
 	_update_mvp_ui()
+	_update_credits_ui()
 	if _t > _leave_t and not _leaving:
 		_leave()
 
@@ -267,7 +281,7 @@ func _move_mvp(delta: float) -> void:
 		_orbit_t = _t + 0.15
 		_orbit_from = _cam.global_position
 		_mvp_ui_t = _orbit_t + 1.9
-		_leave_t = _mvp_ui_t + 2.4
+		_leave_t = _mvp_ui_t + (4.8 if not _cred.is_empty() else 2.4)
 
 
 func _update_camera(delta: float) -> void:
@@ -511,6 +525,97 @@ func _build_ui() -> void:
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_label.visible = false
 	_mvp_box.add_child(name_label)
+	_build_credits_ui()
+
+
+## GSL Credits panel: icon, "+250 GSL CREDITS" ticking up, and the breakdown under it.
+func _build_credits_ui() -> void:
+	if game != null and player != null:
+		_cred = Credits.award(game, player) # already paid at match end; returns the same result
+	if _cred.is_empty() or int(_cred.total) <= 0:
+		_cred = {}
+		return
+	_cred_box = Control.new()
+	_cred_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cred_box.visible = false
+	_ui_root.add_child(_cred_box)
+	var bg := ColorRect.new()
+	bg.name = "Bg"
+	bg.color = Color(0.02, 0.02, 0.03, 0.78)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cred_box.add_child(bg)
+	var edge := ColorRect.new()
+	edge.name = "Edge"
+	edge.color = Color(1.0, 0.76, 0.18)
+	edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cred_box.add_child(edge)
+	_cred_icon = TextureRect.new()
+	_cred_icon.texture = CREDIT_ICON
+	_cred_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_cred_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_cred_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cred_box.add_child(_cred_icon)
+	_cred_amount = Label.new()
+	_cred_amount.add_theme_font_size_override("font_size", 40)
+	_cred_amount.add_theme_color_override("font_color", Color(1.0, 0.82, 0.28))
+	_cred_amount.add_theme_color_override("font_outline_color", Color(0.05, 0.03, 0.0))
+	_cred_amount.add_theme_constant_override("outline_size", 10)
+	_cred_box.add_child(_cred_amount)
+	_cred_lines = Label.new()
+	_cred_lines.add_theme_font_size_override("font_size", 15)
+	_cred_lines.add_theme_color_override("font_color", Color(1, 1, 1, 0.85))
+	_cred_lines.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var parts := PackedStringArray()
+	for l in _cred.lines:
+		var detail: String = l[1]
+		parts.append(("%s %s  +%d" % [l[0], detail, l[2]]) if detail != "" else "%s  +%d" % [l[0], l[2]])
+	_cred_lines.text = "   ".join(parts)
+	_cred_box.add_child(_cred_lines)
+	_tick = AudioStreamPlayer.new()
+	_tick.stream = TICK
+	_tick.volume_db = -14.0
+	_tick.max_polyphony = 3
+	add_child(_tick)
+
+
+func _update_credits_ui() -> void:
+	if _cred.is_empty() or _cred_box == null:
+		return
+	var ct := _t - _mvp_ui_t - CRED_DELAY
+	_cred_box.visible = ct >= 0.0
+	if not _cred_box.visible:
+		return
+	var vs := _ui_root.size
+	var w := vs.x * 0.42
+	var h := 112.0
+	var slide := 1.0 - pow(1.0 - clampf(ct / 0.3, 0.0, 1.0), 3.0)
+	_cred_box.position = Vector2(vs.x * 0.56 + (1.0 - slide) * vs.x * 0.45, vs.y - 54.0 - h - 18.0)
+	_cred_box.size = Vector2(w, h)
+	_cred_box.modulate.a = slide
+	var bg := _cred_box.get_node("Bg") as ColorRect
+	bg.position = Vector2.ZERO
+	bg.size = Vector2(w, h)
+	var edge := _cred_box.get_node("Edge") as ColorRect
+	edge.position = Vector2.ZERO
+	edge.size = Vector2(5, h)
+	_cred_icon.position = Vector2(16, 10)
+	_cred_icon.size = Vector2(56, 56)
+	# Count up with an ease-out, ticking as the number climbs; pop when it lands.
+	var k := clampf((ct - 0.25) / CRED_COUNT, 0.0, 1.0)
+	var n := int(round(float(_cred.total) * (1.0 - pow(1.0 - k, 2.2))))
+	if n != _cred_shown:
+		if _cred_shown >= 0 and _tick != null and (n / 5) != (_cred_shown / 5):
+			_tick.pitch_scale = 0.9 + 0.5 * k
+			_tick.play()
+		_cred_shown = n
+		_cred_amount.text = "+%s  GSL CREDITS" % Credits.fmt(n)
+	var pop := 1.0 + 0.18 * exp(-maxf(ct - 0.25 - CRED_COUNT, 0.0) * 8.0) * float(k >= 1.0)
+	_cred_amount.position = Vector2(84, 8)
+	_cred_amount.size = Vector2(w - 96, 52)
+	_cred_amount.pivot_offset = Vector2(0, 26)
+	_cred_amount.scale = Vector2.ONE * pop
+	_cred_lines.position = Vector2(84, 62)
+	_cred_lines.size = Vector2(w - 96, h - 66)
 
 
 func _update_mvp_ui() -> void:

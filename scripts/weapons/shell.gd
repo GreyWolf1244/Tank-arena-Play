@@ -18,6 +18,8 @@ var marked_bonus := false ## Skyguard rounds: 1.5x on enemies marked by "You can
 ## Vehement's Overcharge: the armour can't stop it (a ricochet still bounces, and the bounce
 ## spends the charge), and a penetration sets the target on fire (Burn I).
 var overcharged := false
+## Enforcer's charged rounds ("Oh. You thought."): a hit that deals damage adds Electric Charge.
+var electric := false
 
 var _life := 0.0
 var _ricochets := 0
@@ -90,7 +92,7 @@ func _handle_hit(hit: Dictionary) -> void:
 	var info := {
 		"shooter": shooter, "target": null, "zone": "", "position": pos,
 		"result": -1, "damage": 0, "effective": 0.0, "angle": 0.0, "overmatch": false,
-		"source": source, "overcharged": false,
+		"source": source, "overcharged": false, "electric": electric,
 	}
 	if zone != null and zone.tank != null and zone.tank.alive and zone.tank.team == shooter.team:
 		# No friendly fire: the shell passes through teammates.
@@ -158,5 +160,7 @@ func _handle_hit(hit: Dictionary) -> void:
 			zone.tank.apply_hit(dmg, shooter)
 			if overcharged and zone.tank.alive:
 				Burn.apply(zone.tank, shooter)
+			if electric and zone.tank.alive and dmg > 0:
+				zone.tank.add_shock(Tank.SHOCK_PER_HIT, shooter)
 			Events.shell_hit.emit(info)
 			queue_free()
