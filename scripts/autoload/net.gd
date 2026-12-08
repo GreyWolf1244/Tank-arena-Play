@@ -136,7 +136,8 @@ func my_tag() -> String:
 
 
 func my_tank_index() -> int:
-	return maxi(GameConfig.TANKS.find(GameConfig.tank_path), 0)
+	# Progression: only an owned tank goes online (the garage keeps tank_path on one anyway).
+	return maxi(GameConfig.TANKS.find(Progression.owned_path_or_default(GameConfig.tank_path)), 0)
 
 
 # ---------------------------------------------------------------- lobby
@@ -1256,6 +1257,7 @@ func _client_over(m: Dictionary) -> void:
 				"assists": int(s[4]) if s.size() > 4 else 0}
 	state = "over"
 	print("NET client: match over, winner ", int(m["w"]))
+	g.forced_winner = int(m["w"]) # credits / XP on match_ended see the host's result
 	g._end()
 	# The host's winner wins ties the same way everywhere.
 	g.winner = int(m["w"])

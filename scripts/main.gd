@@ -263,6 +263,8 @@ func _setup_ui() -> void:
 func _on_match_ended(_winner: int) -> void:
 	# GSL Credits: paid once, right as the match ends (the outro and the results show them).
 	Credits.award(game, player)
+	# GSL XP toward the research target (Progression), same events, also paid once.
+	Progression.award(game, player)
 	if game.auto_restart:
 		return
 	# Straight into the cinematic: no results overlay, no click-to-deploy screen.

@@ -62,6 +62,8 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	Credits.file = "user://net_test_%s_%s.cfg" % [role, OS.get_environment("NET_NAME")]
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Credits.file))
+	if OS.get_environment("NET_TANK") != "":
+		Progression.set_unlock_all(1) # scenario tanks aren't owned on a fresh test profile
 	GameConfig.tank_path = "res://data/tanks/%s.tres" % (OS.get_environment("NET_TANK") if OS.get_environment("NET_TANK") != "" else "strongarm")
 	Net.changed.connect(_on_changed)
 	Events.shell_hit.connect(func(info: Dictionary) -> void:
@@ -548,6 +550,11 @@ func _client_match() -> void:
 		await get_tree().create_timer(0.5).timeout
 		ok("client paid GSL Credits locally", g.credits_result.get("total", 0) > 0 and Credits.total() > 0,
 			"credits=%s total=%d" % [g.credits_result.get("total", 0), Credits.total()])
+		# Progression: the win counts (host's winner set before match_ended) and XP goes to Wasp.
+		var xr: Dictionary = g.xp_result
+		ok("client earned GSL XP toward its research target, with the win", int(xr.get("total", 0)) > 0 and String(xr.get("target", "")) == "wasp"
+			and Progression.xp() == int(xr.total) and xr.lines.any(func(l: Array) -> bool: return l[0] == "VICTORY"),
+			"xp=%s" % [xr])
 		phase = "after"
 
 

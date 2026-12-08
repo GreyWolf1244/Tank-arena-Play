@@ -32,6 +32,10 @@ var kill_feed: Array[Dictionary] = [] ## {killer, victim, killer_team, victim_te
 var stats := {}
 ## GSL Credits paid for this match (Credits.award); empty until the match is paid out.
 var credits_result := {}
+## GSL XP applied for this match (Progression.award); empty until then.
+var xp_result := {}
+## Online client: the host's winner, so match_ended (credits, XP) sees the right result.
+var forced_winner := -2
 ## Who hurt whom lately, for assists: victim -> {attacker: engine-clock second}.
 var _dmg_log := {}
 ## The end-of-match cinematic takes over the exit; tests without it go back after a delay.
@@ -61,6 +65,7 @@ func clear_tracking() -> void:
 	stats.clear()
 	_dmg_log.clear()
 	credits_result = {}
+	xp_result = {}
 
 
 func _physics_process(delta: float) -> void:
@@ -134,6 +139,8 @@ func _end() -> void:
 		winner = -1
 	else:
 		winner = 0 if score[0] > score[1] else 1
+	if forced_winner >= -1:
+		winner = forced_winner
 	get_tree().paused = true
 	match_ended.emit(winner)
 	if auto_restart:

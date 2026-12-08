@@ -45,6 +45,24 @@ var _cred_to := 0
 var _cred_t := -1.0
 var _cred_tick: AudioStreamPlayer
 var _cred_last := -1
+## Progression (scripts/game/progression.gd): locks, research, offers, shop.
+const LOCK_ICON := preload("res://textures/ui/lock.png")
+const GOLD := Color(1.0, 0.84, 0.32)
+var _sel := 0 ## tank shown in the garage (may be locked; GameConfig.tank_path stays on an owned one)
+var _play_button: Button
+var _online_button: Button
+var _lock_icons: Array[TextureRect] = []
+var _card_bars: Array[ProgressBar] = []
+var _state_box: VBoxContainer
+var _state_label: Label
+var _state_bar: ProgressBar
+var _research_name: Label
+var _research_bar: ProgressBar
+var _research_xp: Label
+var _shop_button: Button
+var _overlay: Control ## offer popup or shop panel
+var _toast: Label
+var _toast_t := -1.0
 const CRED_WAIT := 1.1 ## s after the garage appears (the loading screen slides off first)
 const CRED_COUNT := 1.3
 
@@ -71,13 +89,27 @@ func _ready() -> void:
 	_garage.name = "Garage"
 	add_child(_garage)
 	_build()
+	GameConfig.tank_path = Progression.owned_path_or_default(GameConfig.tank_path)
 	_select_tank(_index_of(GameConfig.tank_path))
 	_select_mode(0 if GameConfig.mode == GameConfig.MODE_ZONE else 1)
+	_refresh_progress()
 	Music.play("garage", 1.5)
 	if LoadingScreen.returning != null and is_instance_valid(LoadingScreen.returning):
 		LoadingScreen.returning.finish_return()
 	if GameConfig.player_tag() == "" and OS.get_environment("NO_TAG_PROMPT") != "1":
 		_open_tag_popup(true)
+	# A tank unlocked in the match just played: toast, then the choice of what's next.
+	var unlocked := ""
+	if not Progression.just_unlocked.is_empty():
+		var names := PackedStringArray()
+		for k in Progression.just_unlocked:
+			names.append(Progression.display(k))
+		unlocked = "%s UNLOCKED!" % " + ".join(names)
+		Progression.just_unlocked.clear()
+	if not Progression.pending_offer().is_empty():
+		_open_offer(unlocked) # the popup's header says what unlocked
+	elif unlocked != "":
+		_show_toast(unlocked)
 
 
 func _build() -> void:
@@ -128,10 +160,42 @@ func _build() -> void:
 		var d := _tanks[i]
 		var label := ("%s   %s" % [d.display_name.to_upper(), d.role]) if dense else "%s\n%s" % [d.display_name.to_upper(), d.role]
 		var h := 40 if dense else ((50 if packed else 56) if crowded else 66)
-		var b := _card_button(label, Tiers.color(d.tier), Vector2(270, h))
+		var b := _card_button(label, Tiers.color(d.tier), Vector2(322, h))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.add_theme_font_size_override("font_size", 16 if dense else 18)
 		_tier_card(b, d.tier, h)
+		var lock := TextureRect.new()
+		lock.texture = LOCK_ICON
+		lock.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		lock.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		lock.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lock.modulate = Color(1, 1, 1, 0.8)
+		lock.anchor_left = 1.0
+		lock.anchor_right = 1.0
+		lock.anchor_top = 0.5
+		lock.anchor_bottom = 0.5
+		lock.offset_left = -34
+		lock.offset_right = -12
+		lock.offset_top = -11
+		lock.offset_bottom = 11
+		b.add_child(lock)
+		_lock_icons.append(lock)
+		var strip := ProgressBar.new()
+		strip.show_percentage = false
+		strip.max_value = 1.0
+		strip.step = 0.0
+		strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		strip.add_theme_stylebox_override("background", _bar_box(Color(0, 0, 0, 0.5)))
+		strip.add_theme_stylebox_override("fill", _bar_box(CYAN))
+		strip.anchor_top = 1.0
+		strip.anchor_bottom = 1.0
+		strip.anchor_right = 1.0
+		strip.offset_left = 14
+		strip.offset_right = -42
+		strip.offset_top = -7
+		strip.offset_bottom = -3
+		b.add_child(strip)
+		_card_bars.append(strip)
 		b.pressed.connect(_select_tank.bind(i))
 		list.add_child(b)
 		_tank_buttons.append(b)
@@ -143,6 +207,7 @@ func _build() -> void:
 	list.add_child(soon)
 
 	_build_credits()
+	_build_shop_button()
 
 	# Tank info panel, top right.
 	var info := PanelContainer.new()
@@ -184,6 +249,32 @@ func _build() -> void:
 	_role_label.add_theme_color_override("font_color", Color(1, 1, 1, 0.65))
 	_role_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	trow.add_child(_role_label)
+	# Progression state of a tank you don't own: RESEARCHING + bar / SHOP price / LOCKED - needs.
+	_state_box = VBoxContainer.new()
+	_state_box.add_theme_constant_override("separation", 4)
+	ib.add_child(_state_box)
+	var srow := HBoxContainer.new()
+	srow.add_theme_constant_override("separation", 8)
+	_state_box.add_child(srow)
+	var sicon := TextureRect.new()
+	sicon.texture = LOCK_ICON
+	sicon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	sicon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	sicon.custom_minimum_size = Vector2(22, 22)
+	srow.add_child(sicon)
+	_state_label = Label.new()
+	_state_label.add_theme_font_size_override("font_size", 18)
+	_state_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_state_label.custom_minimum_size = Vector2(400, 0)
+	srow.add_child(_state_label)
+	_state_bar = ProgressBar.new()
+	_state_bar.show_percentage = false
+	_state_bar.max_value = 1.0
+	_state_bar.step = 0.0
+	_state_bar.custom_minimum_size = Vector2(0, 10)
+	_state_bar.add_theme_stylebox_override("background", _bar_box(Color(1, 1, 1, 0.1)))
+	_state_bar.add_theme_stylebox_override("fill", _bar_box(CYAN))
+	_state_box.add_child(_state_bar)
 	for st in STATS:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
@@ -235,6 +326,50 @@ func _build() -> void:
 	bottom.alignment = BoxContainer.ALIGNMENT_END
 	add_child(bottom)
 
+	# RESEARCH: the tank your XP goes toward (Progression.target), with its bar.
+	var rp := PanelContainer.new()
+	rp.add_theme_stylebox_override("panel", _box(PANEL, CYAN.darkened(0.4), 2))
+	rp.tooltip_text = "GSL XP from every match goes here automatically"
+	# Above ONLINE + PLAY, right-aligned with them.
+	rp.anchor_left = 1.0
+	rp.anchor_right = 1.0
+	rp.anchor_top = 1.0
+	rp.anchor_bottom = 1.0
+	rp.offset_right = -40
+	rp.offset_left = -40 - 454
+	rp.offset_bottom = -146
+	rp.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	add_child(rp)
+	var rv := VBoxContainer.new()
+	rv.add_theme_constant_override("separation", 2)
+	rp.add_child(rv)
+	var rrow := HBoxContainer.new()
+	rrow.add_theme_constant_override("separation", 10)
+	rv.add_child(rrow)
+	var rh := Label.new()
+	rh.text = "RESEARCH"
+	rh.add_theme_font_size_override("font_size", 13)
+	rh.add_theme_color_override("font_color", Color(1, 1, 1, 0.55))
+	rh.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rrow.add_child(rh)
+	_research_name = Label.new()
+	_research_name.add_theme_font_size_override("font_size", 20)
+	_research_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rrow.add_child(_research_name)
+	_research_bar = ProgressBar.new()
+	_research_bar.show_percentage = false
+	_research_bar.max_value = 1.0
+	_research_bar.step = 0.0
+	_research_bar.custom_minimum_size = Vector2(0, 8)
+	_research_bar.add_theme_stylebox_override("background", _bar_box(Color(1, 1, 1, 0.1)))
+	_research_bar.add_theme_stylebox_override("fill", _bar_box(CYAN))
+	rv.add_child(_research_bar)
+	_research_xp = Label.new()
+	_research_xp.add_theme_font_size_override("font_size", 14)
+	_research_xp.add_theme_color_override("font_color", Color(1, 1, 1, 0.7))
+	_research_xp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rrow.add_child(_research_xp)
+
 	var mode_panel := PanelContainer.new()
 	mode_panel.add_theme_stylebox_override("panel", _box(PANEL, Color(1, 1, 1, 0.12), 2))
 	mode_panel.custom_minimum_size = Vector2(380, 92)
@@ -282,6 +417,7 @@ func _build() -> void:
 	online.add_theme_stylebox_override("pressed", _box(CYAN.darkened(0.6), CYAN, 3))
 	online.pressed.connect(open_online)
 	bottom.add_child(online)
+	_online_button = online
 
 	var play := Button.new()
 	play.text = "PLAY"
@@ -293,8 +429,11 @@ func _build() -> void:
 	play.add_theme_stylebox_override("hover", _box(CYAN.lightened(0.3), CYAN, 0))
 	play.add_theme_stylebox_override("pressed", _box(CYAN.darkened(0.2), CYAN, 0))
 	play.add_theme_stylebox_override("focus", _box(CYAN, Color.WHITE, 3))
+	play.add_theme_stylebox_override("disabled", _box(Color(0.2, 0.22, 0.26, 0.95), Color(1, 1, 1, 0.15), 2))
+	play.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.45))
 	play.pressed.connect(_deploy)
 	bottom.add_child(play)
+	_play_button = play
 
 	# Controls hint, bottom left.
 	var hint := Label.new()
@@ -420,6 +559,7 @@ func _build_credits() -> void:
 
 
 func _process(delta: float) -> void:
+	_update_toast(delta)
 	if _cred_t < 0.0:
 		return
 	_cred_t += delta
@@ -528,7 +668,9 @@ func _index_of(path: String) -> int:
 func _select_tank(i: int) -> void:
 	for k in _tank_buttons.size():
 		_tank_buttons[k].button_pressed = k == i
-	GameConfig.tank_path = GameConfig.TANKS[i]
+	_sel = i
+	if Progression.owns_path(GameConfig.TANKS[i]):
+		GameConfig.tank_path = GameConfig.TANKS[i]
 	var d := _tanks[i]
 	_garage.show_tank(d, GameConfig.PLAYER_NUMBERS.get(d.key(), 0))
 	_name_label.text = d.display_name.to_upper()
@@ -573,6 +715,7 @@ func _select_tank(i: int) -> void:
 		"[b][color=#4de6ff]POWER PLAY (F): %s[/color][/b]\n[b]PERK: %s[/b]\n" % [info[0], info[1]]
 		+ "[color=#ffffffaa]%s[/color]" % TANK_BLURB.get(d.key(), "")
 	)
+	_refresh_state()
 
 
 func _select_mode(i: int) -> void:
@@ -584,6 +727,8 @@ func _select_mode(i: int) -> void:
 
 ## The online screen over the garage (scripts/ui/online_lobby.gd).
 func open_online() -> OnlineLobby:
+	if not Progression.owns_path(GameConfig.TANKS[_sel]):
+		return null
 	var existing := get_node_or_null("Online") as OnlineLobby
 	if existing != null:
 		return existing
@@ -594,6 +739,8 @@ func open_online() -> OnlineLobby:
 
 
 func _deploy() -> void:
+	if not Progression.owns_path(GameConfig.TANKS[_sel]):
+		return
 	GameConfig.show_loading = true
 	get_tree().change_scene_to_file("res://scenes/main.tscn")
 
@@ -685,3 +832,398 @@ func _close_tag_popup() -> void:
 	if _tag_popup != null:
 		_tag_popup.queue_free()
 		_tag_popup = null
+
+
+# ---------------------------------------------------------------- progression
+
+## Everything that shows progression state: cards, research panel, SHOP button, info panel.
+func _refresh_progress() -> void:
+	var tgt := Progression.target()
+	var txp := Progression.xp()
+	for i in _tanks.size():
+		var k := _tanks[i].key()
+		var st := Progression.status(k)
+		var owned := st == "owned"
+		_lock_icons[i].visible = not owned
+		_lock_icons[i].modulate = (GOLD if st == "shop" else (CYAN if st == "research" else Color(1, 1, 1, 0.7)))
+		_card_bars[i].visible = st == "research"
+		if st == "research":
+			_card_bars[i].value = clampf(float(txp) / Progression.xp_cost(k), 0.0, 1.0)
+		var b := _tank_buttons[i]
+		var fc := Color(1, 1, 1, 1.0) if owned else Color(0.62, 0.64, 0.7)
+		b.add_theme_color_override("font_color", fc)
+		b.add_theme_color_override("font_hover_color", Color(1, 1, 1, 1.0 if owned else 0.75))
+		var tip := "%s tier" % Tiers.label(_tanks[i].tier).capitalize()
+		match st:
+			"research": tip += " - researching"
+			"shop": tip += " - in the SHOP"
+			"locked": tip += " - locked"
+		b.tooltip_text = tip
+	if tgt != "":
+		_research_name.text = Progression.display(tgt)
+		_research_name.add_theme_color_override("font_color", Tiers.color(Progression.tier_of(tgt)).lerp(Color.WHITE, 0.3))
+		_research_bar.visible = true
+		_research_bar.value = clampf(float(txp) / Progression.xp_cost(tgt), 0.0, 1.0)
+		_research_xp.text = "%s / %s XP" % [Credits.fmt(txp), Credits.fmt(Progression.xp_cost(tgt))]
+	elif not Progression.pending_offer().is_empty():
+		_research_name.text = "CHOOSE NEXT"
+		_research_name.add_theme_color_override("font_color", CYAN)
+		_research_bar.visible = false
+		_research_xp.text = "A tank is waiting to be picked"
+	else:
+		_research_name.text = "ALL RESEARCHED" if Progression.shop().is_empty() else "NOTHING TO RESEARCH"
+		_research_name.add_theme_color_override("font_color", Color(1, 1, 1, 0.8))
+		_research_bar.visible = false
+		_research_xp.text = "XP turns into credits (2 XP = 1)"
+	var n := Progression.shop().size()
+	_shop_button.text = "SHOP  (%d)" % n if n > 0 else "SHOP"
+	_credits_label.text = Credits.fmt(Credits.total()) if _cred_t < 0.0 else _credits_label.text
+	_refresh_state()
+
+
+## Info panel state + PLAY / ONLINE for the tank on the pad.
+func _refresh_state() -> void:
+	if _state_box == null or _play_button == null:
+		return
+	var k := _tanks[_sel].key()
+	var st := Progression.status(k)
+	_state_box.visible = st != "owned"
+	_state_bar.visible = st == "research"
+	match st:
+		"research":
+			var x := Progression.xp()
+			var c := Progression.xp_cost(k)
+			_state_label.text = "RESEARCHING  %s / %s XP" % [Credits.fmt(x), Credits.fmt(c)]
+			_state_label.add_theme_color_override("font_color", CYAN)
+			_state_bar.value = clampf(float(x) / c, 0.0, 1.0)
+		"shop":
+			_state_label.text = "IN THE SHOP  %s GSL credits" % Credits.fmt(Progression.shop_price(k))
+			_state_label.add_theme_color_override("font_color", GOLD)
+		"offer":
+			_state_label.text = "OFFERED - pick your next research target"
+			_state_label.add_theme_color_override("font_color", CYAN)
+		_:
+			_state_label.text = Progression.lock_reason(k)
+			_state_label.add_theme_color_override("font_color", Color(1, 0.62, 0.55))
+	var owned := st == "owned"
+	_play_button.disabled = not owned
+	_play_button.text = "PLAY" if owned else "LOCKED"
+	_online_button.disabled = not owned
+	_online_button.modulate = Color(1, 1, 1, 1.0 if owned else 0.4)
+
+
+func _build_shop_button() -> void:
+	_shop_button = Button.new()
+	_shop_button.text = "SHOP"
+	_shop_button.focus_mode = Control.FOCUS_NONE
+	_shop_button.anchor_left = 1.0
+	_shop_button.anchor_right = 1.0
+	_shop_button.offset_right = -516
+	_shop_button.offset_left = -716
+	_shop_button.offset_top = 98
+	_shop_button.offset_bottom = 140
+	_shop_button.add_theme_font_size_override("font_size", 18)
+	_shop_button.add_theme_color_override("font_color", GOLD)
+	_shop_button.add_theme_color_override("font_hover_color", Color.WHITE)
+	_shop_button.add_theme_stylebox_override("normal", _box(Color(0.05, 0.05, 0.07, 0.9), Color(1.0, 0.76, 0.2, 0.6), 2))
+	_shop_button.add_theme_stylebox_override("hover", _box(Color(0.12, 0.1, 0.05, 0.95), GOLD, 2))
+	_shop_button.add_theme_stylebox_override("pressed", _box(Color(0.25, 0.18, 0.04, 0.95), GOLD, 2))
+	_shop_button.tooltip_text = "Tanks you skipped, for GSL Credits"
+	_shop_button.pressed.connect(open_shop)
+	add_child(_shop_button)
+
+
+func _show_toast(text: String) -> void:
+	if _toast == null:
+		_toast = Label.new()
+		_toast.add_theme_font_size_override("font_size", 34)
+		_toast.add_theme_color_override("font_color", CYAN.lerp(Color.WHITE, 0.4))
+		_toast.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+		_toast.add_theme_constant_override("outline_size", 10)
+		_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_toast.anchor_left = 0.5
+		_toast.anchor_right = 0.5
+		_toast.offset_left = -400
+		_toast.offset_right = 400
+		_toast.offset_top = 160
+		_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_toast.z_index = 50
+		add_child(_toast)
+	_toast.text = text
+	_toast_t = 0.0
+	_toast.modulate.a = 1.0
+
+
+func _update_toast(delta: float) -> void:
+	if _toast == null or _toast_t < 0.0:
+		return
+	_toast_t += delta
+	_toast.modulate.a = clampf(_toast_t / 0.25, 0.0, 1.0) * clampf((4.0 - _toast_t) / 0.6, 0.0, 1.0)
+	_toast.offset_top = 160.0 + 8.0 * (1.0 - clampf(_toast_t / 0.25, 0.0, 1.0))
+	if _toast_t > 4.0:
+		_toast_t = -1.0
+
+
+func _close_overlay() -> void:
+	if _overlay != null:
+		_overlay.queue_free()
+		_overlay = null
+
+
+## Dark veil + centred panel; returns the panel's VBox.
+func _overlay_panel(accent: Color) -> VBoxContainer:
+	_close_overlay()
+	var veil := ColorRect.new()
+	veil.color = Color(0, 0.01, 0.04, 0.78)
+	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	veil.mouse_filter = Control.MOUSE_FILTER_STOP
+	veil.z_index = 40
+	add_child(veil)
+	_overlay = veil
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	veil.add_child(center)
+	var panel := PanelContainer.new()
+	var box := _box(PANEL, accent.darkened(0.2), 3)
+	box.content_margin_left = 32
+	box.content_margin_right = 32
+	box.content_margin_top = 24
+	box.content_margin_bottom = 24
+	panel.add_theme_stylebox_override("panel", box)
+	center.add_child(panel)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	panel.add_child(v)
+	return v
+
+
+func _art(key: String, size: Vector2) -> TextureRect:
+	var path := "res://textures/loading/%s.jpg" % key
+	var r := TextureRect.new()
+	r.texture = load(path) if ResourceLoader.exists(path) else null
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	r.custom_minimum_size = size
+	r.clip_contents = true
+	return r
+
+
+func _badge_row(key: String, font: int) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var tier := Progression.tier_of(key)
+	var bd := TextureRect.new()
+	bd.texture = Tiers.badge(tier)
+	bd.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bd.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	bd.custom_minimum_size = Vector2(font + 10, font + 10)
+	row.add_child(bd)
+	var nl := Label.new()
+	nl.text = Progression.display(key)
+	nl.add_theme_font_size_override("font_size", font)
+	nl.add_theme_color_override("font_color", Tiers.color(tier).lerp(Color.WHITE, 0.35))
+	row.add_child(nl)
+	var tl := Label.new()
+	tl.text = Tiers.label(tier)
+	tl.add_theme_font_size_override("font_size", 13)
+	tl.add_theme_color_override("font_color", Tiers.color(tier))
+	tl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(tl)
+	return row
+
+
+## The choice after an unlock: 1-3 tank cards, pick one to research; the rest go to the SHOP.
+func _open_offer(unlocked := "") -> void:
+	var offer := Progression.pending_offer()
+	if offer.is_empty():
+		return
+	var v := _overlay_panel(CYAN)
+	_overlay.name = "OfferPopup"
+	if unlocked != "":
+		var u := Label.new()
+		u.text = unlocked
+		u.add_theme_font_size_override("font_size", 22)
+		u.add_theme_color_override("font_color", Color(0.55, 1.0, 0.6))
+		u.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(u)
+	var h := Label.new()
+	h.text = "CHOOSE YOUR NEXT TANK"
+	h.add_theme_font_size_override("font_size", 32)
+	h.add_theme_color_override("font_color", CYAN)
+	h.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(h)
+	var sub := Label.new()
+	sub.text = ("Pick your next research target. Your GSL XP goes into it after every match.\nThe ones you skip go to the SHOP, where they cost GSL Credits."
+		if offer.size() > 1 else "Your next research target. Your GSL XP goes into it after every match.")
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.add_theme_font_size_override("font_size", 16)
+	sub.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
+	v.add_child(sub)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(row)
+	for k in offer:
+		var tc := Tiers.color(Progression.tier_of(k))
+		var card := PanelContainer.new()
+		var cs := _box(Color(0.04, 0.06, 0.1, 0.95), tc, 3)
+		cs.content_margin_left = 0
+		cs.content_margin_right = 0
+		cs.content_margin_top = 0
+		cs.content_margin_bottom = 14
+		card.add_theme_stylebox_override("panel", cs)
+		row.add_child(card)
+		var cv := VBoxContainer.new()
+		cv.add_theme_constant_override("separation", 8)
+		cv.custom_minimum_size = Vector2(330, 0)
+		card.add_child(cv)
+		cv.add_child(_art(k, Vector2(330, 186)))
+		var inner := VBoxContainer.new()
+		inner.add_theme_constant_override("separation", 6)
+		var pad := MarginContainer.new()
+		pad.add_theme_constant_override("margin_left", 16)
+		pad.add_theme_constant_override("margin_right", 16)
+		pad.add_child(inner)
+		cv.add_child(pad)
+		inner.add_child(_badge_row(k, 24))
+		var role := Label.new()
+		var d := Progression.data(k)
+		role.text = d.role if d != null else ""
+		role.add_theme_font_size_override("font_size", 14)
+		role.add_theme_color_override("font_color", Color(1, 1, 1, 0.6))
+		inner.add_child(role)
+		var bl := Label.new()
+		bl.text = Progression.BLURB.get(k, "")
+		bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		bl.custom_minimum_size = Vector2(298, 44)
+		bl.add_theme_font_size_override("font_size", 15)
+		inner.add_child(bl)
+		var cost := Label.new()
+		cost.text = "%s XP to research" % Credits.fmt(Progression.xp_cost(k))
+		cost.add_theme_font_size_override("font_size", 17)
+		cost.add_theme_color_override("font_color", CYAN)
+		inner.add_child(cost)
+		var go := _card_button("RESEARCH", tc, Vector2(298, 46))
+		go.toggle_mode = false
+		go.name = "Pick_%s" % k
+		go.pressed.connect(_pick_offer.bind(k))
+		inner.add_child(go)
+
+
+func _pick_offer(key: String) -> void:
+	if not Progression.pick(key):
+		return
+	_close_overlay()
+	var st := Progression.status(key)
+	var msg := "RESEARCHING %s" % Progression.display(key)
+	if st == "owned": # banked XP covered it already: unlocked, and maybe another choice
+		msg = "%s UNLOCKED!" % Progression.display(key)
+		Progression.just_unlocked.clear()
+	_refresh_progress()
+	if not Progression.pending_offer().is_empty():
+		_open_offer(msg if st == "owned" else "")
+	else:
+		_show_toast(msg)
+
+
+## The SHOP: tanks offered but skipped, for GSL Credits.
+func open_shop() -> void:
+	var v := _overlay_panel(GOLD)
+	_overlay.name = "ShopPanel"
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 12)
+	v.add_child(top)
+	var h := Label.new()
+	h.text = "SHOP"
+	h.add_theme_font_size_override("font_size", 32)
+	h.add_theme_color_override("font_color", GOLD)
+	h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(h)
+	var coin := TextureRect.new()
+	coin.texture = preload("res://textures/ui/gsl_credit.png")
+	coin.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	coin.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	coin.custom_minimum_size = Vector2(34, 34)
+	top.add_child(coin)
+	var have := Label.new()
+	have.text = Credits.fmt(Credits.total())
+	have.add_theme_font_size_override("font_size", 24)
+	have.add_theme_color_override("font_color", GOLD)
+	top.add_child(have)
+	var sub := Label.new()
+	sub.text = "Tanks you skipped in your research line. Buy one with GSL Credits to unlock it now."
+	sub.add_theme_font_size_override("font_size", 15)
+	sub.add_theme_color_override("font_color", Color(1, 1, 1, 0.7))
+	v.add_child(sub)
+	var list := Progression.shop()
+	if list.is_empty():
+		var none := Label.new()
+		none.text = "Nothing here yet. Tanks you don't pick after an unlock end up here."
+		none.add_theme_font_size_override("font_size", 17)
+		none.custom_minimum_size = Vector2(640, 60)
+		v.add_child(none)
+	var credits := Credits.total()
+	for k in list:
+		var tc := Tiers.color(Progression.tier_of(k))
+		var rowp := PanelContainer.new()
+		var rs := _box(Color(0.04, 0.06, 0.1, 0.95), tc.darkened(0.3), 2)
+		rs.content_margin_left = 8
+		rs.content_margin_top = 8
+		rs.content_margin_bottom = 8
+		rowp.add_theme_stylebox_override("panel", rs)
+		v.add_child(rowp)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 16)
+		rowp.add_child(row)
+		row.add_child(_art(k, Vector2(160, 90)))
+		var mid := VBoxContainer.new()
+		mid.add_theme_constant_override("separation", 4)
+		mid.custom_minimum_size = Vector2(330, 0)
+		mid.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(mid)
+		mid.add_child(_badge_row(k, 22))
+		var bl := Label.new()
+		bl.text = Progression.BLURB.get(k, "")
+		bl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		bl.add_theme_font_size_override("font_size", 14)
+		bl.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
+		mid.add_child(bl)
+		var price := Progression.shop_price(k)
+		var pl := Label.new()
+		pl.text = "%s" % Credits.fmt(price)
+		pl.custom_minimum_size = Vector2(90, 0)
+		pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		pl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		pl.add_theme_font_size_override("font_size", 22)
+		pl.add_theme_color_override("font_color", GOLD if credits >= price else Color(1, 0.55, 0.5))
+		row.add_child(pl)
+		var buy := _card_button("BUY", GOLD, Vector2(110, 50))
+		buy.toggle_mode = false
+		buy.name = "Buy_%s" % k
+		buy.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		buy.disabled = credits < price
+		buy.add_theme_stylebox_override("disabled", _box(Color(0.15, 0.15, 0.17, 0.9), Color(1, 1, 1, 0.12), 2))
+		buy.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.35))
+		buy.tooltip_text = "" if credits >= price else "You need %s more credits" % Credits.fmt(price - credits)
+		buy.pressed.connect(_buy.bind(k))
+		row.add_child(buy)
+	var close := _card_button("CLOSE", Color(0.6, 0.6, 0.65), Vector2(140, 46))
+	close.toggle_mode = false
+	close.size_flags_horizontal = Control.SIZE_SHRINK_END
+	close.pressed.connect(_close_overlay)
+	v.add_child(close)
+
+
+func _buy(key: String) -> void:
+	if not Progression.buy(key):
+		return
+	_close_overlay()
+	Progression.just_unlocked.clear()
+	_refresh_progress()
+	for i in _tanks.size():
+		if _tanks[i].key() == key:
+			_select_tank(i)
+	if not Progression.pending_offer().is_empty():
+		_open_offer("%s UNLOCKED!" % Progression.display(key))
+	else:
+		_show_toast("%s UNLOCKED!" % Progression.display(key))

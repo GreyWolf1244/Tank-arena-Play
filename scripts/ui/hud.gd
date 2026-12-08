@@ -766,7 +766,9 @@ func _draw_end_overlay(size: Vector2, c: Vector2) -> void:
 	_text_centered(c + Vector2(0, 60), "Kills  %d  -  %d" % [game.kills[0], game.kills[1]], 20, Color(1, 1, 1, 0.8))
 	if not game.credits_result.is_empty():
 		_text_centered(c + Vector2(0, 88), "+%s GSL CREDITS" % Credits.fmt(int(game.credits_result.total)), 22, Color(1.0, 0.8, 0.25))
-	_text_centered(c + Vector2(0, 130), "Back to the menu in a few seconds  (Q to go now)", 18, Color(1, 1, 1, 0.7))
+	if not game.xp_result.is_empty():
+		_text_centered(c + Vector2(0, 116), Progression.result_line(game.xp_result), 20, Color(0.4, 0.9, 1.0))
+	_text_centered(c + Vector2(0, 150), "Back to the menu in a few seconds  (Q to go now)", 18, Color(1, 1, 1, 0.7))
 
 
 func _draw_start_overlay(size: Vector2, c: Vector2) -> void:

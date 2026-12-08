@@ -75,6 +75,7 @@ var _mvp_box: Control
 var _dust: CPUParticles3D
 var _theta := 0.0
 var _cred: Dictionary = {} ## Credits.award result for this match
+var _xp_label: Label ## "+420 XP toward WASP" (Progression.award)
 var _cred_box: Control
 var _cred_amount: Label
 var _cred_lines: Label
@@ -571,6 +572,19 @@ func _build_credits_ui() -> void:
 		parts.append(("%s %s  +%d" % [l[0], detail, l[2]]) if detail != "" else "%s  +%d" % [l[0], l[2]])
 	_cred_lines.text = "   ".join(parts)
 	_cred_box.add_child(_cred_lines)
+	# GSL XP toward the research target, under the credits.
+	var xr: Dictionary = Progression.award(game, player) if game != null and player != null else {}
+	var xl := Progression.result_line(xr)
+	if xl != "":
+		_xp_label = Label.new()
+		_xp_label.text = xl
+		_xp_label.add_theme_font_size_override("font_size", 20)
+		var unlocked: bool = String(xr.get("target", "")) in xr.get("unlocked", [])
+		_xp_label.add_theme_color_override("font_color", Color(0.55, 1.0, 0.6) if unlocked else Color(0.4, 0.9, 1.0))
+		_xp_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+		_xp_label.add_theme_constant_override("outline_size", 6)
+		_xp_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_cred_box.add_child(_xp_label)
 	_tick = AudioStreamPlayer.new()
 	_tick.stream = TICK
 	_tick.volume_db = -14.0
@@ -587,7 +601,7 @@ func _update_credits_ui() -> void:
 		return
 	var vs := _ui_root.size
 	var w := vs.x * 0.42
-	var h := 112.0
+	var h := 112.0 if _xp_label == null else 150.0
 	var slide := 1.0 - pow(1.0 - clampf(ct / 0.3, 0.0, 1.0), 3.0)
 	_cred_box.position = Vector2(vs.x * 0.56 + (1.0 - slide) * vs.x * 0.45, vs.y - 54.0 - h - 18.0)
 	_cred_box.size = Vector2(w, h)
@@ -615,7 +629,11 @@ func _update_credits_ui() -> void:
 	_cred_amount.pivot_offset = Vector2(0, 26)
 	_cred_amount.scale = Vector2.ONE * pop
 	_cred_lines.position = Vector2(84, 62)
-	_cred_lines.size = Vector2(w - 96, h - 66)
+	_cred_lines.size = Vector2(w - 96, 44)
+	if _xp_label != null:
+		_xp_label.position = Vector2(84, 108)
+		_xp_label.size = Vector2(w - 96, 36)
+		_xp_label.modulate.a = clampf((ct - 0.25 - CRED_COUNT) / 0.3, 0.0, 1.0)
 
 
 func _update_mvp_ui() -> void:
