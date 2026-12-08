@@ -81,6 +81,18 @@ Tests: `tests/ghost_test.tscn` (`--fixed-fps 60`: duration, firing and hit cance
 ## GSL Credits (2026-12-07)
 The start of progression; credits don't buy anything yet. Every match you play to the end pays out once, right as it ends (`scripts/game/credits.gd`), and the total is saved in `user://progress.cfg` under `[progress] credits`. Formula (Hark's pick, a typical match is about 150-400): finishing +100, win +100 (draw +50), +25 a kill, +10 an assist (you damaged the tank in the 10 s before a teammate killed it), +5 per 100 damage dealt, Zone Control only +5 per 10 s in the zone, team MVP +50, total rounded to 5. Quitting with Q before the end pays nothing. The end-of-match cinematic shows "+N GSL CREDITS" ticking up with the breakdown under the MVP banner (the old results screen shows the total), and the garage's counter (top right, the gold hex coin `textures/ui/gsl_credit.png`, drawn by `tools/make_credit_icon.py`) ticks up from the old total with a "+N" when you come back. Test: `tests/credits_test.tscn` (uses its own progress file). Garage shot with a tick: `CREDITS_TICK=250 tests/menu_shot.tscn`.
 
+## Tank tiers (2026-12-07)
+Visual only for now: no unlocks or prices. Each tank sets `tier` in its `data/tanks/<id>.tres` (`TankData.tier`: `rare`, `epic`, `legendary` or `mythic`), and `scripts/game/tiers.gd` (`Tiers`) holds each tier's colour, name and badge.
+
+| Tier | Colour | Tanks |
+|---|---|---|
+| Rare | `#3D8BFF` blue, 1 pip | Strongarm, Wasp |
+| Epic | `#B13DFF` violet, 2 pips | HAMR-9, Commander, Pulse, Ghost |
+| Legendary | `#FF9F1C` orange-gold, 3 pips + wings | Ripoff, Duo, Vehement, Enforcer |
+| Mythic | `#FF3B4E` crimson, 4 pips + wings + crown | none yet |
+
+Epic leans magenta so it doesn't read as Ghost's lavender cloak UI; Legendary leans orange so it stays apart from the GSL Credit coin's yellow gold. Badges are `textures/ui/tier_<tier>.png` (128 px, a shield with a cut gem, drawn by `tools/make_tier_badges.py`; keep its colours in step with `Tiers.COLOR`). Where tiers show: the garage tank list (badge and a tier-coloured left bar and border on each card, class label kept), the info panel (a slanted ribbon with the badge and the tier name under the tank name, then class and armour), the thin inner ring on the turntable, the team intro name banners (tank name, then badge + tier name in tier colour) and the loading screen (badge + tier name before tank / class). A new tank just sets `tier`.
+
 ## Camera dynamics (2026-12-07)
 The third-person camera reacts to what the tank does (`scripts/camera/camera_fx.gd`, all values at the top of the file; `TankCamera.FX_SCALE` scales everything, 0 turns it off, `CAM_FX=<n>` env overrides). Nothing rolls, and the aim ray always uses the steady camera, so none of it moves where your shot goes.
 - **Recoil kick** on every shot: the view tips up and shoves back, then springs home (~0.15 s to the peak, settled by ~0.5 s), plus a little shake. Strength comes from the shell's damage: Vehement 1.0 (2.4 degrees, 0.5 m), Strongarm 0.55, Duo 0.52, Wasp 0.49, Pulse 0.44, Commander 0.38, HAMR-9 0.32, Ripoff 0.07 a round (its held burst buzzes but its shake never builds past a cap).

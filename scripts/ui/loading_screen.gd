@@ -163,12 +163,28 @@ func _ready() -> void:
 	mode.text = _mode_title
 	mode.add_theme_font_size_override("font_size", 52)
 	info.add_child(mode)
+	# Your tank: tier badge and tier name in tier colour, then name / class.
+	var trow := HBoxContainer.new()
+	trow.add_theme_constant_override("separation", 8)
+	info.add_child(trow)
+	if _data != null and Tiers.valid(_data.tier):
+		var badge := TextureRect.new()
+		badge.texture = Tiers.badge(_data.tier)
+		badge.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		badge.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		badge.custom_minimum_size = Vector2(26, 26)
+		trow.add_child(badge)
+		var tl := Label.new()
+		tl.text = Tiers.label(_data.tier)
+		tl.add_theme_font_size_override("font_size", 18)
+		tl.add_theme_color_override("font_color", Tiers.color(_data.tier).lerp(Color.WHITE, 0.15))
+		trow.add_child(tl)
 	var tank := Label.new()
 	if _data != null:
-		tank.text = "%s   /   %s" % [_data.display_name.to_upper(), _data.role.to_upper()]
+		tank.text = ("/   %s   /   %s" if Tiers.valid(_data.tier) else "%s   /   %s") % [_data.display_name.to_upper(), _data.role.to_upper()]
 	tank.add_theme_font_size_override("font_size", 18)
 	tank.add_theme_color_override("font_color", Color(1, 1, 1, 0.7))
-	info.add_child(tank)
+	trow.add_child(tank)
 	var gap := Control.new()
 	gap.custom_minimum_size = Vector2(0, 14)
 	info.add_child(gap)

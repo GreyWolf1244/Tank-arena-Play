@@ -24,6 +24,9 @@ var _mode_index := 0
 var _garage: Garage
 var _name_label: Label
 var _role_label: Label
+var _tier_ribbon: PanelContainer
+var _tier_badge: TextureRect
+var _tier_label: Label
 var _bars := {}
 var _bar_values := {}
 var _abilities: RichTextLabel
@@ -119,9 +122,11 @@ func _build() -> void:
 	for i in _tanks.size():
 		var d := _tanks[i]
 		var label := ("%s   %s" % [d.display_name.to_upper(), d.role]) if dense else "%s\n%s" % [d.display_name.to_upper(), d.role]
-		var b := _card_button(label, d.body_color, Vector2(270, 40 if dense else ((50 if packed else 56) if crowded else 66)))
+		var h := 40 if dense else ((50 if packed else 56) if crowded else 66)
+		var b := _card_button(label, Tiers.color(d.tier), Vector2(270, h))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.add_theme_font_size_override("font_size", 16 if dense else 18)
+		_tier_card(b, d.tier, h)
 		b.pressed.connect(_select_tank.bind(i))
 		list.add_child(b)
 		_tank_buttons.append(b)
@@ -149,10 +154,31 @@ func _build() -> void:
 	_name_label = Label.new()
 	_name_label.add_theme_font_size_override("font_size", 40)
 	ib.add_child(_name_label)
+	# Tier ribbon (badge + LEGENDARY in tier colour), then the class and armour on the same row.
+	var trow := HBoxContainer.new()
+	trow.add_theme_constant_override("separation", 14)
+	ib.add_child(trow)
+	_tier_ribbon = PanelContainer.new()
+	_tier_ribbon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	trow.add_child(_tier_ribbon)
+	var rb := HBoxContainer.new()
+	rb.add_theme_constant_override("separation", 6)
+	_tier_ribbon.add_child(rb)
+	_tier_badge = TextureRect.new()
+	_tier_badge.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_tier_badge.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_tier_badge.custom_minimum_size = Vector2(28, 28)
+	rb.add_child(_tier_badge)
+	_tier_label = Label.new()
+	_tier_label.add_theme_font_size_override("font_size", 17)
+	_tier_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.6))
+	_tier_label.add_theme_constant_override("outline_size", 3)
+	rb.add_child(_tier_label)
 	_role_label = Label.new()
 	_role_label.add_theme_font_size_override("font_size", 17)
 	_role_label.add_theme_color_override("font_color", Color(1, 1, 1, 0.65))
-	ib.add_child(_role_label)
+	_role_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	trow.add_child(_role_label)
 	for st in STATS:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
@@ -424,6 +450,42 @@ func _card_button(text: String, accent: Color, min_size: Vector2) -> Button:
 	return b
 
 
+## Tier look on a tank card: a solid tier-coloured bar down the left edge and the tier badge
+## in front of the name (the card's border is already the tier colour).
+func _tier_card(b: Button, tier: String, h: int) -> void:
+	var tc := Tiers.color(tier)
+	var icon := mini(h - 12, 30)
+	for k in ["normal", "hover", "pressed", "hover_pressed"]:
+		var st := b.get_theme_stylebox(k) as StyleBoxFlat
+		if st != null:
+			st.content_margin_left = 16 + icon + 8
+	var bar := Panel.new()
+	var bs := StyleBoxFlat.new()
+	bs.bg_color = tc
+	bs.set_corner_radius_all(2)
+	bar.add_theme_stylebox_override("panel", bs)
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.anchor_bottom = 1.0
+	bar.offset_left = 4
+	bar.offset_right = 9
+	bar.offset_top = 6
+	bar.offset_bottom = -6
+	b.add_child(bar)
+	var badge := TextureRect.new()
+	badge.texture = Tiers.badge(tier)
+	badge.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	badge.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.anchor_top = 0.5
+	badge.anchor_bottom = 0.5
+	badge.offset_left = 15
+	badge.offset_right = 15 + icon
+	badge.offset_top = -icon * 0.5
+	badge.offset_bottom = icon * 0.5
+	b.add_child(badge)
+	b.tooltip_text = "%s tier" % Tiers.label(tier).capitalize()
+
+
 func _box(fill: Color, border: Color, width: int) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = fill
@@ -452,7 +514,22 @@ func _select_tank(i: int) -> void:
 	_garage.show_tank(d, GameConfig.PLAYER_NUMBERS.get(d.display_name.to_lower(), 0))
 	_name_label.text = d.display_name.to_upper()
 	_name_label.add_theme_color_override("font_color", d.body_color.lerp(Color.WHITE, 0.25))
-	_role_label.text = "%s     Armor %d / %d / %d mm" % [d.role, int(d.armor_hull_front), int(d.armor_hull_side), int(d.armor_hull_rear)]
+	var tc := Tiers.color(d.tier)
+	_tier_badge.texture = Tiers.badge(d.tier)
+	_tier_label.text = Tiers.label(d.tier)
+	_tier_label.add_theme_color_override("font_color", tc.lerp(Color.WHITE, 0.15))
+	var rs := StyleBoxFlat.new()
+	rs.bg_color = Color(tc.r, tc.g, tc.b, 0.16)
+	rs.border_color = tc
+	rs.border_width_left = 4
+	rs.set_corner_radius_all(3)
+	rs.skew = Vector2(-0.18, 0)
+	rs.content_margin_left = 8
+	rs.content_margin_right = 14
+	rs.content_margin_top = 2
+	rs.content_margin_bottom = 2
+	_tier_ribbon.add_theme_stylebox_override("panel", rs)
+	_role_label.text = "%s    Armor %d / %d / %d mm" % [d.role, int(d.armor_hull_front), int(d.armor_hull_side), int(d.armor_hull_rear)]
 	for st in STATS:
 		var key: String = st[1]
 		var v: float = d.get(key)

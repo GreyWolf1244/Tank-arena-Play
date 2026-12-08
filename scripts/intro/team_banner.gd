@@ -10,7 +10,7 @@ extends Node3D
 ##   0.00-0.28  glitch: strips flicker in and out at random sideways offsets, cyan ghost copy
 ##   0.28       slam: everything snaps together, the banner punches in from 125% with a flash
 ##   0.32-0.60  the tag decodes left to right out of random characters, then slams (scale)
-##   0.62-0.92  the tank name slides in underneath
+##   0.62-0.92  the tank name slides in underneath, with its tier (badge + RARE/EPIC/...) after it
 ## Afterwards a strip glitches for a frame now and then. leave() glitches it out.
 
 const DIR := "res://textures/banners/team/"
@@ -26,6 +26,7 @@ const SCRAMBLE := "#$%&@0123456789ABCDEFGHKMNPRSTVWXZ/\\<>"
 
 var tag := "PLAYER"
 var tank_name := ""
+var tier := "" ## Tiers id; shown after the tank name in tier colour when set
 var accent := Color(0.3, 0.85, 1.0)
 var width := 10.0 ## world metres
 
@@ -37,6 +38,8 @@ var _flash_mat: StandardMaterial3D
 var _h := 1.0 ## banner height in texture px
 var _tag: Label3D
 var _name: Label3D
+var _tier_label: Label3D
+var _tier_badge: Sprite3D
 var _body: Node3D
 var _t0 := -1.0
 var _leave_t := -1.0
@@ -101,10 +104,71 @@ func _ready() -> void:
 	_name.modulate = Color(1.0, 0.8, 0.28, 0)
 	_name.outline_modulate.a = 0.0
 	_name.position = box_c + Vector3(0, -box_h * 0.3, width * 0.006)
+	if Tiers.valid(tier) and tank_name != "":
+		_add_tier(box_w * 0.86)
 	_name.set_meta("final", _name.position)
 	for s in _strips:
 		s.visible = false
 	_body.visible = false
+
+
+## Name row: NAME  [badge] TIER. The tier pieces are children of the name label so they slide
+## with it; their alpha follows it in _name_alpha().
+func _add_tier(max_w: float) -> void:
+	var font := ThemeDB.fallback_font
+	var tt := Tiers.label(tier)
+	var wn := font.get_string_size(tank_name, HORIZONTAL_ALIGNMENT_LEFT, -1, _name.font_size).x
+	var wt := font.get_string_size(tt, HORIZONTAL_ALIGNMENT_LEFT, -1, _name.font_size).x
+	var cap := float(_name.font_size) * 0.74 # cap height in label px
+	var gap := cap * 0.9
+	var bh := cap * 1.55 # badge height
+	var total := wn + gap + bh + gap * 0.35 + wt
+	var ps := _name.pixel_size
+	if total * ps > max_w:
+		ps = max_w / total
+		_name.pixel_size = ps
+	var x0 := -total * 0.5
+	var name_cx := x0 + wn * 0.5
+	_name.position.x += name_cx * ps
+	var bx := x0 + wn + gap + bh * 0.5
+	_tier_badge = Sprite3D.new()
+	_tier_badge.texture = Tiers.badge(tier)
+	_tier_badge.pixel_size = bh * ps / float(_tier_badge.texture.get_height())
+	_tier_badge.shaded = false
+	_tier_badge.double_sided = false
+	_tier_badge.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
+	_tier_badge.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_tier_badge.render_priority = 5
+	_tier_badge.position = Vector3((bx - name_cx) * ps, cap * 0.04 * ps, 0.001)
+	_tier_badge.modulate.a = 0.0
+	_name.add_child(_tier_badge)
+	_tier_label = Label3D.new()
+	_tier_label.text = tt
+	_tier_label.font_size = _name.font_size
+	_tier_label.pixel_size = ps
+	_tier_label.outline_size = _name.outline_size
+	_tier_label.outline_modulate = Color(0, 0, 0, 0)
+	_tier_label.shaded = false
+	_tier_label.double_sided = false
+	_tier_label.render_priority = 4
+	_tier_label.outline_render_priority = 3
+	_tier_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_tier_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_tier_label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	var tc := Tiers.color(tier).lerp(Color.WHITE, 0.12)
+	_tier_label.modulate = Color(tc.r, tc.g, tc.b, 0.0)
+	var tx := x0 + wn + gap + bh + gap * 0.35 + wt * 0.5
+	_tier_label.position = Vector3((tx - name_cx) * ps, 0, 0)
+	_name.add_child(_tier_label)
+
+
+func _name_alpha(a: float) -> void:
+	_name.modulate.a = a
+	_name.outline_modulate.a = a * 0.85
+	if _tier_label != null:
+		_tier_label.modulate.a = a
+		_tier_label.outline_modulate.a = a * 0.85
+		_tier_badge.modulate.a = a
 
 
 func _sprite(tex: Texture2D, prio: int) -> Sprite3D:
@@ -194,9 +258,8 @@ func update(now: float) -> void:
 			s.visible = _hash(i, frame + 500) > lt / 0.22
 			s.position = _strip_final[i] + Vector3((_hash(i, frame + 900) - 0.5) * width * 0.25, 0, 0)
 		_tag.modulate.a = 1.0 - lt / 0.22
-		_name.modulate.a = _tag.modulate.a
 		_tag.outline_modulate.a = _tag.modulate.a * 0.85
-		_name.outline_modulate.a = _tag.modulate.a * 0.85
+		_name_alpha(_tag.modulate.a)
 		return
 	# Glitch build.
 	if bt < GLITCH:
@@ -260,8 +323,7 @@ func update(now: float) -> void:
 		var kn := clampf((bt - NAME_IN) / 0.3, 0.0, 1.0)
 		var fin: Vector3 = _name.get_meta("final")
 		_name.position = fin + Vector3(-(1.0 - kn) * (1.0 - kn) * width * 0.25, 0, 0)
-		_name.modulate.a = kn
-		_name.outline_modulate.a = kn * 0.85
+		_name_alpha(kn)
 
 
 func _tick(db: float, pitch: float) -> void:

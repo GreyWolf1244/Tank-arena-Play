@@ -6,6 +6,7 @@
 script = ExtResource("1_data")
 display_name = "Ghost"
 role = "Flanker"
+tier = "epic"
 quote = "BEHIND YOU!!!"
 hull_size = Vector3(3.8, 1.0, 7.6)
 turret_size = Vector3(2.5, 0.62, 3.6)

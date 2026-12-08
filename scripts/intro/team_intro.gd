@@ -792,6 +792,7 @@ func _spawn_banners(fi: int, t: float) -> void:
 		b.width = pl[0]
 		b.tag = _src[spec[0]].tag().to_upper()
 		b.tank_name = tk.data.display_name.to_upper()
+		b.tier = tk.data.tier
 		b.accent = Color(0.35, 0.8, 1.0)
 		add_child(b)
 		b.global_transform = pl[1]

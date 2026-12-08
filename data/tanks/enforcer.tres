@@ -6,6 +6,7 @@
 script = ExtResource("1_data")
 display_name = "Enforcer"
 role = "Medium"
+tier = "legendary"
 quote = "Just doin' my job…"
 hull_size = Vector3(3.95, 1.2, 7.0)
 turret_size = Vector3(2.7, 0.86, 3.4)

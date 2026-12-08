@@ -7,6 +7,8 @@ var main: Node
 var t0 := 0
 func _ready() -> void:
 	GameConfig.show_loading = true
+	if OS.get_environment("TANK") != "":
+		GameConfig.tank_path = "res://data/tanks/%s.tres" % OS.get_environment("TANK")
 	t0 = Time.get_ticks_msec()
 	main = load("res://scenes/main.tscn").instantiate()
 	add_child(main)

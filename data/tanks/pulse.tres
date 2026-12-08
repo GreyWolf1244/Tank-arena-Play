@@ -6,6 +6,7 @@
 script = ExtResource("1_data")
 display_name = "Pulse"
 role = "Support"
+tier = "epic"
 quote = "Pinned down? Need an assist? Well, the backup has ARRIVED!"
 hull_size = Vector3(3.8, 1.15, 7.0)
 turret_size = Vector3(2.8, 0.84, 3.6)

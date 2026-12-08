@@ -5,6 +5,7 @@ extends Resource
 
 @export var display_name := "Tank"
 @export var role := ""
+@export_enum("rare", "epic", "legendary", "mythic") var tier := "rare" ## visual rank only (Tiers: colour + badge)
 @export_multiline var quote := "" ## garage idle bubble line, from Daniel's units doc (no outer quote marks)
 
 @export_group("Body")

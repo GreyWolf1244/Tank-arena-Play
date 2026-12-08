@@ -6,6 +6,7 @@
 script = ExtResource("1_data")
 display_name = "Wasp"
 role = "Light"
+tier = "rare"
 quote = "What’s faster and hurts more than an angry wasp? That’s right! We couldn’t think of anything either!"
 hull_size = Vector3(3.4, 1.15, 5.4)
 turret_size = Vector3(2.2, 0.78, 2.6)

@@ -29,6 +29,7 @@ var _angle := 0.6
 var _pad: Node3D
 var _hazard_tex: ImageTexture
 var quote_bubble: QuoteBubble
+var _tier_ring_mat: StandardMaterial3D ## thin inner pad ring, tinted to the tank's tier
 
 
 func _ready() -> void:
@@ -89,6 +90,12 @@ func show_tank(data: TankData, number: int) -> void:
 	tank.scale = Vector3.ONE * 0.94
 	if quote_bubble != null:
 		quote_bubble.set_quote(data.quote)
+	if _tier_ring_mat != null:
+		var tc := Tiers.color(data.tier)
+		_tier_ring_mat.albedo_color = tc
+		# Kept dim: brighter emission washes orange to yellow and violet to pink on screen.
+		_tier_ring_mat.emission = tc.darkened(0.25)
+		_tier_ring_mat.emission_energy_multiplier = 0.85
 	var tw := create_tween()
 	tw.tween_property(tank, "scale", Vector3.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
@@ -253,7 +260,8 @@ func _build_pad() -> void:
 	inner.outer_radius = 3.28
 	inner.rings = 48
 	inner.ring_segments = 4
-	_mesh(_pad, inner, Vector3(0, 0.225, 0), _glow(CYAN, 1.2))
+	_tier_ring_mat = _glow(CYAN, 1.2)
+	_mesh(_pad, inner, Vector3(0, 0.225, 0), _tier_ring_mat)
 	# Hazard chevrons on the floor at the four sides.
 	for k in 4:
 		var a := k * PI * 0.5

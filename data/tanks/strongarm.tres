@@ -6,6 +6,7 @@
 script = ExtResource("1_data")
 display_name = "Strongarm"
 role = "Medium"
+tier = "rare"
 quote = "Think this tank is annoying? Wait until you land four hits - then it’s TWICE as annoying!"
 hull_size = Vector3(3.9, 1.2, 6.6)
 turret_size = Vector3(2.6, 0.84, 3.3)
