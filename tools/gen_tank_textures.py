@@ -495,7 +495,7 @@ def relentless_textures(n=1024):
 
 
 def mirage_textures(n=1024):
-    """Mirage (APC light, Daniel's doc 2026-12-08, looks from his reference card): blue, white
+    """Mirage (APC light, Daniel's doc 2026-12-08, looks from his reference card): sky blue, white
     and black digital-block camo. Big slanted blocks (bands on 2x + y = c, so it tiles) in
     azure, off-white and near-black, cut across where the colour changes, axis-aligned panels
     laid over them, a fringe of small square "digital" pixels along the block borders, a
@@ -503,7 +503,7 @@ def mirage_textures(n=1024):
     r = np.random.default_rng(307)
     ys, xs = np.mgrid[0:n, 0:n] / n
     base = np.array([0.045, 0.048, 0.055])
-    blue = np.array([0.1, 0.42, 0.86])
+    blue = np.array([0.37, 0.78, 1.0])  # sky blue #5EC8FF (Daniel 2026-12-08; was royal 0.1, 0.42, 0.86)
     white = np.array([0.82, 0.83, 0.85])
     pal = [base, blue, white, np.array([0.11, 0.115, 0.125])]
     u = (2 * xs + ys) % 1.0

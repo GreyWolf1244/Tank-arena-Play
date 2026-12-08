@@ -48,7 +48,7 @@ static func build(tank: Tank, hull: Node3D, turret: Node3D, gun: Node3D) -> Dict
 	m.wheel = MeshUtil.material(Color(0.05, 0.05, 0.055), 0.0, 0.6, 0.5)
 	m.hub = MeshUtil.material(Color(0.26, 0.27, 0.29), 0.0, 0.4, 0.8)
 	m.dark = MeshUtil.material(Color(0.05, 0.052, 0.06), 0.0, 0.5, 0.45)
-	m.paint = MeshUtil.material(Color(0.1, 0.42, 0.86), 0.0, 0.45, 0.2) # Mirage azure
+	m.paint = MeshUtil.material(Color(0.37, 0.78, 1.0), 0.0, 0.6, 0.0) # Mirage sky blue #5EC8FF (Daniel 2026-12-08)
 	m.white = MeshUtil.material(Color(0.84, 0.85, 0.87), 0.0, 0.5, 0.1)
 	m.team = MeshUtil.material(Color(0.12, 0.3, 0.78) if team == 0 else Color(0.74, 0.12, 0.09), 0.0, 0.5, 0.3)
 	m.light = MeshUtil.material(Tank.TEAM_COLORS[team], 3.5, 0.3, 0.0)
