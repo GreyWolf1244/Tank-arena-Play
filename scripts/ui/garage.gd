@@ -30,6 +30,9 @@ var _pad: Node3D
 var _hazard_tex: ImageTexture
 var quote_bubble: QuoteBubble
 var _tier_ring_mat: StandardMaterial3D ## thin inner pad ring, tinted to the tank's tier
+var hold_camera := false ## tests: keep the camera where they put it
+var neon_sign: NeonSign
+const SIGN_POS := Vector3(-11.95, 6.65, -16.3) ## board front face, back wall left of the door
 
 
 func _ready() -> void:
@@ -37,6 +40,7 @@ func _ready() -> void:
 	_build_room()
 	_build_props()
 	_build_pad()
+	_build_sign()
 	camera = Camera3D.new()
 	camera.fov = 50.0
 	camera.far = 200.0
@@ -52,6 +56,8 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if hold_camera:
+		return
 	_t += delta
 	_angle += ORBIT_SPEED * delta
 	_update_camera(delta)
@@ -268,6 +274,15 @@ func _build_pad() -> void:
 		var p := Vector3(sin(a), 0, cos(a)) * (PAD_R + 1.3)
 		var mi := _box(p + Vector3(0, 0.012, 0), Vector3(2.6, 0.02, 0.5), _hazard_mat(2.6))
 		mi.rotation.y = a
+
+
+## Neon GSL / OVERMATCH sign on the back wall, left of the hangar door, where the default camera
+## sees it above the tank (scripts/ui/neon_sign.gd).
+func _build_sign() -> void:
+	neon_sign = NeonSign.new()
+	neon_sign.name = "NeonSign"
+	add_child(neon_sign)
+	neon_sign.position = SIGN_POS
 
 
 # ---------------------------------------------------------------- helpers

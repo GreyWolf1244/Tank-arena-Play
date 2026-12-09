@@ -34,6 +34,8 @@ const MODES: Array = [
 
 static var tank_path := "res://data/tanks/strongarm.tres"
 static var mode := MODE_ZONE
+## The garage's GAME MODE is ONLINE: PLAY opens the online lobby (which picks TDM / Zone itself).
+static var play_online := false
 ## Set by the menu's PLAY button: the next match builds behind the loading screen. Tests
 ## leave it off and get the whole match built in one go.
 static var show_loading := false

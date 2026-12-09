@@ -13,7 +13,7 @@ Pick a tank and a mode: **Zone Control** (hold the center, first to 100) or **Te
 
 ## Online (2026-12-07)
 
-**ONLINE** next to PLAY in the garage opens the online screen: pick Team Deathmatch or Zone Control, then **QUICK MATCH** (drops you into an open lobby for that mode, or opens one), **CREATE ROOM** (a private room with a 4-letter code to share) or type a code and **JOIN**. You play as your gamer tag in the tank selected in the garage.
+Pick **ONLINE** under GAME MODE in the garage and press PLAY to open the online screen: pick Team Deathmatch or Zone Control, then **QUICK MATCH** (drops you into an open lobby for that mode, or opens one), **CREATE ROOM** (a private room with a 4-letter code to share) or type a code and **JOIN**. You play as your gamer tag in the tank selected in the garage.
 
 The lobby lists both teams (team colour, tier badge, tag, tank). Teams go by join order (1st blue, 2nd red, 3rd blue...), up to 10 players. The first player in is the host: they see **Fill empty slots with bots** (on by default) and **START** (needs 2+ players). Bots on: empty slots up to 5v5 are bots. Bots off: humans only, so two players is a 1v1. Everyone else sees the toggle read-only.
 
@@ -246,7 +246,15 @@ so new builds install over old ones.
 - The Android APK is a release build.
 
 ## Main menu (garage)
-The menu is a 3D garage (`scripts/ui/garage.gd`). Your tank sits on a turntable pad while the camera slowly circles it. The tank list is on the left, stats and abilities are top right, and the mode selector and PLAY are bottom right (`scripts/ui/main_menu.gd`). To render it: `tests/menu_shot.tscn`, with `TANK=<id>` and `GARAGE_ANGLE=<rad>` to choose the tank and camera angle.
+The menu is a 3D garage (`scripts/ui/garage.gd`). Your tank sits on a turntable pad while the camera slowly circles it, and a neon GSL / OVERMATCH sign hangs on the back wall left of the hangar door (`scripts/ui/neon_sign.gd`: the GSL logo traced in yellow and white tubes, OVERMATCH in cyan tubes, on a dark backboard; no glow or shaders: bright emissive tube cores, two flat additive halo ribbons per tube whose vertex alpha fades to the edges, a soft additive glow sprite per colour and a shadowless OmniLight for the wall spill; it buzzes on the first time the garage opens in a session, `NEON_FLICKER=0` turns that off).
+
+The screen itself is kept clean (`scripts/ui/main_menu.gd`, Daniel 2026-12-08): player tag top left, an icon rail on the left (COLLECTION, PROGRESSION with a thin research bar, SHOP with a count badge; icons drawn by `tools/make_menu_icons.py` into `textures/ui/icon_*.png`), the tank's name plate bottom left, and GAME MODE + PLAY bottom right. No stat card, tank list or credits until you open something. Esc (or Android back) closes the top-most panel.
+- **COLLECTION**: every tank as a tile (loading art, tier border and badge; locked ones dimmed with a lock, the research target with an XP strip) and the stat card top right, the only place stats show. Picking a locked tank shows it on the pad with PLAY reading LOCKED; closing the panel puts your selected owned tank back.
+- **PROGRESSION**: the research line as one horizontal row (scrolls sideways; drag on touch): owned, researching (with an XP bar), offered, in the shop, locked (what it needs + XP cost), each group in tree order. The header has the big research bar, or CHOOSE NEXT when an offer is waiting. Tapping a card shows that tank on the pad; shop cards open the shop.
+- **GAME MODE**: one button showing the chosen mode; it grows open into a card menu (ONLINE, ZONE CONTROL, TEAM DEATHMATCH, art in `textures/ui/mode_*.jpg` from `tests/mode_art.tscn` + `tools/make_mode_art.py`). Hover shows the description; the picked card is highlighted and the menu folds away. ONLINE sets `GameConfig.play_online`, and then PLAY opens the online lobby (it starts on your last offline mode).
+- **SHOP**: the GSL Credits counter shows only while the shop is open; credits from the last match tick up the next time you open it.
+
+Stills: `tests/garage_shot.tscn` (`SHOT=clean,neon,collection,progression,mode,shop`, scratch profile). Old single still: `tests/menu_shot.tscn` with `TANK=<id>` and `GARAGE_ANGLE=<rad>`. Test: `tests/garage_ui_test.tscn` (headless, `NO_TAG_PROMPT=1 UNLOCKCINE=0`).
 Idle quote bubble (`scripts/ui/quote_bubble.gd`): after 12-18 s with no click, key or tap, a holo speech bubble (`textures/ui/quote_bubble.png`, Daniel's art) flickers in over the tank, types the tank's `TankData.quote` (from Daniel's units doc) letter by letter with a quiet tick (`audio/ui_type_tick.ogg`), holds 3.2 s and flickers out. Any press or a tank change hides it. It is a SubViewport (NinePatchRect + Label; fixed width, only the plain middle band stretches in height so the quote marks and tail never stretch) shown on a world-fixed Sprite3D, aimed at where the camera will be halfway through its life, so it turns in perspective with the tank as the camera circles (about ±20 degrees). Test hooks: `QUOTE_T=<s>` freezes it that far in, `QUOTE_IDLE=<s>` sets the wait, `QUOTE_YAW=<deg>` turns it further.
 
 ## Loading screen

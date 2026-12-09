@@ -3,15 +3,15 @@ extends RefCounted
 ## Lockdown "Support/Sniper", after Daniel's reference card (2026-12-08, looks only): a long, low,
 ## angular hull in red / black digital block camo (camo_lockdown.jpg), white light strips across
 ## both front corners, GSL and 01 on the hull sides, seven road wheels behind faceted skirts. A
-## small low turret carries a braced A-frame gun mount: the trunnion sits high above the roof on
-## two triangulated frames, holding a boxy cradle and a very long barrel with red bands and a big
+## braced A-frame gun mount sits straight on the rear hull roof (no turret body, Daniel 2026-12-08):
+## the trunnion sits high above the roof on two triangulated frames, holding a boxy cradle and a very long barrel with red bands and a big
 ## hexagonal muzzle. Four stabilizer legs ride on the hull sides: folded flat along the skirts
 ## while driving, swung out and down onto the ground while "Locked and loaded" holds the tank in
 ## place (pose_legs, animated by the AbilityKit). The team shows in a light strip and a skirt band.
 ##
-## Tank-local: +Y up, -Z forward, ground at y = 0 (hull roof at 1.45). The turret node sits at
-## (0, 1.45, turret_offset_z); its outline stays inside the armour profile Tank builds from
-## turret_size (front sloped back 0.45 m per metre of height).
+## Tank-local: +Y up, -Z forward, ground at y = 0 (hull roof at 1.45). The turret node (the
+## rotating mount) sits at (0, 1.45, turret_offset_z); the mount stays inside the armour profile
+## Tank builds from turret_size (front sloped back 0.45 m per metre of height).
 
 const TEX_CAMO := preload("res://textures/tanks/camo_lockdown.jpg")
 const TEX_NORMAL := preload("res://textures/tanks/panel_normal.png")
@@ -204,7 +204,7 @@ static func _hull_body(tank: Tank, hull: Node3D, m: Dictionary) -> void:
 			_rect(0.4, 0.4, 0.9, -4.15, side * TRACK_X), _rect(0.4, 0.42, 0.9, -4.4, side * TRACK_X), _rect(0.34, 0.54, 0.86, -4.5, side * TRACK_X),
 		]), Vector3.ZERO, m.dark)
 		# Stowage boxes on the rear deck, tail lights, mud flaps.
-		ModelKit.lbox(tank, hull, Vector3(0.44, 0.22, 1.5), Vector3(side * 1.72, ROOF + 0.11, 3.3), m.camo)
+		ModelKit.lbox(tank, hull, Vector3(0.32, 0.22, 1.5), Vector3(side * 1.84, ROOF + 0.11, 3.3), m.camo)
 		tank.add_box(hull, Vector3(0.24, 0.08, 0.05), Vector3(side * 1.8, 1.18, 4.45), m.tail)
 		tank.add_box(hull, Vector3(0.78, 0.32, 0.05), Vector3(side * TRACK_X, 0.6, 4.38), m.wheel)
 		# Red deck trims along the roof edges.
@@ -215,6 +215,14 @@ static func _hull_body(tank: Tank, hull: Node3D, m: Dictionary) -> void:
 	tank.add_box(hull, Vector3(1.2, 0.06, 0.08), Vector3(0, 1.22, -3.6), m.dark)
 	for k in 8:
 		tank.add_box(hull, Vector3(2.0, 0.03, 0.09), Vector3(0, ROOF + 0.015, 2.5 + k * 0.22), m.wheel)
+	# Commander hatch and antenna on the hull roof now that there's no turret.
+	tank.add_mesh(hull, _cyl(0.28, 0.07, 14), Vector3(-0.95, ROOF + 0.035, -0.9), m.metal)
+	ModelKit.lbox(tank, hull, Vector3(0.44, 0.3, 0.5), Vector3(0.95, ROOF + 0.15, -1.0), m.dark)
+	tank.add_box(hull, Vector3(0.34, 0.16, 0.03), Vector3(0.95, ROOF + 0.17, -1.26), m.glass)
+	var rod := _cyl(0.012, 2.2, 4)
+	rod.bottom_radius = 0.026
+	tank.add_mesh(hull, rod, Vector3(-1.7, ROOF + 1.1, 4.0), m.wheel)
+	tank.add_mesh(hull, _cyl(0.03, 0.16, 6), Vector3(-1.7, ROOF + 2.25, 4.0), m.tail)
 	for sx: float in [-0.7, 0.7]:
 		tank.add_box(hull, Vector3(0.6, 0.2, 0.1), Vector3(sx, 1.12, 4.42), m.metal)
 
@@ -278,66 +286,39 @@ static func set_charged(tank: Tank, on: bool, clock := 0.0) -> void:
 
 # ---------------------------------------------------------------- turret and A-frame mount
 
-static func _outline(ts: Vector3, y: float, inset := 0.0) -> PackedVector3Array:
-	var hz := ts.z * 0.5
-	var bev := 0.12 * clampf((y - 0.6) / (ts.y - 0.6), 0.0, 1.0)
-	var w := ts.x * 0.5 - 0.02 - inset - bev
-	var zf := -hz + 0.45 * y + 0.05 + inset + bev * 0.6
-	var zr := hz - 0.05 - inset - bev * 0.5
-	var face := 0.7 - bev
-	var pts := PackedVector2Array([
-		Vector2(-face, zf), Vector2(face, zf), Vector2(w, zf + 0.85),
-		Vector2(w, zr - 0.35), Vector2(w - 0.35, zr), Vector2(-w + 0.35, zr), Vector2(-w, zr - 0.35),
-		Vector2(-w, zf + 0.85),
-	])
-	var out := PackedVector3Array()
-	for p in pts:
-		out.append(Vector3(p.x, y, p.y))
-	return out
-
-
 static func _turret(tank: Tank, turret: Node3D, m: Dictionary) -> void:
-	var ts := tank.data.turret_size
-	var H := ts.y
-	var hz := ts.z * 0.5
-	tank.add_mesh(turret, MeshUtil.loft([
-		_outline(ts, 0.0, 0.08), _outline(ts, 0.1), _outline(ts, 0.6), _outline(ts, H),
-	]), Vector3.ZERO, m.camo)
-	var collar := _cyl(1.25, 0.1, 24)
-	collar.bottom_radius = 1.3
-	tank.add_mesh(turret, collar, Vector3(0, 0.02, -0.1), m.metal)
+	# No turret body (Daniel, 2026-12-08): the A-frame gun mount sits straight on the hull roof
+	# on a low race ring, toward the rear. The armour zones Tank builds from turret_size wrap the
+	# mount (it's not unarmoured).
 	var gp := tank.data.gun_pivot
-	# A-frame gun mount: on each side a red triangle of beams from the roof up to the trunnion,
-	# a cross brace through the middle, and a black trunnion block on top; a cross beam ties the
-	# two frames together behind the gun.
+	var ring := _cyl(1.02, 0.08, 24)
+	ring.bottom_radius = 1.08
+	tank.add_mesh(turret, ring, Vector3(0, 0.04, 0), m.metal)
+	ModelKit.lbox(tank, turret, Vector3(1.62, 0.12, 2.36), Vector3(0, 0.12, 0), m.dark)
+	# Two side frames: a red triangle of beams from fore and aft feet up to the trunnion, a cross
+	# brace through the middle, a black trunnion block on top; beams tie the frames together low
+	# down in front of and behind the gun.
+	var feet_z := 1.0
 	for side: float in [-1.0, 1.0]:
-		var x := side * 0.62
+		var x := side * 0.74
 		var top := Vector3(side * 0.5, gp.y + 0.05, gp.z)
-		var fa := Vector3(x + side * 0.12, H, -hz + 0.9)
-		var ra := Vector3(x + side * 0.12, H, 0.9)
+		var fa := Vector3(x, 0.16, -feet_z)
+		var ra := Vector3(x, 0.16, feet_z)
 		_strut(tank, turret, fa, top, 0.22, m.paint)
 		_strut(tank, turret, ra, top, 0.22, m.paint)
 		_strut(tank, turret, fa.lerp(top, 0.45), ra.lerp(top, 0.45), 0.11, m.dark)
-		_strut(tank, turret, Vector3(x + side * 0.12, H, -0.4), top.lerp(ra, 0.3), 0.09, m.dark)
-		ModelKit.lbox(tank, turret, Vector3(0.3, 0.26, 0.5), Vector3(x + side * 0.12, H + 0.1, -hz + 0.9), m.dark)
-		ModelKit.lbox(tank, turret, Vector3(0.3, 0.26, 0.5), Vector3(x + side * 0.12, H + 0.1, 0.9), m.dark)
+		_strut(tank, turret, Vector3(x, 0.16, 0.1), top.lerp(ra, 0.3), 0.09, m.dark)
+		ModelKit.lbox(tank, turret, Vector3(0.3, 0.26, 0.5), Vector3(x, 0.26, -feet_z), m.dark)
+		ModelKit.lbox(tank, turret, Vector3(0.3, 0.26, 0.5), Vector3(x, 0.26, feet_z), m.dark)
 		ModelKit.lbox(tank, turret, Vector3(0.24, 0.34, 0.42), top, m.dark)
 		tank.add_mesh(turret, _cyl(0.13, 0.08, 10), top + Vector3(side * 0.13, 0, 0), m.metal, Vector3(0, 0, PI * 0.5))
-	_strut(tank, turret, Vector3(-0.74, H + 0.3, 0.75), Vector3(0.74, H + 0.3, 0.75), 0.16, m.dark)
-	_strut(tank, turret, Vector3(-0.74, H + 0.3, -hz + 0.95), Vector3(0.74, H + 0.3, -hz + 0.95), 0.12, m.dark)
-	# Rear bustle box with a sensor head and the team light, hatches, sight with glass.
-	ModelKit.lbox(tank, turret, Vector3(1.6, 0.42, 0.9), Vector3(0, H + 0.21, hz - 0.6), m.camo)
-	tank.add_box(turret, Vector3(1.0, 0.04, 0.04), Vector3(0, H + 0.3, hz - 0.14), m.light)
-	ModelKit.lbox(tank, turret, Vector3(0.44, 0.34, 0.5), Vector3(0.95, H + 0.17, -0.55), m.dark)
-	tank.add_box(turret, Vector3(0.34, 0.18, 0.03), Vector3(0.95, H + 0.19, -0.81), m.glass)
-	var hatch := _cyl(0.28, 0.07, 14)
-	tank.add_mesh(turret, hatch, Vector3(-0.95, H + 0.035, 0.3), m.metal)
-	var rod := _cyl(0.012, 2.2, 4)
-	rod.bottom_radius = 0.026
-	tank.add_mesh(turret, rod, Vector3(-1.05, H + 1.1, hz - 0.3), m.wheel)
-	tank.add_mesh(turret, _cyl(0.03, 0.16, 6), Vector3(-1.05, H + 2.25, hz - 0.3), m.tail)
-	for side: float in [-1.0, 1.0]:
-		tank.add_box(turret, Vector3(0.06, 0.04, 2.0), Vector3(side * (ts.x * 0.5 - 0.14), H + 0.02, 0.2), m.paint)
+	_strut(tank, turret, Vector3(-0.74, 0.42, feet_z - 0.05), Vector3(0.74, 0.42, feet_z - 0.05), 0.16, m.dark)
+	_strut(tank, turret, Vector3(-0.74, 0.42, -feet_z + 0.05), Vector3(0.74, 0.42, -feet_z + 0.05), 0.12, m.dark)
+	# Electronics box at the back of the mount with the team light; sight on the right frame.
+	ModelKit.lbox(tank, turret, Vector3(1.1, 0.34, 0.46), Vector3(0, 0.35, feet_z + 0.12), m.camo)
+	tank.add_box(turret, Vector3(0.8, 0.04, 0.04), Vector3(0, 0.42, feet_z + 0.36), m.light)
+	ModelKit.lbox(tank, turret, Vector3(0.3, 0.3, 0.42), Vector3(0.98, 0.34, -0.2), m.dark)
+	tank.add_box(turret, Vector3(0.24, 0.15, 0.03), Vector3(0.98, 0.36, -0.42), m.glass)
 
 
 # ---------------------------------------------------------------- gun

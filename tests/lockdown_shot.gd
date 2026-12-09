@@ -41,6 +41,11 @@ func _ready() -> void:
 		queue.append(["deployed", c + fwd * 10.0 - right * 8.5 + Vector3(0, 3.8, 0), c + Vector3(0, 1.2, 0) + fwd * 1.0, 6, _legs.bind(1.0)])
 		queue.append(["deployed_side", c - right * 13.0 + Vector3(0, 1.0, 0) - fwd * 1.0, c + Vector3(0, 0.9, 0) - fwd * 1.0, 4, null])
 		queue.append(["deployed_front", c + fwd * 12.0 + Vector3(0, 1.2, 0), c + Vector3(0, 1.0, 0), 4, null])
+	if "elev" in which: # gun at full elevation / depression, mount turned to the side (clipping check)
+		queue.append(["elev_up", c - right * 15.0 + Vector3(0, 2.2, 0), c + Vector3(0, 2.0, 0), 4, _gun_pose.bind(0.0, 1.0)])
+		queue.append(["elev_down", c - right * 15.0 + Vector3(0, 2.2, 0), c + Vector3(0, 2.0, 0), 4, _gun_pose.bind(0.0, -1.0)])
+		queue.append(["elev_side_down", c + fwd * 12.0 - right * 5.0 + Vector3(0, 5.0, 0), c + Vector3(0, 1.8, 0), 4, _gun_pose.bind(PI * 0.5, -1.0)])
+		queue.append(["elev_rear_down", c - fwd * 10.0 - right * 9.0 + Vector3(0, 4.0, 0), c + Vector3(0, 1.8, 0), 4, _gun_pose.bind(PI, -1.0)])
 	if "pierce" in which:
 		var side_cam := c - right * 30.0 + fwd * 15.0 + Vector3(0, 9.0, 0)
 		var look := c + fwd * 15.0 + Vector3(0, 1.0, 0)
@@ -121,3 +126,9 @@ func _process(_d: float) -> void:
 	get_viewport().get_texture().get_image().save_png("user://lockdown_%s.png" % cur[0])
 	print("shot ", cur[0])
 	_next()
+
+
+func _gun_pose(yaw: float, elev: float) -> void:
+	g.process_mode = Node.PROCESS_MODE_DISABLED
+	g.turret.rotation.y = yaw
+	g.gun.rotation.x = deg_to_rad(g.data.gun_elevation) * elev if elev > 0.0 else -deg_to_rad(g.data.gun_depression) * -elev
