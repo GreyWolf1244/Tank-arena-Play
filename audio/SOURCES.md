@@ -87,3 +87,7 @@ Banner slams and glitch ticks reuse cannon_heavy.ogg and ui_type_tick.ogg; the s
 
 ## Lockdown (2026-12-08)
 - No new sound files. The pierce round reuses `cannon_heavy.ogg` (0.62x) layered with `explosion.ogg` (0.5x); the legs deploying reuse `clamp_latch.ogg` (0.62x) with `canister_rise.ogg` (0.7x, quiet), feet down `mine_stick.ogg` (0.55x), folding back `clamp_latch.ogg` (0.8x); Shoot and move reuses `missile_launch.ogg` (1.3x, quiet).
+
+## Unlock cinematic (2026-12-08)
+- `music/unlock.ogg`: "Sports Action version 5 (Natural Emotions)" by bombinsound, Pixabay (https://pixabay.com/music/, id 576138), sent by Daniel. Pixabay Content License (free to use, no attribution required; credited here anyway). Trimmed to the first 14.6 s with a 1.4 s fade-out from 13.2 s, loudness-normalised to about -14 LUFS, Vorbis q5 (ffmpeg). Played on the Music bus from 0.6 s into the cinematic so its first hit lands on the screen switching on; the spotlight, the showcase cuts and the name banner are timed to its hits (spectral-flux onsets, ~184.6 bpm).
+- No other new files. The dark-room hum reuses `engine_loop.ogg` (0.42x, quiet, fades under the music); the screen powering up `ghost_decloak.ogg` (0.62x) with `shock_zap.ogg` (0.55x, quiet); the spotlight clunk `clamp_latch.ogg` (0.5x) with `mine_stick.ogg` (0.55x); the turret traverse `drum_spin.ogg` (0.5x, quiet); the showcase shot `cannon_heavy.ogg` (0.7-0.8x) with `explosion.ogg` (0.6x, quiet).

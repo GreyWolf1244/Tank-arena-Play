@@ -98,7 +98,8 @@ func _ready() -> void:
 		LoadingScreen.returning.finish_return()
 	if GameConfig.player_tag() == "" and OS.get_environment("NO_TAG_PROMPT") != "1":
 		_open_tag_popup(true)
-	# A tank unlocked in the match just played: toast, then the choice of what's next.
+	# A tank unlocked in the match just played: the unlock cinematic, toast, then the choice of what's next.
+	await UnlockCinematic.play_keys(self, Progression.just_unlocked)
 	var unlocked := ""
 	if not Progression.just_unlocked.is_empty():
 		var names := PackedStringArray()
@@ -1117,6 +1118,7 @@ func _pick_offer(key: String) -> void:
 	var st := Progression.status(key)
 	var msg := "RESEARCHING %s" % Progression.display(key)
 	if st == "owned": # banked XP covered it already: unlocked, and maybe another choice
+		await UnlockCinematic.play_keys(self, [key])
 		msg = "%s UNLOCKED!" % Progression.display(key)
 		Progression.just_unlocked.clear()
 	_refresh_progress()
@@ -1218,6 +1220,7 @@ func _buy(key: String) -> void:
 	if not Progression.buy(key):
 		return
 	_close_overlay()
+	await UnlockCinematic.play_keys(self, [key])
 	Progression.just_unlocked.clear()
 	_refresh_progress()
 	for i in _tanks.size():
