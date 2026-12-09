@@ -579,8 +579,8 @@ func _build_credits_ui() -> void:
 		_xp_label = Label.new()
 		_xp_label.text = xl
 		_xp_label.add_theme_font_size_override("font_size", 20)
-		var unlocked: bool = String(xr.get("target", "")) in xr.get("unlocked", [])
-		_xp_label.add_theme_color_override("font_color", Color(0.55, 1.0, 0.6) if unlocked else Color(0.4, 0.9, 1.0))
+		var rdy: bool = bool(xr.get("ready", false))
+		_xp_label.add_theme_color_override("font_color", Color(0.55, 1.0, 0.6) if rdy else Color(0.4, 0.9, 1.0))
 		_xp_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 		_xp_label.add_theme_constant_override("outline_size", 6)
 		_xp_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

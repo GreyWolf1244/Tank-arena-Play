@@ -4,7 +4,10 @@ extends RefCounted
 ##
 ##  - A new player owns Strongarm only and is researching Wasp.
 ##  - GSL XP from every finished match goes straight into the current research target
-##    (no XP wallet). When it reaches the target's cost, the tank unlocks (overflow carries on).
+##    (no XP wallet). When it reaches the target's cost the tank is READY TO UNLOCK; the player
+##    unlocks it by clicking it on the Progression page (unlock_ready, Daniel 2026-12-09). Nothing
+##    unlocks on its own. While a tank waits, XP keeps banking on it; on unlock the overflow
+##    (xp - cost) carries into the next pick and can make that one READY straight away (Hark's pick).
 ##  - Every unlock (research or shop) offers the next tanks: up to 3 from the "frontier"
 ##    (tanks with an owned parent and their extra prereqs met, not owned, not in the shop),
 ##    children of the tank just unlocked first. The one picked becomes the research target,
@@ -12,7 +15,8 @@ extends RefCounted
 ##  - No target and nothing left to offer (all owned, or the rest are in the shop): XP turns
 ##    into credits at XP_TO_CREDITS.
 ##
-## Saved in user://progress.cfg [progress]: owned, target, xp, shop, offer (pending choice)
+## Saved in user://progress.cfg [progress]: owned, target, xp, shop, offer (pending choice),
+## sets (every offer made, in order: [{after, tanks}], for the Progression page cards)
 ## next to credits (same file as Credits.file, so tests point both at their own file). Saves from before this (credits only) start fresh at Strongarm
 ## and keep their credits. Dev override: ?unlockall=1 (web) / OVERMATCH_UNLOCKALL=1 owns all.
 
@@ -71,6 +75,8 @@ const BLURB := {
 static var just_unlocked: Array = []
 ## XP result of the last match, for the garage.
 static var last_result := {}
+## The last finished match's XP result until the garage's post-match window takes it.
+static var match_window := {}
 static var _unlockall := -1
 static var _data_cache := {}
 
@@ -152,6 +158,7 @@ static func _load() -> Dictionary:
 		"xp": int(cfg.get_value(SECTION, "xp", 0)),
 		"shop": (cfg.get_value(SECTION, "shop", []) as Array).duplicate(),
 		"offer": (cfg.get_value(SECTION, "offer", []) as Array).duplicate(),
+		"sets": [],
 	}
 	if owned.is_empty(): # fresh profile, or a save from before progression: start at Strongarm
 		st.owned = [START]
@@ -159,7 +166,32 @@ static func _load() -> Dictionary:
 		st.xp = 0
 		st.shop = []
 		st.offer = []
+	elif cfg.has_section_key(SECTION, "sets"):
+		for e in cfg.get_value(SECTION, "sets", []):
+			if e is Dictionary and e.has("tanks"):
+				st.sets.append({"after": String(e.get("after", "")), "tanks": (e.tanks as Array).duplicate()})
+	else:
+		st.sets = _rebuild_sets(st)
 	return st
+
+
+## Saves from before the sets were recorded (0f1f6c9..): the tanks seen so far (owned, in the
+## shop, the target) in tree order, in sets of 3, then the pending offer.
+static func _rebuild_sets(st: Dictionary) -> Array:
+	var seen: Array = []
+	for k in tree_order():
+		if k == START or k == FIRST_TARGET or k in st.offer:
+			continue
+		if k in st.owned or k in st.shop or k == st.target:
+			seen.append(k)
+	var out: Array = []
+	var i := 0
+	while i < seen.size():
+		out.append({"after": "", "tanks": seen.slice(i, i + 3)})
+		i += 3
+	if not st.offer.is_empty():
+		out.append({"after": "", "tanks": st.offer.duplicate()})
+	return out
 
 
 static func _save(st: Dictionary) -> void:
@@ -170,6 +202,7 @@ static func _save(st: Dictionary) -> void:
 	cfg.set_value(SECTION, "xp", st.xp)
 	cfg.set_value(SECTION, "shop", st.shop)
 	cfg.set_value(SECTION, "offer", st.offer)
+	cfg.set_value(SECTION, "sets", st.get("sets", []))
 	cfg.save(Credits.file)
 
 
@@ -211,7 +244,15 @@ static func owned_path_or_default(path: String) -> String:
 	return GameConfig.TANKS[0]
 
 
-## "owned" | "research" | "offer" | "shop" | "locked"
+## True when the research target has all its XP and waits for the player to unlock it.
+static func is_ready() -> bool:
+	if unlock_all():
+		return false
+	var st := _load()
+	return st.target != "" and int(st.xp) >= xp_cost(st.target)
+
+
+## "owned" | "ready" | "research" | "offer" | "shop" | "locked"
 static func status(key: String) -> String:
 	if unlock_all():
 		return "owned"
@@ -219,7 +260,7 @@ static func status(key: String) -> String:
 	if key in st.owned:
 		return "owned"
 	if key == st.target:
-		return "research"
+		return "ready" if int(st.xp) >= xp_cost(key) else "research"
 	if key in st.offer:
 		return "offer"
 	if key in st.shop:
@@ -287,7 +328,7 @@ static func _make_offer(st: Dictionary, just: String) -> Array:
 	return out
 
 
-## Unlocks `key` in st and sets up what comes next. Returns nothing; mutates st.
+## Unlocks `key` in st and sets up what comes next (a new offer, recorded in st.sets).
 static func _unlock(st: Dictionary, key: String) -> void:
 	if not key in st.owned:
 		st.owned.append(key)
@@ -298,20 +339,19 @@ static func _unlock(st: Dictionary, key: String) -> void:
 	just_unlocked.append(key)
 	if st.target == "" and st.offer.is_empty():
 		st.offer = _make_offer(st, key)
+		if not st.offer.is_empty():
+			if not st.has("sets"):
+				st.sets = []
+			st.sets.append({"after": key, "tanks": st.offer.duplicate()})
 
 
-## Puts XP into the target, unlocking (and carrying overflow) as costs are met. With no target
-## and no choice pending, XP becomes credits. Returns {unlocked: [], converted: credits}.
+## Puts XP into the target. It never unlocks anything: at the cost the target is READY and
+## waits for unlock_ready(); XP keeps banking on it meanwhile. With no target and no choice
+## pending, XP becomes credits. Returns {unlocked: [] (always empty now), ready, converted}.
 static func _apply_xp(st: Dictionary, amount: int) -> Dictionary:
-	var res := {"unlocked": [], "converted": 0}
+	var res := {"unlocked": [], "ready": false, "converted": 0}
 	st.xp = int(st.xp) + amount
-	var guard := 0
-	while st.target != "" and int(st.xp) >= xp_cost(st.target) and guard < 20:
-		guard += 1
-		var k: String = st.target
-		st.xp = int(st.xp) - xp_cost(k)
-		_unlock(st, k)
-		res.unlocked.append(k)
+	res.ready = st.target != "" and int(st.xp) >= xp_cost(st.target)
 	if st.target == "" and st.offer.is_empty() and int(st.xp) > 0:
 		var c := int(floor(int(st.xp) * XP_TO_CREDITS))
 		res.converted = c
@@ -330,8 +370,24 @@ static func add_xp(amount: int) -> Dictionary:
 	return r
 
 
+## Unlocks the READY research target (the player clicked it on the Progression page). The XP
+## over the cost stays banked for the next pick. Returns the key, or "" when nothing is ready.
+static func unlock_ready() -> String:
+	if unlock_all():
+		return ""
+	var st := _load()
+	var k: String = st.target
+	if k == "" or int(st.xp) < xp_cost(k):
+		return ""
+	st.xp = int(st.xp) - xp_cost(k)
+	_unlock(st, k)
+	_apply_xp(st, 0) # nothing left to offer: the overflow turns into credits
+	_save(st)
+	return k
+
+
 ## The player picks one of the offered tanks: it becomes the research target, the rest go to
-## the shop. Banked XP flows into it at once (may unlock it straight away).
+## the shop. Banked XP flows into it at once (it may be READY straight away, never unlocked).
 static func pick(key: String) -> bool:
 	var st := _load()
 	if not key in st.offer:
@@ -403,22 +459,33 @@ static func award(game: MatchState, player: Tank) -> Dictionary:
 		return game.xp_result
 	var r := compute(game, player)
 	if unlock_all():
-		r.merge({"target": "", "xp": 0, "cost": 0, "unlocked": [], "converted": 0})
+		r.merge({"target": "", "xp": 0, "xp_before": 0, "cost": 0, "unlocked": [], "ready": false, "converted": 0, "offer_pending": false})
 		game.xp_result = r
 		last_result = r
+		match_window = r.duplicate()
 		return r
 	var st := _load()
 	var toward: String = st.target
+	r.xp_before = int(st.xp)
 	var a := _apply_xp(st, int(r.total))
 	_save(st)
 	r.target = toward
 	r.unlocked = a.unlocked
 	r.converted = a.converted
-	# Progress shown for the tank the XP went toward (full when it unlocked).
+	r.ready = a.ready
+	r.offer_pending = not st.offer.is_empty()
 	r.cost = xp_cost(toward) if toward != "" else 0
-	r.xp = r.cost if toward in a.unlocked else int(st.xp)
+	r.xp = int(st.xp) # may be over the cost while the tank waits to be unlocked
 	game.xp_result = r
 	last_result = r
+	match_window = r.duplicate()
+	return r
+
+
+## The garage's post-match XP window takes the last finished match's result once.
+static func take_match_window() -> Dictionary:
+	var r := match_window
+	match_window = {}
 	return r
 
 
@@ -432,6 +499,86 @@ static func result_line(r: Dictionary) -> String:
 			return "+%d XP  =  +%s GSL CREDITS (nothing to research)" % [t, Credits.fmt(int(r.converted))]
 		return "+%d XP" % t
 	var name := display(r.target)
-	if r.target in r.get("unlocked", []):
-		return "+%d XP toward %s  -  %s UNLOCKED!" % [t, name, name]
+	if bool(r.get("ready", false)):
+		return "+%d XP toward %s  -  READY TO UNLOCK!" % [t, name]
 	return "+%d XP toward %s  %s / %s" % [t, name, Credits.fmt(int(r.xp)), Credits.fmt(int(r.cost))]
+
+
+# ------------------------------------------------------------------ Progression page cards
+
+## Every tank, breadth first from Strongarm (menu order for anything off the tree).
+static func tree_order() -> Array:
+	var order: Array = []
+	var q: Array = [START]
+	while not q.is_empty():
+		var k: String = q.pop_front()
+		if k in order:
+			continue
+		order.append(k)
+		q.append_array(TREE.get(k, []))
+	for k in all_keys():
+		if not k in order:
+			order.append(k)
+	return order
+
+
+## The Progression page's cards, in order: STARTER (Strongarm), FIRST RESEARCH (Wasp), every
+## offer made so far (st.sets), the next offer as it would come once the current target unlocks
+## (kind "next"), then the tanks not met yet in sets of 3 in tree order (kind "later").
+## Each: {kind, after, keys}.
+static func cards() -> Array:
+	var st := _load()
+	var out: Array = [{"kind": "starter", "after": "", "keys": [START]}, {"kind": "first", "after": START, "keys": [FIRST_TARGET]}]
+	var seen: Array = [START, FIRST_TARGET]
+	for e in st.sets:
+		var keys: Array = []
+		for k in e.tanks:
+			if not k in seen and data(k) != null:
+				keys.append(k)
+				seen.append(k)
+		if not keys.is_empty():
+			out.append({"kind": "offer", "after": String(e.after), "keys": keys})
+	if st.target != "" and not unlock_all():
+		var c := st.duplicate(true)
+		c.owned.append(st.target)
+		c.target = ""
+		c.offer = []
+		var nxt: Array = []
+		for k in _make_offer(c, st.target):
+			if not k in seen:
+				nxt.append(k)
+				seen.append(k)
+		if not nxt.is_empty():
+			out.append({"kind": "next", "after": String(st.target), "keys": nxt})
+	var rest: Array = []
+	for k in tree_order():
+		if not k in seen:
+			rest.append(k)
+	var i := 0
+	while i < rest.size():
+		out.append({"kind": "later", "after": "", "keys": rest.slice(i, i + 3)})
+		i += 3
+	return out
+
+
+## Where the research stands on the cards: index of the card being worked on plus how far
+## through it (0..1); cards before it are done. With nothing to research: just past the last
+## card holding an owned tank.
+static func track_progress(list: Array = []) -> float:
+	if list.is_empty():
+		list = cards()
+	if unlock_all():
+		return float(list.size())
+	var st := _load()
+	for i in list.size():
+		var keys: Array = list[i].keys
+		if st.target != "" and st.target in keys: # (a READY card stays just short of the next one)
+			return i + clampf(float(st.xp) / xp_cost(st.target), 0.0, 0.9999)
+		if not st.offer.is_empty() and st.offer[0] in keys:
+			return float(i)
+	var last := 0
+	for i in list.size():
+		for k in list[i].keys:
+			if k in st.owned:
+				last = i
+	return last + 1.0

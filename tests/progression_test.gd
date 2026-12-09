@@ -57,6 +57,25 @@ func _ready() -> void:
 	_check(Progression.owns("strongarm") and not Progression.owns("wasp") and Progression.status("wasp") == "research", "owns/status")
 	_check(Progression.status("vehement") == "locked" and Progression.lock_reason("vehement").contains("HAMR-9"), "Vehement locked text: %s" % Progression.lock_reason("vehement"))
 	_check(Progression.owned_path_or_default("res://data/tanks/ghost.tres") == "res://data/tanks/strongarm.tres", "locked tank path falls back to Strongarm")
+	# Page cards on a fresh profile: STARTER, FIRST RESEARCH, the next offer (Wasp's children),
+	# then the rest in sets of 3; every tank exactly once; the track sits inside the Wasp card.
+	var cl := Progression.cards()
+	var kinds: Array = []
+	var every: Array = []
+	for c in cl:
+		kinds.append(c.kind)
+		every.append_array(c.keys)
+	_check(kinds.slice(0, 3) == ["starter", "first", "next"] and cl[0].keys == ["strongarm"] and cl[1].keys == ["wasp"], "fresh cards: starter, first research, next (%s)" % [kinds])
+	_check(cl[2].keys == ["hamr-9", "commander", "pulse"] and cl[2].after == "wasp", "next offer predicted from Wasp: %s" % [cl[2].keys])
+	var uniq := {}
+	for k in every:
+		uniq[k] = true
+	_check(every.size() == GameConfig.TANKS.size() and uniq.size() == every.size(), "every tank on exactly one card (%d)" % every.size())
+	var later_ok := true
+	for c in cl.slice(3):
+		later_ok = later_ok and c.kind == "later" and c.keys.size() <= 3
+	_check(later_ok, "the rest in sets of up to 3")
+	_check(is_equal_approx(Progression.track_progress(cl), 1.0), "track at the start of the Wasp card (%.2f)" % Progression.track_progress(cl))
 
 	# A simulated match: XP goes to Wasp.
 	var me := _tank(0)
@@ -73,24 +92,46 @@ func _ready() -> void:
 	_check(Progression.award(g, me).total == 587 and Progression.xp() == 587, "a match pays XP only once")
 	print("line: ", Progression.result_line(r))
 	_check(Progression.result_line(r).contains("toward WASP"), "result line names the target")
+	_check(r.xp_before == 0 and r.xp == 587 and r.cost == 800 and not r.ready, "result: 0 -> 587 / 800, not ready")
+	var mw := Progression.take_match_window()
+	_check(mw.get("total", 0) == 587 and mw.get("target", "") == "wasp", "post-match window gets the result")
+	_check(Progression.take_match_window().is_empty(), "the window takes it once")
+	_check(absf(Progression.track_progress() - (1.0 + 587.0 / 800.0)) < 0.001, "track %.3f into the Wasp card" % Progression.track_progress())
 
-	# Reaching the cost unlocks Wasp; overflow carries; offer = HAMR-9, Commander, Pulse.
+	# Reaching the cost makes Wasp READY TO UNLOCK; nothing unlocks on its own (Daniel, 2026-12-09).
 	var g2 := _match(me, 3, true)
 	g2.over = true
 	g2.winner = 0
 	var r2 := Progression.award(g2, me)
 	st = Progression.state()
-	_check("wasp" in r2.unlocked and "wasp" in st.owned and st.target == "" and st.xp == 587 * 2 - 800, "Wasp unlocks at 800, overflow %d banked" % st.xp)
+	_check(r2.unlocked.is_empty() and not "wasp" in st.owned and st.target == "wasp" and st.xp == 587 * 2, "at 800 Wasp is not unlocked (xp %d, owned %s)" % [st.xp, st.owned])
+	_check(Progression.status("wasp") == "ready" and Progression.is_ready() and r2.ready, "Wasp READY TO UNLOCK")
+	_check(st.offer.is_empty() and Progression.just_unlocked.is_empty(), "no offer, no unlock news yet")
+	_check(Progression.result_line(r2).contains("READY TO UNLOCK"), "result line: %s" % Progression.result_line(r2))
+	_check(Progression.match_window.get("ready", false) and Progression.match_window.get("xp_before", -1) == 587, "window: 587 -> %d, ready" % int(Progression.match_window.get("xp", 0)))
+	_check(absf(Progression.track_progress() - 2.0) < 0.001 and Progression.track_progress() < 2.0, "track full around the Wasp card, short of the next")
+	# XP keeps banking on a ready tank.
+	Progression.add_xp(100)
+	_check(Progression.xp() == 1274 and Progression.status("wasp") == "ready" and not Progression.owns("wasp"), "XP banks while ready (1274), still not unlocked")
+	# The click: unlock it. Overflow 474 stays banked; the offer comes and is recorded as a set.
+	_check(Progression.unlock_ready() == "wasp", "unlock_ready -> wasp")
+	st = Progression.state()
+	_check("wasp" in st.owned and st.target == "" and st.xp == 1274 - 800, "Wasp owned, overflow %d banked" % st.xp)
 	_check(st.offer == ["hamr-9", "commander", "pulse"], "offer from the frontier: %s" % [st.offer])
+	_check(st.sets.size() == 1 and st.sets[0].after == "wasp" and st.sets[0].tanks == st.offer, "offer recorded as a card set: %s" % [st.sets])
 	_check(Progression.just_unlocked == ["wasp"], "garage told about the unlock")
-	_check(Progression.result_line(r2).contains("UNLOCKED"), "result line says UNLOCKED: %s" % Progression.result_line(r2))
+	_check(Progression.unlock_ready() == "", "nothing else ready")
 	_check(Credits.total() == 2500, "XP pending a choice is not converted")
+	_check(is_equal_approx(Progression.track_progress(), 2.0), "track at the start of the offer card (%.2f)" % Progression.track_progress())
+	Progression.just_unlocked.clear()
 
 	# Pick HAMR-9: target, banked XP moves in, Commander + Pulse into the shop.
 	_check(not Progression.pick("ghost"), "can't pick a tank that wasn't offered")
 	_check(Progression.pick("hamr-9"), "pick HAMR-9")
 	st = Progression.state()
-	_check(st.target == "hamr-9" and st.xp == 374 and st.shop == ["commander", "pulse"] and st.offer.is_empty(), "HAMR-9 target with 374 XP, shop %s" % [st.shop])
+	_check(st.target == "hamr-9" and st.xp == 474 and st.shop == ["commander", "pulse"] and st.offer.is_empty(), "HAMR-9 target with 474 XP, shop %s" % [st.shop])
+	cl = Progression.cards()
+	_check(cl[2].kind == "offer" and cl[2].keys == ["hamr-9", "commander", "pulse"] and cl[3].kind == "next" and cl[3].after == "hamr-9", "cards: offer set, then the next after HAMR-9 (%s)" % [cl[3].keys])
 	_check(Progression.status("commander") == "shop", "Commander shows as SHOP")
 
 	# Shop: refuse without credits, buy with them.
@@ -105,8 +146,10 @@ func _ready() -> void:
 	# Research HAMR-9 -> now both HAMR-9 and Commander owned: Vehement can be offered.
 	Progression.just_unlocked.clear()
 	Progression.add_xp(3000)
+	_check(not Progression.owns("hamr-9") and Progression.status("hamr-9") == "ready", "HAMR-9 ready, not unlocked")
+	_check(Progression.unlock_ready() == "hamr-9", "unlock HAMR-9 by hand")
 	st = Progression.state()
-	_check("hamr-9" in st.owned, "HAMR-9 unlocked")
+	_check("hamr-9" in st.owned and st.xp == 474, "HAMR-9 unlocked, 474 overflow banked")
 	_check("vehement" in st.offer, "Vehement offered once HAMR-9 + Commander are owned: %s" % [st.offer])
 	_check(st.offer[0] in Progression.TREE["hamr-9"], "children of the tank just unlocked come first: %s" % [st.offer])
 
@@ -119,7 +162,8 @@ func _ready() -> void:
 			var want: String = "lockdown" if "lockdown" in st.offer else st.offer[0]
 			Progression.pick(want)
 		elif st.target != "":
-			Progression.add_xp(Progression.xp_cost(st.target))
+			Progression.add_xp(maxi(Progression.xp_cost(st.target) - int(st.xp), 0))
+			Progression.unlock_ready()
 		elif not st.shop.is_empty():
 			Credits._save_total(Credits.total() + 20000)
 			Progression.buy(st.shop[0])
@@ -132,6 +176,45 @@ func _ready() -> void:
 	var before := Credits.total()
 	var conv := Progression.add_xp(587)
 	_check(conv.converted == 293 and Credits.total() == before + 293 and Progression.xp() == 0, "all owned: 587 XP -> 293 credits")
+
+	# Banked overflow bigger than the next cost: the pick is READY at once, never unlocked.
+	_reset()
+	Progression._save({"owned": ["strongarm"], "target": "wasp", "xp": 0, "shop": [], "offer": [], "sets": []})
+	Progression.add_xp(1800)
+	Progression.unlock_ready()
+	_check(Progression.xp() == 1000 and Progression.pick("pulse"), "1000 banked, pick Pulse (3000)")
+	_check(Progression.status("pulse") == "research" and Progression.xp() == 1000, "1000 < 3000: researching")
+	Progression.add_xp(2500)
+	Progression.unlock_ready()
+	_check(Progression.xp() == 500 and not Progression.pending_offer().is_empty(), "Pulse unlocked, 500 over")
+	_check(Progression.pick(Progression.pending_offer()[0]) and Progression.status(Progression.target()) == "research", "overflow below the cost: researching")
+	Progression._save({"owned": ["strongarm", "wasp"], "target": "", "xp": 900, "shop": [], "offer": ["hamr-9", "pulse"], "sets": [{"after": "wasp", "tanks": ["hamr-9", "pulse"]}]})
+	_check(Progression.pick("hamr-9") is bool and Progression.xp() == 900, "pick with 900 banked")
+	Progression.add_xp(2200)
+	_check(Progression.status("hamr-9") == "ready" and not Progression.owns("hamr-9"), "banked + new XP -> READY, not owned")
+	Progression.add_xp(5000)
+	Progression.unlock_ready()
+	var nxt: Array = Progression.pending_offer()
+	if not nxt.is_empty():
+		Progression.pick(nxt[0])
+	_check(Progression.target() == "" or Progression.status(Progression.target()) in ["ready", "research"], "a pick after a huge overflow never auto-unlocks (%s %s)" % [Progression.target(), Progression.status(Progression.target())])
+	_check(Progression.target() == "" or not Progression.owns(Progression.target()), "target not owned")
+
+	# Old saves without sets: rebuilt from what was seen (tree order, sets of 3, then the offer).
+	_reset()
+	var cfgl := ConfigFile.new()
+	cfgl.load(Credits.file)
+	cfgl.set_value("progress", "owned", ["strongarm", "wasp", "hamr-9"])
+	cfgl.set_value("progress", "target", "ghost")
+	cfgl.set_value("progress", "xp", 1000)
+	cfgl.set_value("progress", "shop", ["commander", "pulse"])
+	cfgl.set_value("progress", "offer", [])
+	cfgl.save(Credits.file)
+	st = Progression.state()
+	_check(st.sets.size() == 2 and st.sets[0].tanks == ["hamr-9", "commander", "pulse"] and st.sets[1].tanks == ["ghost"], "legacy sets rebuilt: %s" % [st.sets])
+	cl = Progression.cards()
+	_check(cl[4].kind == "next" and cl[4].after == "ghost", "legacy: next offer after Ghost (%s)" % [cl[4]])
+	_check(absf(Progression.track_progress(cl) - (3.0 + 1000.0 / 3000.0)) < 0.001, "legacy track inside the Ghost card")
 
 	# Empty frontier but tanks in the shop: no target, XP converts.
 	_reset()
@@ -148,12 +231,16 @@ func _ready() -> void:
 	_check("relentless_tank" in Progression.state().offer, "Duo opens Relentless")
 
 	# Save / load roundtrip.
-	var s3 := {"owned": ["strongarm", "wasp", "commander"], "target": "duo", "xp": 1234, "shop": ["pulse", "hamr-9"], "offer": []}
+	var s3 := {"owned": ["strongarm", "wasp", "commander"], "target": "duo", "xp": 1234, "shop": ["pulse", "hamr-9"], "offer": [], "sets": [{"after": "wasp", "tanks": ["commander", "pulse", "hamr-9"]}, {"after": "commander", "tanks": ["duo"]}]}
 	Progression._save(s3)
 	var cfg := ConfigFile.new()
 	cfg.load(Credits.file)
 	st = Progression.state()
 	_check(st.owned == s3.owned and st.target == "duo" and st.xp == 1234 and st.shop == s3.shop and cfg.get_value("player", "tag", "") == "TestTag", "save/load roundtrip (tag kept)")
+	_check(st.sets.size() == 2 and st.sets[1].after == "commander" and st.sets[1].tanks == ["duo"], "sets saved and loaded")
+	# A ready state survives a reload.
+	Progression.add_xp(7000)
+	_check(Progression.state().xp == 8234 and Progression.status("duo") == "ready", "READY saved in progress.cfg")
 
 	# Dev override.
 	Progression.set_unlock_all(1)

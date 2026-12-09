@@ -56,12 +56,9 @@ const LOCK_ICON := preload("res://textures/ui/lock.png")
 const GOLD := Color(1.0, 0.84, 0.32)
 var _sel := 0 ## tank shown in the garage (may be locked; GameConfig.tank_path stays on an owned one)
 var _play_button: Button
-var _lock_icons: Array[TextureRect] = []
-var _card_bars: Array[ProgressBar] = []
 var _state_box: VBoxContainer
 var _state_label: Label
 var _state_bar: ProgressBar
-var _tile_art: Array[TextureRect] = []
 ## Menu rework (Daniel, 2026-12-08).
 const ICON_COLLECTION := preload("res://textures/ui/icon_collection.png")
 const ICON_PROGRESSION := preload("res://textures/ui/icon_progression.png")
@@ -83,7 +80,7 @@ var _panel := "" ## "", "collection", "progression"
 var _collection: PanelContainer
 var _collection_count: Label
 var _info: PanelContainer
-var _progression: PanelContainer
+var _progression: ProgressionPage
 var _mode_button: Button
 var _mode_thumb: TextureRect
 var _mode_label: Label
@@ -95,6 +92,12 @@ var _credits_box: PanelContainer
 var _cred_waiting := false ## credits earned in the last match tick up the next time the SHOP opens
 var _tag_first := false
 var _overlay: Control ## offer popup or shop panel
+var _xp_window: XpWindow
+var _prog_alert: Label ## "!" on the PROGRESSION icon: a tank is ready or a choice waits
+var _alert_t := 0.0
+var _unlocking := false
+var _coll_grid: GridContainer
+var _coll_keys: Array = [] ## owned keys the collection grid was built for
 var _toast: Label
 var _toast_t := -1.0
 const CRED_WAIT := 1.1 ## s after the garage appears (the loading screen slides off first)
@@ -132,19 +135,13 @@ func _ready() -> void:
 		LoadingScreen.returning.finish_return()
 	if GameConfig.player_tag() == "" and OS.get_environment("NO_TAG_PROMPT") != "1":
 		_open_tag_popup(true)
-	# A tank unlocked in the match just played: the unlock cinematic, toast, then the choice of what's next.
-	await UnlockCinematic.play_keys(self, Progression.just_unlocked)
-	var unlocked := ""
-	if not Progression.just_unlocked.is_empty():
-		var names := PackedStringArray()
-		for k in Progression.just_unlocked:
-			names.append(Progression.display(k))
-		unlocked = "%s UNLOCKED!" % " + ".join(names)
+	# Back from a finished match: the post-match XP window on the left (never on first boot).
+	# Research never unlocks on its own any more: a READY tank waits on the Progression page.
+	var mw := Progression.take_match_window()
+	if not mw.is_empty():
+		show_xp_window(mw)
+	if not Progression.just_unlocked.is_empty(): # nothing sets it outside the garage now; just in case
 		Progression.just_unlocked.clear()
-	if not Progression.pending_offer().is_empty():
-		_open_offer(unlocked) # the popup's header says what unlocked
-	elif unlocked != "":
-		_show_toast(unlocked)
 
 
 func _build() -> void:
@@ -202,6 +199,24 @@ func _build() -> void:
 	_shop_badge.position = Vector2(80, 4)
 	_shop_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_rail_buttons.shop.add_child(_shop_badge)
+	_prog_alert = Label.new()
+	_prog_alert.name = "Alert"
+	_prog_alert.text = "!"
+	_prog_alert.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_prog_alert.add_theme_font_size_override("font_size", 17)
+	_prog_alert.add_theme_color_override("font_color", Color(0.02, 0.08, 0.03))
+	var ab := _box(ProgressionPage.READY, ProgressionPage.READY, 0)
+	ab.set_corner_radius_all(12)
+	ab.content_margin_left = 8
+	ab.content_margin_right = 8
+	ab.content_margin_top = 0
+	ab.content_margin_bottom = 0
+	_prog_alert.add_theme_stylebox_override("normal", ab)
+	_prog_alert.position = Vector2(80, 4)
+	_prog_alert.pivot_offset = Vector2(12, 12)
+	_prog_alert.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_prog_alert.visible = false
+	_rail_buttons.progression.add_child(_prog_alert)
 
 	# Tank name plate, bottom left (stats live in the collection).
 	_nameplate = HBoxContainer.new()
@@ -509,6 +524,9 @@ func _build_credits() -> void:
 
 func _process(delta: float) -> void:
 	_update_toast(delta)
+	if _prog_alert != null and _prog_alert.visible:
+		_alert_t += delta
+		_prog_alert.scale = Vector2.ONE * (1.0 + 0.12 * (0.5 + 0.5 * sin(_alert_t * 6.0)))
 	if _cred_t < 0.0:
 		return
 	_cred_t += delta
@@ -615,8 +633,9 @@ func _index_of(path: String) -> int:
 
 
 func _select_tank(i: int) -> void:
-	for k in _tank_buttons.size():
-		_tank_buttons[k].button_pressed = k == i
+	for b in _tank_buttons:
+		if is_instance_valid(b):
+			b.set_pressed_no_signal(int(b.get_meta("tank_index", -1)) == i)
 	_sel = i
 	if Progression.owns_path(GameConfig.TANKS[i]):
 		GameConfig.tank_path = GameConfig.TANKS[i]
@@ -889,11 +908,21 @@ func _set_panel(which: String) -> void:
 		_slide_in(_collection, -40.0)
 		_slide_in(_info, 40.0)
 	if which == "progression":
-		_build_progression()
-		_progression.visible = true
-		_slide_in(_progression, 0.0, 30.0)
+		if _progression == null or not is_instance_valid(_progression):
+			_progression = ProgressionPage.new(self)
+			add_child(_progression)
+			_progression.modulate.a = 0.0
+			_progression.create_tween().tween_property(_progression, "modulate:a", 1.0, 0.18)
+		_garage.visible = false # its own screen: no 3D garage under it
+		_garage.process_mode = Node.PROCESS_MODE_DISABLED
+		dismiss_xp_window()
 	elif _progression != null:
-		_progression.visible = false
+		if is_instance_valid(_progression):
+			_progression.queue_free()
+		_progression = null
+		if UnlockCinematic.active == null:
+			_garage.visible = true
+			_garage.process_mode = Node.PROCESS_MODE_INHERIT
 	if which == "" and not Progression.owns_path(GameConfig.TANKS[_sel]):
 		_select_tank(_index_of(GameConfig.tank_path))
 
@@ -939,19 +968,44 @@ func _build_collection() -> void:
 	head.add_child(_collection_count)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.name = "Scroll"
 	scroll.custom_minimum_size = Vector2(3 * 152 + 2 * 10 + 8, 590)
 	v.add_child(scroll)
-	var grid := GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 10)
-	scroll.add_child(grid)
+	_coll_grid = GridContainer.new()
+	_coll_grid.name = "Grid"
+	_coll_grid.columns = 3
+	_coll_grid.add_theme_constant_override("h_separation", 10)
+	_coll_grid.add_theme_constant_override("v_separation", 10)
+	scroll.add_child(_coll_grid)
+	_fill_collection()
+
+
+## The collection shows only the tanks you own (Daniel, 2026-12-09); rebuilt when that changes.
+func _fill_collection() -> void:
+	var keys: Array = []
+	for d in _tanks:
+		if Progression.owns(d.key()):
+			keys.append(d.key())
+	if keys == _coll_keys and not _tank_buttons.is_empty():
+		return
+	_coll_keys = keys
+	for c in _coll_grid.get_children():
+		_coll_grid.remove_child(c)
+		c.queue_free()
+	_tank_buttons.clear()
 	for i in _tanks.size():
-		grid.add_child(_tank_tile(i))
+		if _tanks[i].key() in keys:
+			_coll_grid.add_child(_tank_tile(i))
+	for b in _tank_buttons:
+		b.set_pressed_no_signal(int(b.get_meta("tank_index", -1)) == _sel)
+	# The panel only as tall as the owned tiles need (up to 5 rows, then it scrolls).
+	var rows := int(ceil(keys.size() / 3.0))
+	var sc := _coll_grid.get_parent() as ScrollContainer
+	sc.custom_minimum_size.y = clampf(rows * 116.0 - 10.0 + 6.0, 112.0, 590.0)
+	_collection.reset_size()
 
 
-## A tank tile: loading art, tier border + badge, name; lock icon and dimmed art if not owned,
-## research bar on the research target.
+## A tank tile (owned tanks only): loading art, tier border + badge, name.
 func _tank_tile(i: int) -> Button:
 	var d := _tanks[i]
 	var tc := Tiers.color(d.tier)
@@ -966,7 +1020,6 @@ func _tank_tile(i: int) -> Button:
 	art.offset_right = -4
 	art.offset_bottom = -4
 	b.add_child(art)
-	_tile_art.append(art)
 	var band := ColorRect.new()
 	band.color = Color(0, 0, 0, 0.62)
 	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1000,261 +1053,61 @@ func _tank_tile(i: int) -> Button:
 	nl.offset_top = -31
 	nl.offset_bottom = -7
 	b.add_child(nl)
-	var lock := TextureRect.new()
-	lock.texture = LOCK_ICON
-	lock.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	lock.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	lock.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lock.anchor_left = 1.0
-	lock.anchor_right = 1.0
-	lock.offset_left = -32
-	lock.offset_right = -10
-	lock.offset_top = 10
-	lock.offset_bottom = 32
-	b.add_child(lock)
-	_lock_icons.append(lock)
-	var strip := _strip(CYAN)
-	strip.offset_left = 8
-	strip.offset_right = -8
-	strip.offset_top = -40
-	strip.offset_bottom = -35
-	b.add_child(strip)
-	_card_bars.append(strip)
+	b.set_meta("tank_index", i)
+	b.tooltip_text = "%s tier" % Tiers.label(d.tier).capitalize()
 	b.pressed.connect(_select_tank.bind(i))
 	_tank_buttons.append(b)
 	return b
 
 
-# ---- PROGRESSION
+# ---- PROGRESSION (its own page: scripts/ui/progression_page.gd)
 
-## Research line order: owned, researching, offered, in the shop, locked; each group in tree
-## order (breadth first from Strongarm).
-func _research_line() -> Array:
-	var order: Array = []
-	var q: Array = [Progression.START]
-	while not q.is_empty():
-		var k: String = q.pop_front()
-		if k in order:
-			continue
-		order.append(k)
-		q.append_array(Progression.TREE.get(k, []))
-	for k in Progression.all_keys():
-		if not k in order:
-			order.append(k)
-	var out: Array = []
-	for st in ["owned", "research", "offer", "shop", "locked"]:
-		for k in order:
-			if Progression.status(k) == st:
-				out.append(k)
-	return out
+## Puts an owned tank on the pad and goes back to the garage (tap on an owned tank on the page).
+func show_owned(key: String) -> void:
+	if not Progression.owns(key):
+		return
+	close_panels()
+	_select_tank(_index_of("res://data/tanks/%s.tres" % key))
 
 
-func _build_progression() -> void:
-	if _progression == null:
-		_progression = PanelContainer.new()
-		_progression.name = "Progression"
-		var st := _box(PANEL, CYAN.darkened(0.45), 2)
-		st.content_margin_left = 18
-		st.content_margin_right = 18
-		st.content_margin_top = 12
-		st.content_margin_bottom = 12
-		_progression.add_theme_stylebox_override("panel", st)
-		_progression.anchor_top = 1.0
-		_progression.anchor_bottom = 1.0
-		_progression.anchor_right = 1.0
-		_progression.offset_left = 164
-		_progression.offset_right = -40
-		_progression.offset_bottom = -146
-		_progression.grow_vertical = Control.GROW_DIRECTION_BEGIN
-		_progression.visible = false
-		add_child(_progression)
-	for c in _progression.get_children():
-		_progression.remove_child(c)
-		c.queue_free()
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
-	_progression.add_child(v)
-	# Header: title, then the current research with a big bar.
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 22)
-	v.add_child(head)
-	var h := Label.new()
-	h.text = "PROGRESSION"
-	h.add_theme_font_size_override("font_size", 26)
-	h.add_theme_color_override("font_color", CYAN)
-	h.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	head.add_child(h)
-	var tgt := Progression.target()
-	var xp := Progression.xp()
-	var rv := VBoxContainer.new()
-	rv.add_theme_constant_override("separation", 4)
-	rv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(rv)
-	var rrow := HBoxContainer.new()
-	rv.add_child(rrow)
-	var rl := Label.new()
-	rl.add_theme_font_size_override("font_size", 18)
-	rl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rrow.add_child(rl)
-	var xl := Label.new()
-	xl.add_theme_font_size_override("font_size", 17)
-	xl.add_theme_color_override("font_color", Color(1, 1, 1, 0.8))
-	rrow.add_child(xl)
-	if tgt != "":
-		rl.text = "RESEARCHING  %s" % Progression.display(tgt)
-		rl.add_theme_color_override("font_color", Tiers.color(Progression.tier_of(tgt)).lerp(Color.WHITE, 0.35))
-		xl.text = "%s / %s XP" % [Credits.fmt(xp), Credits.fmt(Progression.xp_cost(tgt))]
-		var big := ProgressBar.new()
-		big.name = "ResearchBar"
-		big.show_percentage = false
-		big.max_value = 1.0
-		big.step = 0.0
-		big.custom_minimum_size = Vector2(0, 14)
-		big.value = clampf(float(xp) / Progression.xp_cost(tgt), 0.0, 1.0)
-		big.add_theme_stylebox_override("background", _bar_box(Color(1, 1, 1, 0.1)))
-		big.add_theme_stylebox_override("fill", _bar_box(CYAN))
-		rv.add_child(big)
-	elif not Progression.pending_offer().is_empty():
-		rl.text = "CHOOSE YOUR NEXT TANK"
-		rl.add_theme_color_override("font_color", CYAN)
-		var pick := _card_button("CHOOSE NEXT", CYAN, Vector2(200, 44))
-		pick.toggle_mode = false
-		pick.pressed.connect(func() -> void: _open_offer(""))
-		rrow.add_child(pick)
+## The player clicked a READY tank on the Progression page: unlock it, the unlock cinematic,
+## then the choice of what's next (or a toast). The page stays under it and shows the new state.
+func unlock_tank(key: String) -> void:
+	if _unlocking or Progression.status(key) != "ready":
+		return
+	_unlocking = true
+	var k := Progression.unlock_ready()
+	if k == "":
+		_unlocking = false
+		return
+	dismiss_xp_window()
+	await UnlockCinematic.play_keys(self, [k])
+	Progression.just_unlocked.clear()
+	_unlocking = false
+	_select_tank(_index_of("res://data/tanks/%s.tres" % k))
+	_refresh_progress()
+	if not Progression.pending_offer().is_empty():
+		_open_offer("%s UNLOCKED!" % Progression.display(k))
 	else:
-		rl.text = "ALL RESEARCHED" if Progression.shop().is_empty() else "NOTHING TO RESEARCH"
-		xl.text = "XP turns into credits (2 XP = 1)"
-	var hint := Label.new()
-	hint.text = "GSL XP from every match goes into the tank you're researching. Every unlock offers the next ones; the ones you skip wait in the SHOP."
-	hint.add_theme_font_size_override("font_size", 13)
-	hint.add_theme_color_override("font_color", Color(1, 1, 1, 0.55))
-	v.add_child(hint)
-	var scroll := ScrollContainer.new()
-	scroll.name = "Line"
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size = Vector2(0, 246)
-	v.add_child(scroll)
-	var row := HBoxContainer.new()
-	row.name = "Row"
-	row.add_theme_constant_override("separation", 4)
-	scroll.add_child(row)
-	var line := _research_line()
-	var focus: Control = null
-	for n in line.size():
-		if n > 0:
-			var arrow := Label.new()
-			arrow.text = "›"
-			arrow.add_theme_font_size_override("font_size", 34)
-			arrow.add_theme_color_override("font_color", Color(1, 1, 1, 0.3))
-			arrow.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			row.add_child(arrow)
-		var card := _line_card(line[n])
-		row.add_child(card)
-		if Progression.status(line[n]) == "research":
-			focus = card
-	if focus != null:
-		scroll.call_deferred("ensure_control_visible", focus)
+		_show_toast("%s UNLOCKED!" % Progression.display(k))
 
 
-func _line_card(k: String) -> Button:
-	var st := Progression.status(k)
-	var tc := Tiers.color(Progression.tier_of(k))
-	var accent: Color = {"owned": tc, "research": CYAN, "offer": CYAN, "shop": GOLD}.get(st, Color(0.5, 0.52, 0.58))
-	var b := _card_button("", accent, Vector2(204, 240))
-	b.toggle_mode = false
-	b.name = "Line_%s" % k
-	b.set_meta("status", st)
-	if st == "research":
-		b.add_theme_stylebox_override("normal", _box(CYAN.darkened(0.78), CYAN, 4))
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 5)
-	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.set_anchors_preset(Control.PRESET_FULL_RECT)
-	v.offset_left = 5
-	v.offset_top = 5
-	v.offset_right = -5
-	v.offset_bottom = -8
-	b.add_child(v)
-	var art := _art(k, Vector2(194, 108), true)
-	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if st != "owned":
-		art.modulate = Color(0.45, 0.47, 0.52) if st == "locked" else Color(0.8, 0.82, 0.86)
-	v.add_child(art)
-	if st == "locked":
-		var lk := TextureRect.new()
-		lk.texture = LOCK_ICON
-		lk.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		lk.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		lk.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		lk.set_anchors_preset(Control.PRESET_CENTER)
-		lk.offset_left = -18
-		lk.offset_right = 18
-		lk.offset_top = -18
-		lk.offset_bottom = 18
-		art.add_child(lk)
-	var pad := MarginContainer.new()
-	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pad.add_theme_constant_override("margin_left", 6)
-	pad.add_theme_constant_override("margin_right", 6)
-	v.add_child(pad)
-	var inner := VBoxContainer.new()
-	inner.add_theme_constant_override("separation", 4)
-	inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pad.add_child(inner)
-	var br := _badge_row(k, 17)
-	br.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	inner.add_child(br)
-	var chip := Label.new()
-	chip.add_theme_font_size_override("font_size", 13)
-	inner.add_child(chip)
-	var info := Label.new()
-	info.add_theme_font_size_override("font_size", 12)
-	info.add_theme_color_override("font_color", Color(1, 1, 1, 0.65))
-	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	info.custom_minimum_size = Vector2(180, 0)
-	match st:
-		"owned":
-			chip.text = "OWNED"
-			chip.add_theme_color_override("font_color", Color(0.5, 1.0, 0.6))
-			info.text = Progression.BLURB.get(k, "")
-		"research":
-			chip.text = "RESEARCHING"
-			chip.add_theme_color_override("font_color", CYAN)
-			var bar := ProgressBar.new()
-			bar.name = "XPBar"
-			bar.show_percentage = false
-			bar.max_value = 1.0
-			bar.step = 0.0
-			bar.custom_minimum_size = Vector2(0, 12)
-			bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			bar.value = clampf(float(Progression.xp()) / Progression.xp_cost(k), 0.0, 1.0)
-			bar.add_theme_stylebox_override("background", _bar_box(Color(1, 1, 1, 0.12)))
-			bar.add_theme_stylebox_override("fill", _bar_box(CYAN))
-			inner.add_child(bar)
-			info.text = "%s / %s XP" % [Credits.fmt(Progression.xp()), Credits.fmt(Progression.xp_cost(k))]
-			info.add_theme_color_override("font_color", Color(1, 1, 1, 0.9))
-		"offer":
-			chip.text = "OFFERED - PICK NEXT"
-			chip.add_theme_color_override("font_color", CYAN)
-			info.text = "%s XP to research" % Credits.fmt(Progression.xp_cost(k))
-		"shop":
-			chip.text = "IN THE SHOP"
-			chip.add_theme_color_override("font_color", GOLD)
-			info.text = "%s GSL credits" % Credits.fmt(Progression.shop_price(k))
-		_:
-			chip.text = "LOCKED"
-			chip.add_theme_color_override("font_color", Color(1, 0.62, 0.55))
-			info.text = "%s\n%s XP to research" % [Progression.lock_reason(k).trim_prefix("LOCKED - ").capitalize(), Credits.fmt(Progression.xp_cost(k))]
-	inner.add_child(info)
-	b.tooltip_text = Progression.BLURB.get(k, "")
-	match st:
-		"shop":
-			b.pressed.connect(open_shop)
-		"offer":
-			b.pressed.connect(func() -> void: _open_offer(""))
-		_:
-			b.pressed.connect(_select_tank.bind(_index_of("res://data/tanks/%s.tres" % k)))
-	return b
+## The post-match XP window, left side of the garage.
+func show_xp_window(r: Dictionary) -> XpWindow:
+	dismiss_xp_window()
+	_xp_window = XpWindow.new(r)
+	_xp_window.position = Vector2(36, 470)
+	add_child(_xp_window)
+	_xp_window.open_progression.connect(func() -> void:
+		if is_instance_valid(self):
+			open_progression())
+	return _xp_window
+
+
+func dismiss_xp_window() -> void:
+	if _xp_window != null and is_instance_valid(_xp_window):
+		_xp_window.dismiss()
+	_xp_window = null
 
 
 # ---- GAME MODE
@@ -1533,36 +1386,27 @@ func back() -> bool:
 func _refresh_progress() -> void:
 	var tgt := Progression.target()
 	var txp := Progression.xp()
-	for i in _tanks.size():
-		var k := _tanks[i].key()
-		var st := Progression.status(k)
-		var owned := st == "owned"
-		_lock_icons[i].visible = not owned
-		_lock_icons[i].modulate = (GOLD if st == "shop" else (CYAN if st == "research" else Color(1, 1, 1, 0.7)))
-		_card_bars[i].visible = st == "research"
-		_tile_art[i].modulate = Color.WHITE if owned else (Color(0.42, 0.44, 0.5) if st == "locked" else Color(0.75, 0.77, 0.82))
-		if st == "research":
-			_card_bars[i].value = clampf(float(txp) / Progression.xp_cost(k), 0.0, 1.0)
-		var b := _tank_buttons[i]
-		var fc := Color(1, 1, 1, 1.0) if owned else Color(0.62, 0.64, 0.7)
-		b.add_theme_color_override("font_color", fc)
-		b.add_theme_color_override("font_hover_color", Color(1, 1, 1, 1.0 if owned else 0.75))
-		var tip := "%s tier" % Tiers.label(_tanks[i].tier).capitalize()
-		match st:
-			"research": tip += " - researching"
-			"shop": tip += " - in the SHOP"
-			"locked": tip += " - locked"
-		b.tooltip_text = tip
+	_fill_collection()
 	_prog_strip.visible = tgt != ""
 	if tgt != "":
 		_prog_strip.value = clampf(float(txp) / Progression.xp_cost(tgt), 0.0, 1.0)
-	_rail_buttons.progression.tooltip_text = ("Researching %s: %s / %s XP" % [Progression.display(tgt), Credits.fmt(txp), Credits.fmt(Progression.xp_cost(tgt))]) if tgt != "" else "Your research line"
+	var rdy := Progression.is_ready()
+	_prog_alert.visible = rdy or not Progression.pending_offer().is_empty()
+	_prog_strip.add_theme_stylebox_override("fill", _bar_box(ProgressionPage.READY if rdy else CYAN))
+	if rdy:
+		_rail_buttons.progression.tooltip_text = "%s is READY TO UNLOCK" % Progression.display(tgt)
+	elif tgt != "":
+		_rail_buttons.progression.tooltip_text = "Researching %s: %s / %s XP" % [Progression.display(tgt), Credits.fmt(txp), Credits.fmt(Progression.xp_cost(tgt))]
+	elif _prog_alert.visible:
+		_rail_buttons.progression.tooltip_text = "Choose your next tank"
+	else:
+		_rail_buttons.progression.tooltip_text = "Your research line"
 	var n := Progression.shop().size()
 	_shop_badge.text = str(n)
 	_shop_badge.visible = n > 0
 	_collection_count.text = "%d / %d owned" % [_owned_count(), _tanks.size()]
-	if _progression != null and _progression.visible:
-		_build_progression()
+	if _progression != null and is_instance_valid(_progression):
+		_progression.rebuild(true)
 	_credits_label.text = Credits.fmt(Credits.total()) if _cred_t < 0.0 else _credits_label.text
 	_refresh_state()
 
@@ -1576,6 +1420,9 @@ func _refresh_state() -> void:
 	_state_box.visible = st != "owned"
 	_state_bar.visible = st == "research"
 	match st:
+		"ready":
+			_state_label.text = "READY TO UNLOCK - open PROGRESSION"
+			_state_label.add_theme_color_override("font_color", ProgressionPage.READY)
 		"research":
 			var x := Progression.xp()
 			var c := Progression.xp_cost(k)
@@ -1790,24 +1637,22 @@ func _pick_offer(key: String) -> void:
 	if not Progression.pick(key):
 		return
 	_close_overlay()
-	var st := Progression.status(key)
-	var msg := "RESEARCHING %s" % Progression.display(key)
-	if st == "owned": # banked XP covered it already: unlocked, and maybe another choice
-		await UnlockCinematic.play_keys(self, [key])
-		msg = "%s UNLOCKED!" % Progression.display(key)
-		Progression.just_unlocked.clear()
+	# Picking never unlocks (Daniel, 2026-12-09): banked XP may make it READY at once, and the
+	# player unlocks it on the Progression page.
 	_refresh_progress()
-	if not Progression.pending_offer().is_empty():
-		_open_offer(msg if st == "owned" else "")
+	if Progression.status(key) == "ready":
+		_show_toast("%s READY TO UNLOCK" % Progression.display(key))
 	else:
-		_show_toast(msg)
+		_show_toast("RESEARCHING %s" % Progression.display(key))
 
 
 ## The SHOP: tanks offered but skipped, for GSL Credits.
 func open_shop() -> void:
 	_close_mode_menu(false)
-	_set_panel("")
+	if _panel != "progression": # from the Progression page the shop opens over it
+		_set_panel("")
 	_set_rail("shop")
+	dismiss_xp_window()
 	var v := _overlay_panel(GOLD)
 	_overlay.name = "ShopPanel"
 	var top := HBoxContainer.new()
