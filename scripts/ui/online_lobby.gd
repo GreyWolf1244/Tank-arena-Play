@@ -90,6 +90,8 @@ func _exit_tree() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if Net.state == "found":
+		return # MATCH FOUND is playing; the match is on
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 		get_viewport().set_input_as_handled()
 		if _page == "choose":
@@ -344,6 +346,11 @@ func _slot_row(team: int) -> PanelContainer:
 
 func _refresh() -> void:
 	if not is_inside_tree():
+		return
+	# MATCH FOUND (scripts/ui/match_found.gd) takes over the screen: the pop-up goes away. It
+	# comes back only if the match falls through before loading (it then says why).
+	visible = Net.state != "found" and not Net.online()
+	if Net.state == "found":
 		return
 	if Net.state == "lobby":
 		if _page != "lobby":

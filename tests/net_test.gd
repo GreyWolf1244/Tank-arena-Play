@@ -47,6 +47,8 @@ var _end_t := -1.0
 var _score_seen := false
 var _fake_on_me := 0
 var _fake_on_other := 0 ## fake hits on a real tank that isn't ours (host: on the client's tank)
+var _lobby_ui: OnlineLobby ## the real lobby pop-up, so MATCH FOUND can be seen hiding it
+var _found_t := -1.0
 
 
 func _ready() -> void:
@@ -110,6 +112,7 @@ func _process(delta: float) -> void:
 	if _done:
 		return
 	t += delta
+	_check_found()
 	if t > 150.0:
 		ok("finished in time", false, "phase=" + phase + " net=" + Net.state)
 		_finish()
@@ -118,6 +121,8 @@ func _process(delta: float) -> void:
 		_lobby()
 	elif phase == "match":
 		tm += delta
+		if tm > 2.0:
+			ok("MATCH FOUND gone once the match runs", MatchFoundBanner.active == null)
 		if role == "host":
 			_host_match()
 		else:
@@ -136,10 +141,16 @@ func _lobby() -> void:
 		phase = "match"
 		tm = 0.0
 		ok("lobby -> match", true)
+		ok("MATCH FOUND played before the match", _found_t >= 0.0)
+		if _lobby_ui != null and is_instance_valid(_lobby_ui):
+			_lobby_ui.queue_free() # in the game the scene change frees it with the garage
 		_on_match_start()
 		return
 	if Net.state != "lobby":
 		return
+	if _lobby_ui == null:
+		_lobby_ui = OnlineLobby.new()
+		get_tree().root.add_child(_lobby_ui)
 	if role == "host":
 		ok("host is lobby host", Net.am_lobby_host())
 		var room := OS.get_environment("NET_ROOM_FILE")
@@ -165,6 +176,20 @@ func _lobby() -> void:
 		if OS.get_environment("NET_ROOM_FILE") != "":
 			var want := OS.get_environment("NET_MODE") if OS.get_environment("NET_MODE") != "" else "tdm"
 			ok("joined the room by code, room's mode", Net.room_code != "" and Net.mode == want, "code=%s mode=%s" % [Net.room_code, Net.mode])
+
+
+## The relay's "go" reached us: MATCH FOUND must be up over everything, the lobby pop-up gone.
+func _check_found() -> void:
+	if _found_t >= 0.0 or Net.state != "found":
+		return
+	_found_t = t
+	var b := MatchFoundBanner.active
+	print("NET_TEST ", role, " match found at t=%.2f" % t)
+	ok("MATCH FOUND banner up", b != null and is_instance_valid(b) and b.is_inside_tree() and b.layer > 100)
+	ok("lobby pop-up hidden under MATCH FOUND", _lobby_ui != null and is_instance_valid(_lobby_ui) and not _lobby_ui.visible)
+	if b != null:
+		var want := "HUMANS ONLY" if not want_bots else "BOT"
+		ok("MATCH FOUND shows mode + teams", b.mode_title != "" and b.info.contains(want), "%s | %s" % [b.mode_title, b.info])
 
 
 func _lobby_shot() -> void:

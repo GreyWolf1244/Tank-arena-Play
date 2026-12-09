@@ -41,7 +41,9 @@ const READY_TIMEOUT := 30.0
 const TEAM_SIZE := 5
 const HUMAN_SLOTS := [2, 1, 3, 0, 4] ## humans take the middle spawn slots first
 
-var state := "idle" ## idle, connecting, joining, lobby, loading, match, over
+var state := "idle" ## idle, connecting, joining, lobby, found, loading, match, over
+## "found": the relay said go; the MATCH FOUND banner (scripts/ui/match_found.gd) plays, then
+## the match loads. The host has already sent the plan; a client waits for it ("st").
 var status := ""
 var failed := false
 var mode := GameConfig.MODE_TDM
@@ -56,6 +58,12 @@ var tanks: Array = [] ## nid -> Tank, while a match is built
 var main: Node
 var my_nid := -1
 var built := false
+const FOUND_TIMEOUT := 15.0 ## client: after the banner, how long to wait for the host's plan
+
+var _found_t := 0.0
+var _found_held := false
+var _st_got := false
+var _banner: MatchFoundBanner
 
 var _ws: WebSocketPeer
 var _t_conn := 0.0
@@ -186,6 +194,11 @@ func leave() -> void:
 	_fx.clear()
 	_hooked = false
 	_ending = false
+	_found_held = false
+	_st_got = false
+	if _banner != null and is_instance_valid(_banner):
+		_banner.close()
+	_banner = null
 	changed.emit()
 
 
@@ -299,6 +312,11 @@ func _process(delta: float) -> void:
 		if _t_join > 15.0:
 			_fail("The game server didn't answer. Try again.")
 		return
+	if state == "found":
+		_found_t += delta
+		if _found_held and not _st_got and _found_t > MatchFoundBanner.HOLD + FOUND_TIMEOUT:
+			_fail("The host didn't start the match. Try again.")
+		return
 	if state == "loading" and is_host() and built:
 		_wait_t += delta
 		var all := true
@@ -339,7 +357,7 @@ func _physics_process(_delta: float) -> void:
 
 
 func _lost() -> void:
-	if state == "lobby" or state == "joining":
+	if state == "lobby" or state == "joining" or state == "found":
 		_fail("Lost the connection to the game server.")
 	elif state == "loading" or state == "match":
 		_end_online("Lost the connection to the game server.")
@@ -377,17 +395,22 @@ func _on_msg(m: Dictionary) -> void:
 			if my_id == host_id:
 				_build_plan()
 				_send({"t": "st", "plan": plan, "mode": mode})
-				_enter_match()
+				_st_got = true
 			else:
 				_set_status("The host is starting the match...")
+			_found()
 		"st":
-			if state == "lobby" and my_id != host_id:
+			if (state == "lobby" or state == "found") and my_id != host_id:
 				plan = m["plan"]
 				mode = str(m.get("mode", mode))
-				_enter_match()
+				_st_got = true
+				if state == "lobby":
+					_found()
+				else:
+					_try_enter()
 		"end":
 			var why := str(m.get("why", "Match ended."))
-			if state == "lobby" or state == "joining":
+			if state == "lobby" or state == "joining" or state == "found":
 				_fail(why)
 			elif state == "loading" or state == "match":
 				_end_online(why)
@@ -395,7 +418,7 @@ func _on_msg(m: Dictionary) -> void:
 				leave()
 		"left":
 			var pid := int(m["id"])
-			if is_host():
+			if is_host() or (state == "found" and my_id == host_id):
 				_host_drop(pid)
 		"c":
 			if is_host():
@@ -446,6 +469,30 @@ func _build_plan() -> void:
 			bi += 1
 
 
+## The relay said go (lobby full, or the host pressed START): MATCH FOUND over everything,
+## then the match. Host and clients all get "go" at the same moment, so the banners run in
+## step; every side waits the same HOLD, so the ready handshake and its timeouts are unchanged.
+func _found() -> void:
+	state = "found"
+	_found_t = 0.0
+	_found_held = false
+	if MatchFoundBanner.enabled():
+		_banner = MatchFoundBanner.show_on(get_tree(), GameConfig.mode_title(mode).to_upper(), MatchFoundBanner.team_line(roster, bots))
+		_banner.held.connect(func() -> void:
+			_found_held = true
+			_try_enter())
+	else:
+		_found_held = true
+	print("NET match found as ", "host" if my_id == host_id else "client", " banner=", _banner != null)
+	changed.emit()
+	_try_enter()
+
+
+func _try_enter() -> void:
+	if state == "found" and _found_held and _st_got:
+		_enter_match()
+
+
 func _enter_match() -> void:
 	state = "loading"
 	built = false
@@ -471,6 +518,15 @@ func match_built(p_main: Node) -> void:
 			main.game.match_ended.connect(_host_on_over)
 		else:
 			main.game.net_passive = true
+	if is_host():
+		# Anyone who left while MATCH FOUND played is in the plan but gone: a bot takes over.
+		var here := {}
+		for e in roster:
+			here[int(e[0])] = true
+		for e in plan:
+			var pid := int(e[4])
+			if pid != 0 and pid != my_id and not here.has(pid):
+				_host_drop(pid)
 	if is_client():
 		_send({"t": "rdy"})
 

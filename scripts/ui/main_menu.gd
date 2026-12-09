@@ -141,6 +141,7 @@ func _ready() -> void:
 		show_xp_window(mw)
 	if not Progression.just_unlocked.is_empty(): # nothing sets it outside the garage now; just in case
 		Progression.just_unlocked.clear()
+	MatchFoundBanner.dev_preview(get_tree()) # ?matchfound=1 / OVERMATCH_MATCHFOUND=1
 
 
 func _build() -> void:
