@@ -1406,8 +1406,7 @@ func _build_mode_menu() -> void:
 		tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tl.position = Vector2(12, 138)
 		b.add_child(tl)
-		b.tooltip_text = m[3]
-		b.pressed.connect(_pick_mode.bind(i))
+		b.pressed.connect(_pick_mode.bind(i)) # no tooltip: the description line under the cards does that
 		b.mouse_entered.connect(_hover_mode.bind(i))
 		b.mouse_exited.connect(_hover_mode.bind(-1))
 		row.add_child(b)

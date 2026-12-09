@@ -33,6 +33,22 @@ func _esc() -> void:
 	await _frames(3)
 
 
+func _click(p: Vector2) -> void:
+	var mv := InputEventMouseMotion.new()
+	mv.position = p
+	mv.global_position = p
+	get_viewport().push_input(mv, true)
+	await _frames(2)
+	for down in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = down
+		ev.position = p
+		ev.global_position = p
+		get_viewport().push_input(ev, true)
+		await _frames(2)
+
+
 func _any_tile_visible() -> bool:
 	for b in menu._tank_buttons:
 		if is_instance_valid(b) and b.is_visible_in_tree():
@@ -161,9 +177,12 @@ func _ready() -> void:
 		await _frames(2)
 	select_offline()
 
-	# ---- shop
-	(menu._rail_buttons.shop as Button).pressed.emit()
+	# ---- shop (a real click at the SHOP icon, right after the mode menu closed)
+	menu._mode_button.pressed.emit()
 	await _frames(3)
+	await _esc()
+	await get_tree().create_timer(0.3).timeout
+	await _click((menu._rail_buttons.shop as Button).get_global_rect().get_center())
 	_check(menu._overlay != null and menu._overlay.name == "ShopPanel", "SHOP opens")
 	_check(menu._credits_box.is_visible_in_tree() and menu._credits_label.text == "7,400", "credits counter shows in the shop (%s)" % menu._credits_label.text)
 	await _esc()
