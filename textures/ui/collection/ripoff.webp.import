@@ -2,22 +2,22 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bs8vkdthppa0g"
-path="res://.godot/imported/icon_collection.png-6bef6f7d1ffb8a7486800fe5998bc1cf.ctex"
+uid="uid://bosvtap7o23ou"
+path="res://.godot/imported/ripoff.webp-d90cdeddd1f3098e6db0b54a6f1a26b9.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://textures/ui/icon_collection.png"
-dest_files=["res://.godot/imported/icon_collection.png-6bef6f7d1ffb8a7486800fe5998bc1cf.ctex"]
+source_file="res://textures/ui/collection/ripoff.webp"
+dest_files=["res://.godot/imported/ripoff.webp-d90cdeddd1f3098e6db0b54a6f1a26b9.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.85
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

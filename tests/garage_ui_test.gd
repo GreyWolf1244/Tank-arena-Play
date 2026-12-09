@@ -1,7 +1,7 @@
 extends Node
 ## Dev: the garage menu rework (Daniel, 2026-12-08). Headless, prints PASS/FAIL lines.
-## Clean by default (no tank list, stat card or credits), COLLECTION (owned tanks only) with the
-## stat card, PROGRESSION as its own page (cards per offer set, group shots, the research track
+## Clean by default (no tank list, stat card or credits), Daniel's rail badges, COLLECTION as its own
+## page (owned tanks as a left list, tank card on the right, tap = on the pad, SELECT, Esc/back), PROGRESSION as its own page (cards per offer set, group shots, the research track
 ## that fills on open, drag to scroll, READY -> UNLOCK), the post-match XP window (not on first
 ## boot; fills, READY, click opens Progression), GAME MODE card menu that sets
 ## GameConfig, ONLINE + PLAY opens the online lobby, SHOP shows the credits, Esc closes panels,
@@ -90,24 +90,136 @@ func _ready() -> void:
 	_check(big, "rail buttons are touch sized (>= 96 px)")
 	_check(menu._play_button.text == "PLAY" and not menu._play_button.disabled, "PLAY ready on an owned tank")
 
-	# ---- collection
+	# ---- rail icons: Daniel's badges, transparent around the shape
+	for k in ["collection", "progression", "shop"]:
+		var ic := (menu._rail_buttons[k] as Button).get_node_or_null("Icon") as TextureRect
+		var img: Image = ic.texture.get_image() if ic != null and ic.texture != null else null
+		var ok := img != null and img.get_width() >= 120
+		if ok:
+			if img.is_compressed():
+				img.decompress()
+			var corner := img.get_pixel(0, 0).a + img.get_pixel(img.get_width() - 1, img.get_height() - 1).a
+			var mid := img.get_pixel(img.get_width() / 2, img.get_height() / 2).a
+			ok = corner < 0.1 and mid > 0.9
+		_check(ok, "%s icon is Daniel's badge, background keyed out" % k)
+	_check(menu._shop_badge.get_parent() == menu._rail_buttons.shop and menu._shop_badge.visible and menu._shop_badge.text == "1", "SHOP count badge still on the icon (%s)" % menu._shop_badge.text)
+
+	# ---- collection: its own page
 	(menu._rail_buttons.collection as Button).pressed.emit()
-	await _frames(3)
-	_check(menu._collection.is_visible_in_tree() and _any_tile_visible(), "COLLECTION opens the tank tiles")
-	_check(menu._info.is_visible_in_tree(), "collection shows the stat card")
+	await _frames(4)
+	var cp: CollectionPage = menu._collection
+	_check(cp != null and cp.is_visible_in_tree() and cp.get_global_rect().size.is_equal_approx(get_viewport().get_visible_rect().size) and cp.z_index >= 30, "COLLECTION opens its full page")
+	_check(not menu._garage.visible and not menu._info.is_visible_in_tree(), "no 3D garage (and no old stat card) under it")
 	var tile_keys: Array = []
 	for b in menu._tank_buttons:
-		tile_keys.append(menu._tanks[int(b.get_meta("tank_index"))].key())
-	_check(tile_keys == ["strongarm", "wasp", "hamr-9"], "collection shows only owned tanks: %s" % [tile_keys])
-	_check(menu._collection.find_child("Tile_ghost", true, false) == null and menu._collection_count.text.begins_with("3 /"), "no locked tiles (%s)" % menu._collection_count.text)
+		tile_keys.append(String(b.get_meta("key")))
+	_check(tile_keys == ["strongarm", "wasp", "hamr-9"], "list shows only owned tanks: %s" % [tile_keys])
+	_check(cp.find_child("Tile_ghost", true, false) == null and (cp.find_child("Count", true, false) as Label).text.begins_with("3 /"), "no locked tiles")
+	var lst := cp.find_child("List", true, false) as Control
+	var left_ok := lst.get_global_rect().position.x < 80.0 and lst.get_global_rect().size.y > 500.0
+	var vertical := true
+	for i in range(1, menu._tank_buttons.size()):
+		vertical = vertical and menu._tank_buttons[i].global_position.y > menu._tank_buttons[i - 1].global_position.y and is_equal_approx(menu._tank_buttons[i].global_position.x, menu._tank_buttons[0].global_position.x)
+	_check(left_ok and vertical, "tiles in a vertical list on the left")
+	var icons := true
+	for b in menu._tank_buttons:
+		var ic := b.get_node_or_null("Icon") as TextureRect
+		icons = icons and ic != null and ic.texture != null
+		icons = icons and b.size.y >= 96 and b.size.x >= 180
+	_check(icons, "every tile has its arcade icon and is touch sized")
+	_check(cp.shown_key() == "wasp" and menu._tank_buttons[1].button_pressed, "opens on the tank on the pad (Wasp)")
+	var tn := cp.find_child("TankName", true, false) as Label
+	_check(tn.text == "WASP" and cp.art_texture() != null, "detail: name + arcade art")
+	var card := cp.find_child("Card", true, false) as Control
+	_check(card.get_global_rect().position.x > lst.get_global_rect().end.x and card.get_global_rect().end.x <= get_viewport().get_visible_rect().size.x + 1.0, "detail card on the right, inside the screen")
+	var ham := load("res://data/tanks/hamr-9.tres") as TankData
+	var hb: Button = null
+	for b in menu._tank_buttons:
+		if String(b.get_meta("key")) == "hamr-9":
+			hb = b
+	await _click(hb.get_global_rect().get_center())
+	await _frames(2)
+	_check(cp.shown_key() == "hamr-9" and tn.text == "HAMR-9", "tapping a tile shows that tank")
+	_check(GameConfig.tank_path.ends_with("hamr-9.tres") and menu._sel == menu._index_of("res://data/tanks/hamr-9.tres"), "and puts it on the pad for PLAY")
+	var vals := {}
+	for id in ["hp", "damage", "reload", "speed"]:
+		vals[id] = (cp.find_child("Value_%s" % id, true, false) as Label).text
+	_check(vals.hp == str(ham.max_hp) and vals.damage == str(ham.shell_damage) and vals.reload == "0.7s" and vals.speed == "%d" % roundi(ham.forward_speed * 3.6) and (cp.find_child("Unit_speed", true, false) as Label).text == "KMH", "stats from TankData: %s" % [vals])
+	var clash := []
+	for k in ["strongarm", "wasp", "hamr-9"]:
+		cp.show_tank(k)
+		for id in ["hp", "damage", "reload", "speed"]:
+			var nl := cp.find_child("StatName_%s" % id, true, false) as Label
+			var vl := cp.find_child("Value_%s" % id, true, false) as Label
+			var ul := cp.find_child("Unit_%s" % id, true, false) as Label
+			var nend := nl.position.x + nl.get_theme_font("font").get_string_size(nl.text, HORIZONTAL_ALIGNMENT_LEFT, -1, nl.get_theme_font_size("font_size")).x
+			var vw := vl.get_theme_font("font").get_string_size(vl.text, HORIZONTAL_ALIGNMENT_LEFT, -1, vl.get_theme_font_size("font_size")).x
+			var vstart := vl.position.x + vl.size.x - vw
+			var uw := ul.get_theme_font("font").get_string_size(ul.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x if ul.text != "" else 0.0
+			if vstart < nend + 4.0 or vl.position.x + vl.size.x > ul.position.x + ul.size.x - uw + 0.5:
+				clash.append("%s %s" % [k, id])
+	_check(clash.is_empty(), "stat values clear their names and units %s" % [clash])
+	cp.show_tank("hamr-9")
+	var tier := cp.find_child("Tier", true, false) as Label
+	_check(tier.text == "EPIC", "tier badge + label (%s)" % tier.text)
+	var ppn := cp.find_child("PowerPlay", true, false)
+	_check(ppn != null and cp.find_child("Perk", true, false) != null, "POWER PLAY and PERK panels")
+	var names: Array = []
+	for l in cp.find_children("AbilityName_*", "Label", true, false):
+		names.append(l.text)
+	_check(names == [String(AbilityKit.INFO["hamr-9"][0]).to_upper(), String(AbilityKit.INFO["hamr-9"][1]).to_upper()], "ability names from AbilityKit (%s)" % [names])
+	# Every text on the page fits its box and uses glyphs the font has.
+	var font := ThemeDB.fallback_font
+	var missing := []
+	var spill := []
+	for l in cp.find_children("*", "Label", true, false):
+		var lb := l as Label
+		for ch in lb.text:
+			if ch != "\n" and ch != " " and not font.has_char(ch.unicode_at(0)):
+				missing.append(ch)
+		if lb.autowrap_mode == TextServer.AUTOWRAP_OFF and lb.text != "" and not lb.clip_text:
+			var f: Font = lb.get_theme_font("font")
+			var w := f.get_string_size(lb.text, HORIZONTAL_ALIGNMENT_LEFT, -1, lb.get_theme_font_size("font_size")).x
+			if w > lb.size.x + 2.0:
+				spill.append("%s (%d > %d)" % [lb.text, w, lb.size.x])
+		elif lb.autowrap_mode != TextServer.AUTOWRAP_OFF and lb.get_line_count() > lb.get_visible_line_count():
+			spill.append(lb.text.left(30))
+	for k in ["strongarm", "wasp", "hamr-9"]:
+		cp.show_tank(k)
+		await _frames(1)
+		for l in cp.find_children("AbilityText_*", "Label", true, false):
+			if (l as Label).get_line_count() > 3:
+				spill.append("%s: %s" % [k, (l as Label).text.left(30)])
+	_check(missing.is_empty(), "no missing glyphs on the page %s" % [missing])
+	_check(spill.is_empty(), "every label fits %s" % [spill])
+	cp.show_tank("hamr-9")
+	(cp.find_child("Select", true, false) as Button).pressed.emit()
+	await _frames(3)
+	_check(menu._collection == null and menu._garage.visible and GameConfig.tank_path.ends_with("hamr-9.tres") and menu._garage.tank.data.key() == "hamr-9", "SELECT: back to the garage with HAMR-9 on the pad")
+	menu.open_collection()
+	await _frames(3)
+	await _esc()
+	_check(menu._collection == null and menu._garage.visible, "Esc closes the collection page")
+	menu.open_collection()
+	await _frames(3)
+	(menu._collection.find_child("Back", true, false) as Button).pressed.emit()
+	await _frames(2)
+	_check(menu._collection == null, "GARAGE button closes it")
+	menu._notification(NOTIFICATION_WM_GO_BACK_REQUEST) # nothing open: no crash
+	menu.open_collection()
+	await _frames(3)
+	menu._notification(NOTIFICATION_WM_GO_BACK_REQUEST)
+	await _frames(2)
+	_check(menu._collection == null, "Android back closes it")
 	var ghost_i := menu._index_of("res://data/tanks/ghost.tres")
 	menu._select_tank(ghost_i) # a locked tank can still end up on the pad (safety)
 	await _frames(2)
 	_check(menu._play_button.disabled and menu._play_button.text == "LOCKED", "a locked tank on the pad: PLAY says LOCKED")
-	_check(GameConfig.tank_path == "res://data/tanks/wasp.tres", "GameConfig keeps the owned tank")
-	await _esc()
-	_check(not menu._collection.visible and not menu._info.visible, "Esc closes the collection")
-	_check(menu._sel == menu._index_of("res://data/tanks/wasp.tres") and not menu._play_button.disabled, "closing goes back to the owned tank, PLAY ready")
+	_check(GameConfig.tank_path.ends_with("hamr-9.tres"), "GameConfig keeps the owned tank")
+	menu.close_panels()
+	await _frames(2)
+	menu._select_tank(menu._index_of("res://data/tanks/wasp.tres"))
+	_check(not menu._play_button.disabled and GameConfig.tank_path.ends_with("wasp.tres"), "back on Wasp, PLAY ready")
 
 	# ---- progression: its own page
 	(menu._rail_buttons.progression as Button).pressed.emit()
@@ -216,6 +328,25 @@ func _ready() -> void:
 
 	# ---- game mode
 	_check(menu._mode_label.text == "ZONE CONTROL", "GAME MODE button shows the mode (%s)" % menu._mode_label.text)
+	var cap := menu._mode_button.get_node("Caption") as Label
+	var fnt := ThemeDB.fallback_font
+	var glyphs_ok := true
+	for ch in cap.text:
+		glyphs_ok = glyphs_ok and (ch == " " or fnt.has_char(ch.unicode_at(0)))
+	_check(glyphs_ok and cap.text == "GAME MODE" and menu._mode_button.get_node_or_null("Chevron") != null, "GAME MODE caption: no missing glyph, drawn chevron")
+	var chv := menu._mode_button.get_node("Chevron") as Control
+	_check(chv.position.x > cap.position.x + fnt.get_string_size(cap.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x and chv.get_rect().end.x < menu._mode_button.size.x, "chevron sits after the caption, inside the button")
+	for mid in ["online", GameConfig.MODE_ZONE, GameConfig.MODE_TDM]:
+		menu.select_mode(mid)
+		await _frames(1)
+		var ml := menu._mode_label
+		var fs := ml.get_theme_font_size("font_size")
+		var tw := fnt.get_string_size(ml.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+		var br := Rect2(Vector2.ZERO, menu._mode_button.size)
+		var lr := Rect2(ml.position, Vector2(tw.x, fnt.get_height(fs)))
+		var single := ml.get_line_count() == 1
+		_check(single and br.encloses(lr) and lr.end.x <= ml.position.x + ml.size.x + 0.5 and fs >= 16, "%s fits on one line inside the button (font %d, %.0f px of %.0f)" % [ml.text, fs, tw.x, ml.size.x])
+	menu.select_mode(GameConfig.MODE_ZONE)
 	menu._mode_button.pressed.emit()
 	await _frames(3)
 	_check(menu._mode_menu.visible and menu._mode_cards.size() == 3, "mode menu opens with 3 cards")
@@ -298,6 +429,9 @@ func _ready() -> void:
 	menu._rail_buttons.collection.pressed.emit()
 	await _frames(3)
 	_check(menu._collection.find_child("Tile_ghost", true, false) != null and menu._tank_buttons.size() == 4, "Ghost tile in the collection now")
+	menu._collection.pick("ghost")
+	await _frames(1)
+	_check(menu._collection.shown_key() == "ghost" and GameConfig.tank_path.ends_with("ghost.tres"), "new tank selectable from the collection")
 	await _esc()
 
 	# ---- post-match window: back from a match (new menu, like a scene change)

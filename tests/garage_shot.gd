@@ -1,11 +1,11 @@
 extends Node
 ## Dev: garage menu stills (Daniel's menu rework, 2026-12-08). SHOT=clean|neon|neon_wide|
-## collection|progression|progression_mid|ready|xpwindow|xpwindow_ready|mode|shop (comma list;
+## collection|collection_<key>|mode_online|mode_zone|mode_tdm|progression|progression_mid|ready|xpwindow|xpwindow_ready|mode|shop (comma list;
 ## default all). Writes user://garage_<shot>.png. progression = the page after the track landed,
 ## progression_mid = while it fills, ready = Ghost READY TO UNLOCK, xpwindow = the post-match
 ## window mid-fill, xpwindow_ready = after it filled to READY.
 ## Uses a scratch profile (Wasp researched 520/800 XP, 7,400 credits, Ripoff in the shop) so
-## every panel has something in it. Run with a display:
+## every panel has something in it (PROFILE=all: every tank owned, for collection_<key>). Run with a display:
 ##   NO_TAG_PROMPT=1 godot --path . --rendering-driver opengl3 --resolution 1600x900 res://tests/garage_shot.tscn
 
 var shots: Array = []
@@ -27,6 +27,13 @@ func _ready() -> void:
 	if OS.get_environment("PROFILE") == "sets": # a profile with recorded offer sets
 		cfg.set_value("progress", "shop", ["commander", "pulse", "mirage"])
 		cfg.set_value("progress", "sets", [{"after": "wasp", "tanks": ["hamr-9", "commander", "pulse"]}, {"after": "hamr-9", "tanks": ["ghost", "mirage"]}])
+	if OS.get_environment("PROFILE") == "all": # every tank owned (Collection stills)
+		var all: Array = []
+		for tp in GameConfig.TANKS:
+			all.append((load(tp) as TankData).key())
+		cfg.set_value("progress", "owned", all)
+		cfg.set_value("progress", "target", "")
+		cfg.set_value("progress", "shop", [])
 	cfg.save(Credits.file)
 	GameConfig.tank_path = "res://data/tanks/hamr-9.tres"
 	var want := OS.get_environment("SHOT")
@@ -62,6 +69,11 @@ func _next() -> void:
 			g.camera.look_at_from_position(Vector3(2.0, 2.6, 3.0), g.neon_sign.global_position + Vector3(1.5, -1.5, 0), Vector3.UP)
 		"collection":
 			menu.open_collection()
+		"mode_online", "mode_zone", "mode_tdm":
+			menu.select_mode(cur.substr(5))
+		_ when cur.begins_with("collection_"): # collection_<tank key>: that tank's card
+			menu.open_collection()
+			menu._collection.pick(cur.substr(11))
 		"progression":
 			ProgressionPage.anim_speed = 0.0
 			menu.open_progression()

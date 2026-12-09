@@ -147,6 +147,23 @@ const INFO := {
 	"mirage": ["Holographic Copies", "The real me", 26.0],
 	"lockdown": ["Locked and loaded", "Shoot and move", 0.0],
 }
+## Short Power Play / Perk lines for the Collection page cards (Hark's wording, 2026-12-09,
+## condensed from the garage blurbs, which follow Daniel's units doc): [power play, perk].
+const SHORT := {
+	"strongarm": ["Every hit earns a mark. At 4 marks, halve your reload for 5 s (armour -10% while it runs).", "At 30% HP: +15% armour and speed for 8 s."],
+	"wasp": ["Launch a drone that hunts your target from above for 10 s, then dives in and blows up.", "Every hit adds a Speed Mark: +10% speed, -10% reload for 5 s (up to 3)."],
+	"hamr-9": ["After 6 hits, lock onto every enemy, even behind walls, and fire 3 diving missiles (300 each).", "A missile kill refills your clip instantly."],
+	"commander": ["Load a volley: your next shot fires three shells.", "Land 3 hits within 7 s and six HE rockets (90 each) launch from the roof pods."],
+	"ripoff": ["Hits charge it. Steer a 1000-damage missile yourself; your team sees every enemy until it blows.", "Below 80% HP, 3 hits give +30% top speed for 5 s."],
+	"duo": ["After 10 hits, call in the Skyguard attack helicopter to strafe the enemy team.", "Every hit marks that enemy for your team for 1 s. Marked enemies take 1.5x from the Skyguard."],
+	"pulse": ["Slam down a healing pulse: every ally within 28 m gets up to 500 HP back.", "Below 50% HP a repair drone heals you 45 HP a second for 6 s."],
+	"vehement": ["After 2 hits, lob a sticky mine. It clamps on and blows 1 s later: 400 damage around it.", "Every hit overcharges your next round: armour can't stop it and it sets the target on fire."],
+	"enforcer": ["Fire a tread clamp that locks an enemy's tracks for 5 s. Miss and you keep 30% of the charge.", "Get hit and your shots carry Electric Charge for 4 s. At 100 the target is shocked for 3 s."],
+	"ghost": ["Vanish for 8 s: enemies can't see or target you. Firing or getting hit brings you back.", "While invisible: +15% speed and heal 5% of your max HP every second."],
+	"relentless_tank": ["EMP around you (30 m): enemy Power Plays shut down and lose 15% of their max charge.", "Land 3 hits within 6 s and the roof chain gun adds 6 armour-piercing rounds (100 each)."],
+	"mirage": ["Deploy two holograms that drive and fire like you for 10 s. Their hits look real but do nothing.", "Once both holograms are gone: +40% damage and +40% speed for 8 s."],
+	"lockdown": ["After 4 hits, lock the stabilizer legs: your next shot deals 2.5x, always pens and goes through walls.", "When the legs fold back in: +30% driving speed for 5 s."],
+}
 # Lockdown (Hark's picks 2026-12-08 unless marked).
 const LOCK_HITS := 4 ## penetrating main-gun hits to fill Locked and loaded
 const LOCK_DEPLOY := 0.7 ## s, legs folding out (gun blocked)

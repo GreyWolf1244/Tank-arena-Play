@@ -2,22 +2,22 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dr1hocxrs7fik"
-path="res://.godot/imported/icon_progression.png-c5f9fb3cc7e0cd7ad7db10f7407da006.ctex"
+uid="uid://5ra74spsysr1"
+path="res://.godot/imported/icon_pulse.webp-8c112888c01a5a759f8249911cb43ba6.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://textures/ui/icon_progression.png"
-dest_files=["res://.godot/imported/icon_progression.png-c5f9fb3cc7e0cd7ad7db10f7407da006.ctex"]
+source_file="res://textures/ui/collection/icon_pulse.webp"
+dest_files=["res://.godot/imported/icon_pulse.webp-8c112888c01a5a759f8249911cb43ba6.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.85
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

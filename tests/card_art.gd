@@ -7,6 +7,8 @@ extends Node
 
 const SIZE := Vector2i(1400, 900)
 const DIST := 30.0 ## same camera distance for every tank (real relative size)
+## CARD_DIST=<m>: a closer camera for bigger reference renders (collection art, README).
+var dist := float(OS.get_environment("CARD_DIST")) if OS.get_environment("CARD_DIST") != "" else DIST
 var vp: SubViewport
 var world: Node3D
 var cam: Camera3D
@@ -81,7 +83,7 @@ func _stage() -> void:
 	# Camera: front-left 3/4, a little above, aimed at the middle of the hull.
 	var dir := Vector3(-1.0, 0.4, 0.92).normalized()
 	var aim := Vector3(0, 1.1, 0)
-	cam.look_at_from_position(aim + dir * DIST, aim, Vector3.UP)
+	cam.look_at_from_position(aim + dir * dist, aim, Vector3.UP)
 	f = 0
 
 

@@ -1,4 +1,4 @@
-"""Garage menu icons (Daniel, 2026-12-08) -> textures/ui/icon_{collection,progression,shop,mode}.png.
+"""Retired 2026-12-09 (the rail uses Daniel's badges: tools/make_rail_icons.py). Garage menu icons (Daniel, 2026-12-08) -> textures/ui/icon_{collection,progression,shop,mode}.png.
 256x256 RGBA, drawn 4x and scaled down. Run from the repo root: python3 tools/make_menu_icons.py"""
 from PIL import Image, ImageDraw, ImageFilter
 

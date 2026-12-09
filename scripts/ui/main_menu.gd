@@ -60,9 +60,10 @@ var _state_box: VBoxContainer
 var _state_label: Label
 var _state_bar: ProgressBar
 ## Menu rework (Daniel, 2026-12-08).
-const ICON_COLLECTION := preload("res://textures/ui/icon_collection.png")
-const ICON_PROGRESSION := preload("res://textures/ui/icon_progression.png")
-const ICON_SHOP := preload("res://textures/ui/icon_shop.png")
+## Rail icons: Daniel's badges (2026-12-09), keyed by tools/make_rail_icons.py.
+const ICON_COLLECTION := preload("res://textures/ui/rail_collection.webp")
+const ICON_PROGRESSION := preload("res://textures/ui/rail_progression.webp")
+const ICON_SHOP := preload("res://textures/ui/rail_shop.webp")
 ## [id, name, tagline, description, art]
 const MODE_CHOICES: Array = [
 	["online", "ONLINE", "Real players", "Play with real people. Quick Match finds an open game; Create Room gives you a 4-letter code to share. Team Deathmatch or Zone Control, empty slots filled with bots.", "res://textures/ui/mode_online.jpg"],
@@ -77,9 +78,8 @@ var _plate_badge: TextureRect
 var _plate_name: Label
 var _plate_role: Label
 var _panel := "" ## "", "collection", "progression"
-var _collection: PanelContainer
-var _collection_count: Label
-var _info: PanelContainer
+var _collection: CollectionPage ## its own page while open (scripts/ui/collection_page.gd)
+var _info: PanelContainer ## old stat card: built but no longer shown (the Collection page has the stats)
 var _progression: ProgressionPage
 var _mode_button: Button
 var _mode_thumb: TextureRect
@@ -96,8 +96,7 @@ var _xp_window: XpWindow
 var _prog_alert: Label ## "!" on the PROGRESSION icon: a tank is ready or a choice waits
 var _alert_t := 0.0
 var _unlocking := false
-var _coll_grid: GridContainer
-var _coll_keys: Array = [] ## owned keys the collection grid was built for
+var _coll_keys: Array = [] ## owned keys the Collection page list was built for
 var _toast: Label
 var _toast_t := -1.0
 const CRED_WAIT := 1.1 ## s after the garage appears (the loading screen slides off first)
@@ -245,7 +244,6 @@ func _build() -> void:
 	_plate_role.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_nameplate.add_child(_plate_role)
 
-	_build_collection()
 	_build_info()
 	_build_credits()
 
@@ -819,13 +817,23 @@ func _icon_button(tex: Texture2D, text: String, accent: Color) -> Button:
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.name = "Icon"
 	icon.anchor_left = 0.5
 	icon.anchor_right = 0.5
-	icon.offset_left = -34
-	icon.offset_right = 34
-	icon.offset_top = 10
-	icon.offset_bottom = 78
+	icon.offset_left = -46
+	icon.offset_right = 46
+	icon.offset_top = 6
+	icon.offset_bottom = 80
+	icon.pivot_offset = Vector2(46, 37)
 	b.add_child(icon)
+	# Feedback on the badge itself: grows on hover, dips on press.
+	var to := func(sc: float, t: float) -> void:
+		if is_instance_valid(icon):
+			icon.create_tween().tween_property(icon, "scale", Vector2(sc, sc), t).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	b.mouse_entered.connect(to.bind(1.1, 0.14))
+	b.mouse_exited.connect(to.bind(1.0, 0.14))
+	b.button_down.connect(to.bind(0.92, 0.06))
+	b.button_up.connect(func() -> void: to.call(1.1 if b.is_hovered() else 1.0, 0.16))
 	var l := Label.new()
 	l.text = text
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -835,8 +843,8 @@ func _icon_button(tex: Texture2D, text: String, accent: Color) -> Button:
 	l.anchor_top = 1.0
 	l.anchor_bottom = 1.0
 	l.anchor_right = 1.0
-	l.offset_top = -32
-	l.offset_bottom = -12
+	l.offset_top = -30
+	l.offset_bottom = -10
 	b.add_child(l)
 	return b
 
@@ -900,29 +908,35 @@ func _set_panel(which: String) -> void:
 		_close_mode_menu(false)
 	_panel = which
 	_set_rail(which)
-	var coll := which == "collection"
-	_collection.visible = coll
-	_info.visible = coll
-	_nameplate.visible = not coll
-	if coll:
-		_slide_in(_collection, -40.0)
-		_slide_in(_info, 40.0)
+	if which == "collection":
+		if _collection == null or not is_instance_valid(_collection):
+			_collection = CollectionPage.new(self)
+			add_child(_collection)
+			_coll_keys = _owned_keys()
+			_collection.modulate.a = 0.0
+			_collection.create_tween().tween_property(_collection, "modulate:a", 1.0, 0.18)
+	elif _collection != null:
+		if is_instance_valid(_collection):
+			_collection.queue_free()
+		_collection = null
+		_tank_buttons.clear()
 	if which == "progression":
 		if _progression == null or not is_instance_valid(_progression):
 			_progression = ProgressionPage.new(self)
 			add_child(_progression)
 			_progression.modulate.a = 0.0
 			_progression.create_tween().tween_property(_progression, "modulate:a", 1.0, 0.18)
-		_garage.visible = false # its own screen: no 3D garage under it
-		_garage.process_mode = Node.PROCESS_MODE_DISABLED
-		dismiss_xp_window()
 	elif _progression != null:
 		if is_instance_valid(_progression):
 			_progression.queue_free()
 		_progression = null
-		if UnlockCinematic.active == null:
-			_garage.visible = true
-			_garage.process_mode = Node.PROCESS_MODE_INHERIT
+	if which != "":
+		_garage.visible = false # both pages are their own screen: no 3D garage under them
+		_garage.process_mode = Node.PROCESS_MODE_DISABLED
+		dismiss_xp_window()
+	elif UnlockCinematic.active == null:
+		_garage.visible = true
+		_garage.process_mode = Node.PROCESS_MODE_INHERIT
 	if which == "" and not Progression.owns_path(GameConfig.TANKS[_sel]):
 		_select_tank(_index_of(GameConfig.tank_path))
 
@@ -936,128 +950,25 @@ func _slide_in(c: Control, dx: float, dy := 0.0) -> void:
 	tw.tween_property(c, "modulate:a", 1.0, 0.16)
 
 
-# ---- COLLECTION
+# ---- COLLECTION (its own page: scripts/ui/collection_page.gd)
 
-func _build_collection() -> void:
-	_collection = PanelContainer.new()
-	_collection.name = "Collection"
-	var st := _box(PANEL, CYAN.darkened(0.45), 2)
-	st.content_margin_left = 16
-	st.content_margin_right = 16
-	st.content_margin_top = 12
-	st.content_margin_bottom = 16
-	_collection.add_theme_stylebox_override("panel", st)
-	_collection.position = Vector2(164, 84)
-	_collection.visible = false
-	add_child(_collection)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
-	_collection.add_child(v)
-	var head := HBoxContainer.new()
-	v.add_child(head)
-	var h := Label.new()
-	h.text = "COLLECTION"
-	h.add_theme_font_size_override("font_size", 26)
-	h.add_theme_color_override("font_color", CYAN)
-	h.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(h)
-	_collection_count = Label.new()
-	_collection_count.add_theme_font_size_override("font_size", 15)
-	_collection_count.add_theme_color_override("font_color", Color(1, 1, 1, 0.6))
-	_collection_count.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	head.add_child(_collection_count)
-	var scroll := ScrollContainer.new()
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.name = "Scroll"
-	scroll.custom_minimum_size = Vector2(3 * 152 + 2 * 10 + 8, 590)
-	v.add_child(scroll)
-	_coll_grid = GridContainer.new()
-	_coll_grid.name = "Grid"
-	_coll_grid.columns = 3
-	_coll_grid.add_theme_constant_override("h_separation", 10)
-	_coll_grid.add_theme_constant_override("v_separation", 10)
-	scroll.add_child(_coll_grid)
-	_fill_collection()
-
-
-## The collection shows only the tanks you own (Daniel, 2026-12-09); rebuilt when that changes.
-func _fill_collection() -> void:
+func _owned_keys() -> Array:
 	var keys: Array = []
 	for d in _tanks:
 		if Progression.owns(d.key()):
 			keys.append(d.key())
-	if keys == _coll_keys and not _tank_buttons.is_empty():
+	return keys
+
+
+## The page lists only the tanks you own (Daniel, 2026-12-09); its list is rebuilt when that changes.
+func _fill_collection() -> void:
+	if _collection == null or not is_instance_valid(_collection):
+		return
+	var keys := _owned_keys()
+	if keys == _coll_keys:
 		return
 	_coll_keys = keys
-	for c in _coll_grid.get_children():
-		_coll_grid.remove_child(c)
-		c.queue_free()
-	_tank_buttons.clear()
-	for i in _tanks.size():
-		if _tanks[i].key() in keys:
-			_coll_grid.add_child(_tank_tile(i))
-	for b in _tank_buttons:
-		b.set_pressed_no_signal(int(b.get_meta("tank_index", -1)) == _sel)
-	# The panel only as tall as the owned tiles need (up to 5 rows, then it scrolls).
-	var rows := int(ceil(keys.size() / 3.0))
-	var sc := _coll_grid.get_parent() as ScrollContainer
-	sc.custom_minimum_size.y = clampf(rows * 116.0 - 10.0 + 6.0, 112.0, 590.0)
-	_collection.reset_size()
-
-
-## A tank tile (owned tanks only): loading art, tier border + badge, name.
-func _tank_tile(i: int) -> Button:
-	var d := _tanks[i]
-	var tc := Tiers.color(d.tier)
-	var b := _card_button("", tc, Vector2(152, 106))
-	b.name = "Tile_%s" % d.key()
-	b.clip_contents = true
-	var art := _art(d.key(), Vector2.ZERO, true)
-	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	art.set_anchors_preset(Control.PRESET_FULL_RECT)
-	art.offset_left = 4
-	art.offset_top = 4
-	art.offset_right = -4
-	art.offset_bottom = -4
-	b.add_child(art)
-	var band := ColorRect.new()
-	band.color = Color(0, 0, 0, 0.62)
-	band.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	band.anchor_top = 1.0
-	band.anchor_bottom = 1.0
-	band.anchor_right = 1.0
-	band.offset_left = 4
-	band.offset_right = -4
-	band.offset_top = -32
-	band.offset_bottom = -4
-	b.add_child(band)
-	var badge := TextureRect.new()
-	badge.texture = Tiers.badge(d.tier)
-	badge.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	badge.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	badge.anchor_top = 1.0
-	badge.anchor_bottom = 1.0
-	badge.offset_left = 8
-	badge.offset_right = 28
-	badge.offset_top = -29
-	badge.offset_bottom = -9
-	b.add_child(badge)
-	var nl := Label.new()
-	nl.text = d.display_name.to_upper()
-	nl.add_theme_font_size_override("font_size", 15)
-	nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	nl.anchor_top = 1.0
-	nl.anchor_bottom = 1.0
-	nl.offset_left = 32
-	nl.offset_top = -31
-	nl.offset_bottom = -7
-	b.add_child(nl)
-	b.set_meta("tank_index", i)
-	b.tooltip_text = "%s tier" % Tiers.label(d.tier).capitalize()
-	b.pressed.connect(_select_tank.bind(i))
-	_tank_buttons.append(b)
-	return b
+	_collection.rebuild_list()
 
 
 # ---- PROGRESSION (its own page: scripts/ui/progression_page.gd)
@@ -1128,12 +1039,25 @@ func _mode_art(i: int) -> Texture2D:
 	return load(p) if ResourceLoader.exists(p) else null
 
 
+const MODE_W := 360.0 ## GAME MODE button width
+const MODE_FONT := 22
+
+
+## Biggest font size (<= MODE_FONT) that fits a mode name on one line inside the button.
+static func mode_font_for(text: String) -> int:
+	var room := MODE_W - 150.0 - 14.0 - 6.0 # a little air before the border
+	var fs := MODE_FONT
+	while fs > 12 and ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room:
+		fs -= 1
+	return fs
+
+
 func _build_mode_button(parent: Control) -> void:
 	var b := Button.new()
 	b.name = "GameMode"
 	b.focus_mode = Control.FOCUS_NONE
 	b.toggle_mode = true
-	b.custom_minimum_size = Vector2(340, 92)
+	b.custom_minimum_size = Vector2(MODE_W, 92)
 	b.add_theme_stylebox_override("normal", _box(PANEL, CYAN.darkened(0.35), 2))
 	b.add_theme_stylebox_override("hover", _box(PANEL.lightened(0.08), CYAN, 2))
 	b.add_theme_stylebox_override("pressed", _box(CYAN.darkened(0.72), CYAN, 3))
@@ -1158,24 +1082,37 @@ func _build_mode_button(parent: Control) -> void:
 	_mode_thumb.offset_bottom = -8
 	b.add_child(_mode_thumb)
 	var cap := Label.new()
-	cap.text = "GAME MODE  ▲"
+	cap.name = "Caption"
+	cap.text = "GAME MODE" # the "opens upward" arrow is drawn (the font has no triangle glyph)
 	cap.add_theme_font_size_override("font_size", 13)
 	cap.add_theme_color_override("font_color", Color(1, 1, 1, 0.55))
 	cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cap.position = Vector2(150, 14)
 	b.add_child(cap)
+	var chev := CollectionPage.Glyph.new()
+	chev.name = "Chevron"
+	chev.kind = "chevron_up"
+	chev.color = Color(CYAN.r, CYAN.g, CYAN.b, 0.85)
+	var cw := ThemeDB.fallback_font.get_string_size(cap.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	chev.position = Vector2(150 + cw + 8, 15)
+	chev.size = Vector2(16, 16)
+	b.add_child(chev)
 	_mode_label = Label.new()
-	_mode_label.add_theme_font_size_override("font_size", 22)
+	_mode_label.name = "ModeName"
+	_mode_label.add_theme_font_size_override("font_size", MODE_FONT)
 	_mode_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_mode_label.position = Vector2(150, 36)
-	_mode_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_mode_label.custom_minimum_size = Vector2(182, 0)
+	_mode_label.size = Vector2(MODE_W - 150 - 14, 40)
+	_mode_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_mode_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	_mode_label.clip_text = true
 	b.add_child(_mode_label)
 
 
 func _refresh_mode_button() -> void:
 	var i := _mode_index_of(_mode_id())
 	_mode_label.text = MODE_CHOICES[i][1]
+	_mode_label.add_theme_font_size_override("font_size", mode_font_for(_mode_label.text))
 	_mode_thumb.texture = _mode_art(i)
 	for c in _mode_cards:
 		var sel: bool = c[0] == _mode_id()
@@ -1404,7 +1341,6 @@ func _refresh_progress() -> void:
 	var n := Progression.shop().size()
 	_shop_badge.text = str(n)
 	_shop_badge.visible = n > 0
-	_collection_count.text = "%d / %d owned" % [_owned_count(), _tanks.size()]
 	if _progression != null and is_instance_valid(_progression):
 		_progression.rebuild(true)
 	_credits_label.text = Credits.fmt(Credits.total()) if _cred_t < 0.0 else _credits_label.text
