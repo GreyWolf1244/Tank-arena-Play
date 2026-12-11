@@ -1575,7 +1575,7 @@ func _open_offer(unlocked := "") -> void:
 	if branch:
 		# The split after the full tree: the second branch shows as a locked slot (no tank yet).
 		h.text = "THE TREE SPLITS - CHOOSE A BRANCH"
-		sub.text = "You own every tank in the tree. Pick the branch to research next.\nThe second branch is still being designed."
+		sub.text = "You've been through every offer in the tree. Pick the branch to research next.\nThe second branch is still being designed."
 		var soon := PanelContainer.new()
 		soon.name = "OfferSoon"
 		var ss := _box(Color(0.03, 0.04, 0.07, 0.95), Color(1, 1, 1, 0.18), 2)

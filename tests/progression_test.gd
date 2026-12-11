@@ -161,6 +161,7 @@ func _ready() -> void:
 	# Lockdown reachable: pick, buy Pulse, keep going until everything is owned.
 	var safety := 0
 	var scatter_seen_at := -1 ## tree tanks owned when Scatter was first offered
+	var scatter_in_shop_seen := -1 ## tree tanks in the shop then (they needn't be bought first)
 	var scatter_in_shop := false
 	while safety < 40:
 		safety += 1
@@ -171,16 +172,20 @@ func _ready() -> void:
 			for k in Progression.tree_keys():
 				have += int(k in st.owned)
 			scatter_seen_at = have
+			scatter_in_shop_seen = 0
+			for k in Progression.tree_keys():
+				scatter_in_shop_seen += int(k in st.shop)
+			_check(Progression.tree_exhausted(st) and st.target == "", "Scatter offered once the tree's offers ran out")
 			_check(st.offer == ["scatter"], "the split offer: Scatter only (the other branch is coming soon) %s" % [st.offer])
 			var clb := Progression.cards()
 			_check(clb[clb.size() - 1].kind == "branch" and Progression.status("scatter") == "offer", "Scatter offered on the split card")
 			_check(absf(Progression.track_progress(clb) - float(clb.size() - 1)) < 0.001, "track at the start of the split card (%.2f of %d)" % [Progression.track_progress(clb), clb.size()])
 			_check(not Progression.pick(Progression.BRANCH_SOON) and Progression.status(Progression.BRANCH_SOON) == "locked" and not Progression.owns(Progression.BRANCH_SOON), "COMING SOON can't be picked or owned")
 			_check(Progression.xp_cost("scatter") == 7000 and Progression.shop_price("scatter") == 14000, "Scatter: Legendary 7000 XP / 14000 credits")
-		elif scatter_seen_at < 0 and not Progression.tree_complete(st):
+		elif scatter_seen_at < 0 and not Progression.tree_exhausted(st):
 			for k in st.offer:
 				if k == "scatter":
-					_check(false, "Scatter offered before the tree is complete")
+					_check(false, "Scatter offered while the tree still had offers")
 		if not st.offer.is_empty():
 			var want: String = "lockdown" if "lockdown" in st.offer else st.offer[0]
 			Progression.pick(want)
@@ -193,7 +198,7 @@ func _ready() -> void:
 		else:
 			break
 	st = Progression.state()
-	_check(scatter_seen_at == Progression.tree_keys().size() and Progression.tree_keys().size() == 13, "Scatter offered only once all 13 tree tanks were owned (%d)" % scatter_seen_at)
+	_check(Progression.tree_keys().size() == 13 and scatter_seen_at > 0 and scatter_seen_at < 13 and scatter_in_shop_seen > 0, "Scatter offered once the offers ran out, shop tanks not bought (%d owned + %d in shop, the rest out of reach behind them)" % [scatter_seen_at, scatter_in_shop_seen])
 	_check(not scatter_in_shop and "scatter" in st.owned, "Scatter never went to the shop; researched and owned")
 	_check(not Progression.owns(Progression.BRANCH_SOON) and not Progression.BRANCH_SOON in Progression.frontier(), "COMING SOON still locked with everything owned")
 	_check("lockdown" in st.owned, "Lockdown reachable")
@@ -242,11 +247,19 @@ func _ready() -> void:
 	_check(cl[4].kind == "next" and cl[4].after == "ghost", "legacy: next offer after Ghost (%s)" % [cl[4]])
 	_check(absf(Progression.track_progress(cl) - (3.0 + 1000.0 / 3000.0)) < 0.001, "legacy track inside the Ghost card")
 
-	# Empty frontier but tanks in the shop: no target, XP converts.
+	# Empty frontier but tanks in the shop: no regular offer can be made, so the split (Scatter)
+	# is offered (2026-12-11 rule) and the XP banks on it.
 	_reset()
 	var s2 := {"owned": ["strongarm", "wasp", "pulse"], "target": "", "xp": 0, "shop": ["hamr-9", "commander", "ghost", "duo", "lockdown"], "offer": []}
 	Progression._save(s2)
-	_check(Progression.frontier().is_empty(), "frontier empty (all children in shop)")
+	_check(Progression.pending_offer() == ["scatter"], "no regular offer left (children in the shop): Scatter offered %s" % [Progression.pending_offer()])
+	var c1 := Progression.add_xp(400)
+	_check(c1.converted == 0 and Progression.xp() == 400, "its XP banks while the split offer waits")
+	# Same with Scatter already owned: nothing to research, XP converts.
+	_reset()
+	s2.owned.append("scatter")
+	Progression._save(s2)
+	_check(Progression.frontier().is_empty() and Progression.pending_offer().is_empty(), "frontier empty (all children in shop, Scatter owned)")
 	var c2 := Progression.add_xp(400)
 	_check(c2.converted == 200 and Credits.total() == 200, "empty frontier: 400 XP -> 200 credits")
 	var rl := Progression.result_line({"total": 400, "target": "", "converted": 200})
@@ -268,22 +281,58 @@ func _ready() -> void:
 	Progression.add_xp(7000)
 	_check(Progression.state().xp == 8234 and Progression.status("duo") == "ready", "READY saved in progress.cfg")
 
-	# The split, by hand: 12 of 13 owned (Ghost in the shop) -> no Scatter; buy Ghost -> Scatter
-	# offered (and nothing else); a save that finished the tree before the split existed gets the
-	# offer on load; Scatter's research is like any other.
+	# The split, by hand (Daniel 2026-12-11: the tree's offers running out is enough, shop tanks
+	# needn't be bought). Still pending offers -> no Scatter; offers exhausted with tanks in the
+	# shop -> Scatter offered (and nothing else); an old save in that state gets it on load.
 	_reset()
 	var all13: Array = Progression.tree_keys()
 	var twelve := all13.duplicate()
 	twelve.erase("ghost")
-	Progression._save({"owned": twelve, "target": "", "xp": 0, "shop": ["ghost"], "offer": [], "sets": []})
-	_check(not "scatter" in Progression.frontier() and Progression.pending_offer().is_empty() and Progression.status("scatter") == "locked", "12/13 (Ghost in the shop): Scatter not offered")
+	var ten := twelve.duplicate()
+	ten.erase("duo")
+	ten.erase("lockdown")
+	# Ghost still offered (Duo, Lockdown in the shop): a pending regular offer -> no Scatter.
+	Progression._save({"owned": ten, "target": "", "xp": 0, "shop": ["duo", "lockdown"], "offer": ["ghost"], "sets": []})
+	_check(not "scatter" in Progression.frontier() and Progression.pending_offer() == ["ghost"] and Progression.status("scatter") == "locked", "Ghost still on offer: Scatter not offered")
+	# Picked: Ghost researching -> still no Scatter.
+	_check(Progression.pick("ghost") and not "scatter" in Progression.frontier() and Progression.status("scatter") == "locked", "Ghost researching: Scatter not offered")
 	_check(Progression.lock_reason("scatter").contains("12/13"), "lock text: %s" % Progression.lock_reason("scatter"))
-	Credits._save_total(6000)
-	_check(Progression.buy("ghost") and Progression.pending_offer() == ["scatter"], "buy the last tree tank -> the split offer %s" % [Progression.pending_offer()])
+	Progression.add_xp(maxi(Progression.xp_cost("ghost"), 0))
+	var cg := Progression.add_xp(0)
+	_check(cg.converted == 0, "no conversion while Ghost waits READY")
+	_check(Progression.unlock_ready() == "ghost" and Progression.pending_offer() == ["scatter"], "Ghost unlocked, Duo + Lockdown still in the shop -> the split offer %s" % [Progression.pending_offer()])
+	_check(Progression.shop() == ["duo", "lockdown"] and Progression.status("duo") == "shop", "shop tanks stay buyable, not required")
 	_check(Progression.pick("scatter") and Progression.target() == "scatter", "pick Scatter: researching it")
 	Progression.add_xp(7000)
 	_check(Progression.status("scatter") == "ready" and Progression.unlock_ready() == "scatter" and Progression.owns("scatter"), "Scatter ready at 7000, unlocked by hand")
 	_check(Progression.pending_offer().is_empty() and Progression.target() == "", "nothing after Scatter yet (the other branch is coming soon)")
+	Credits._save_total(Progression.shop_price("duo"))
+	_check(Progression.buy("duo") and Progression.owns("duo") and Progression.pending_offer().is_empty(), "shop tank bought after Scatter: owned, nothing new to offer")
+	# 12 owned + Ghost in the shop, no target or offer (the old rule's dead end): Scatter on load.
+	_reset()
+	Progression._save({"owned": twelve, "target": "", "xp": 0, "shop": ["ghost"], "offer": [], "sets": []})
+	_check(Progression.pending_offer() == ["scatter"] and Progression.status("scatter") == "offer", "old save, 12/13 with Ghost in the shop: Scatter offered on load")
+	_check(Progression.lock_reason("ghost") != "" and Progression.status("ghost") == "shop", "Ghost still in the shop")
+	# Old save without sets, offers run out with tanks in the shop: rebuilt sets + the split offer.
+	_reset()
+	var cfgo := ConfigFile.new()
+	cfgo.load(Credits.file)
+	cfgo.set_value("progress", "owned", ten)
+	cfgo.set_value("progress", "target", "")
+	cfgo.set_value("progress", "xp", 1500)
+	cfgo.set_value("progress", "shop", ["ghost", "duo", "lockdown"])
+	cfgo.set_value("progress", "offer", [])
+	cfgo.save(Credits.file)
+	st = Progression.state()
+	_check(st.offer == ["scatter"] and st.xp == 1500, "old save (no sets), 3 tanks in the shop: Scatter offered on load, XP kept")
+	_check(Progression.pick("scatter") and Progression.xp() == 1500 and Progression.status("scatter") == "research", "picked: 1500 banked toward Scatter")
+	# Enforcer never offered (its only parent Ghost is in the shop): no offer can come, so the
+	# split is offered anyway.
+	_reset()
+	var eleven := twelve.duplicate()
+	eleven.erase("enforcer")
+	Progression._save({"owned": eleven, "target": "", "xp": 0, "shop": ["ghost"], "offer": [], "sets": []})
+	_check(Progression.pending_offer() == ["scatter"] and Progression.status("enforcer") == "locked", "Enforcer out of reach behind the shop: Scatter still offered")
 	_reset()
 	var cfgm := ConfigFile.new()
 	cfgm.load(Credits.file)

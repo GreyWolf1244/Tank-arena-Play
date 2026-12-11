@@ -252,12 +252,12 @@ func _ready() -> void:
 	var soon_state = states.get(Progression.BRANCH_SOON)
 	states.erase(Progression.BRANCH_SOON)
 	_check(states.size() == GameConfig.TANKS.size(), "every tank has a column (%d)" % states.size())
-	# The split after the full tree: the last card, two lanes, Scatter on top, COMING SOON below.
+	# The split after the tree's offers: the last card, two lanes, Scatter on top, COMING SOON below.
 	var lastc := page.card(page.card_count() - 1)
 	var la := lastc.find_child("LaneA", true, false) as Control
 	var lb := lastc.find_child("LaneB", true, false) as Control
 	_check(String(lastc.get_meta("kind")) == "branch" and la != null and lb != null and la.get_global_rect().end.y <= lb.get_global_rect().position.y, "last card: the split, lane A above lane B")
-	_check(la != null and la.find_child("Tank_scatter", true, false) != null and states.get("scatter") == "locked", "lane A: Scatter, locked until the tree is done")
+	_check(la != null and la.find_child("Tank_scatter", true, false) != null and states.get("scatter") == "locked", "lane A: Scatter, locked until the tree's offers run out")
 	var soonb := lastc.find_child("Tank_" + Progression.BRANCH_SOON, true, false) as Button
 	_check(soonb != null and soonb.disabled and soon_state == "locked" and lb.is_ancestor_of(soonb), "lane B: COMING SOON slot, disabled")
 	var soon_txt := ""

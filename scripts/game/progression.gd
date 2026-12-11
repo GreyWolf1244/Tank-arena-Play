@@ -12,8 +12,9 @@ extends RefCounted
 ##    (tanks with an owned parent and their extra prereqs met, not owned, not in the shop),
 ##    children of the tank just unlocked first. The one picked becomes the research target,
 ##    the others go to the SHOP, where they cost GSL Credits (more than researching).
-##  - No target and nothing left to offer (all owned, or the rest are in the shop): XP turns
-##    into credits at XP_TO_CREDITS.
+##  - When the tree's regular offers run out, the branch (Scatter) is offered (see BRANCH).
+##  - No target and nothing left to offer (all owned, Scatter included, or the rest are in the
+##    shop): XP turns into credits at XP_TO_CREDITS.
 ##
 ## Saved in user://progress.cfg [progress]: owned, target, xp, shop, offer (pending choice),
 ## sets (every offer made, in order: [{after, tanks}], for the Progression page cards)
@@ -39,12 +40,13 @@ const TREE := {
 }
 ## Extra tanks that must be owned before a tank can be offered (Daniel's example: Vehement).
 const REQUIRES := {"vehement": ["hamr-9", "commander"]}
-## The tree splits once it is finished (Daniel, 2026-12-09): when every tank above (TREE) is
-## owned, the player chooses between two branches. BRANCH holds the first tank of each branch
+## The tree splits once it is finished (Daniel, 2026-12-09): once the tree has no more offers
+## to make, the player chooses between two branches. BRANCH holds the first tank of each branch
 ## that exists; Scatter is one of them. The other branch has no tank yet and shows on the
 ## Progression page as a locked COMING SOON slot (BRANCH_SOON, never offered or unlockable).
-## A branch tank is offered only once the whole tree is owned (bought tanks count; tanks still in
-## the shop must be bought first). Cost and price follow its tier like every other tank
+## A branch tank is offered once the regular offers run out (Daniel, 2026-12-11; tree_exhausted):
+## every tree tank is owned or was skipped into the shop (or can't be offered any more), with none
+## pending as an offer or the research target. Shop tanks don't have to be bought first. Cost and price follow its tier like every other tank
 ## (Scatter is Legendary: 7000 XP / 14000 credits; Hark's pick).
 const BRANCH := ["scatter"]
 const BRANCH_SOON := "coming_soon"
@@ -108,6 +110,21 @@ static func tree_keys() -> Array:
 		if not k in BRANCH:
 			out.append(k)
 	return out
+
+
+## True when the tree has no more regular offers to make (the branch can be offered): no tree
+## tank is the research target or in a pending offer, and none can be offered any more (each is
+## owned, in the shop, or out of reach, e.g. Vehement with Commander still in the shop).
+## Buying the shop tanks is not needed (Daniel, 2026-12-11).
+static func tree_exhausted(st: Dictionary = {}) -> bool:
+	if st.is_empty():
+		st = _load()
+	for k in tree_keys():
+		if k == st.target or k in st.offer:
+			return false
+		if _offerable_regular(st, k):
+			return false
+	return true
 
 
 ## True when every tank of the tree before the split is owned.
@@ -202,9 +219,10 @@ static func _load() -> Dictionary:
 				st.sets.append({"after": String(e.get("after", "")), "tanks": (e.tanks as Array).duplicate()})
 	else:
 		st.sets = _rebuild_sets(st)
-	# A save that finished the tree before the split existed (or with nothing pending when it
-	# did): offer the branch now, so the XP banks on it instead of turning into credits.
-	if st.target == "" and st.offer.is_empty() and tree_complete(st):
+	# A save whose tree has no offers left (finished before the split existed, or with tanks
+	# left in the shop from before the 2026-12-11 rule): offer the branch now, so the XP banks on
+	# it instead of turning into credits.
+	if st.target == "" and st.offer.is_empty() and tree_exhausted(st):
 		var fr := frontier(st)
 		if not fr.is_empty():
 			st.offer = fr.duplicate()
@@ -318,8 +336,8 @@ static func lock_reason(key: String) -> String:
 		var have := 0
 		var keys := tree_keys()
 		for k in keys:
-			have += int(k in st.owned)
-		return "LOCKED - own every tank in the tree first (%d/%d)" % [have, keys.size()]
+			have += int(k in st.owned or k in st.shop)
+		return "LOCKED - get through every offer in the tree first (%d/%d)" % [have, keys.size()]
 	var need: Array = []
 	var ps := parents_of(key)
 	var any_parent := false
@@ -345,7 +363,17 @@ static func _offerable(st: Dictionary, key: String) -> bool:
 	if key == BRANCH_SOON or data(key) == null:
 		return false
 	if key in BRANCH:
-		return tree_complete(st)
+		return tree_exhausted(st)
+	return _offerable_regular(st, key)
+
+
+## A tree tank (not a branch tank) that can go into the next offer: not owned, in the shop,
+## the target or already offered, with an owned parent and its REQUIRES owned.
+static func _offerable_regular(st: Dictionary, key: String) -> bool:
+	if key in BRANCH or key == BRANCH_SOON or data(key) == null:
+		return false
+	if key in st.owned or key in st.shop or key == st.target or key in st.offer:
+		return false
 	var parent_ok := false
 	for p in parents_of(key):
 		if p in st.owned:

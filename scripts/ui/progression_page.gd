@@ -501,7 +501,7 @@ func _branch_card(i: int, c: Dictionary) -> Control:
 	av.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	a.add_child(av)
 	var ah := Label.new()
-	ah.text = "BRANCH A  ·  AFTER THE FULL TREE"
+	ah.text = "BRANCH A  ·  AFTER THE LAST OFFER"
 	ah.add_theme_font_size_override("font_size", 14)
 	ah.add_theme_color_override("font_color", READY if any_ready else (CYAN if current else Color(1, 1, 1, 0.75)))
 	av.add_child(ah)
@@ -959,7 +959,8 @@ class Track extends Control:
 				fork = Vector2(fx, cy)
 				_add(_fork_lane(Vector2(x, cy), fork, Vector2(ra.position.x, ra.get_center().y)), PackedVector2Array(), i)
 				_add(_wrap_branch(ra, ra.get_center().y, -1.0), _wrap_branch(ra, ra.get_center().y, 1.0), i)
-				_add(PackedVector2Array([Vector2(ra.end.x, ra.get_center().y), Vector2(width, ra.get_center().y)]), PackedVector2Array(), rects.size())
+				# Nothing comes after the split yet: the track ends at lane A's right edge (it used to
+				# run on to the strip's edge and off the screen).
 				var lb := _fork_lane(fork, fork, Vector2(rb.position.x, rb.get_center().y))
 				_soon.append(lb)
 				_soon.append(_wrap_branch(rb, rb.get_center().y, -1.0))
