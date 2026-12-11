@@ -643,6 +643,16 @@ func _power_play() -> void:
 		tw.tween_method(func(v: float) -> void: LockdownModel.pose_legs(tk, v), 0.0, 1.0, 0.7)
 		tw.tween_interval(1.4)
 		tw.tween_method(func(v: float) -> void: LockdownModel.pose_legs(tk, v), 1.0, 0.0, 0.5)
+	if id == "scatter":
+		# The look only: the door swings up, the pod slides out and back (no rockets fired).
+		var tws := create_tween()
+		tws.tween_method(func(v: float) -> void:
+			var p := AbilityKit.nail_pose(v)
+			ScatterModel.pose(tk, p.x, p.y, AbilityKit.NAIL_ROCKETS), 0.0, AbilityKit.NAIL_CLOSE - 0.01, 0.6)
+		tws.tween_interval(1.2)
+		tws.tween_method(func(v: float) -> void:
+			var p := AbilityKit.nail_pose(v)
+			ScatterModel.pose(tk, p.x, p.y, AbilityKit.NAIL_ROCKETS), AbilityKit.NAIL_CLOSE, AbilityKit.NAIL_END + 0.01, 0.5)
 	if id == "mirage":
 		# The look only: the deploy flicker and holo-materialize (no holograms in the cinematic).
 		MirageHologram.flicker_tank(tk, MirageHologram.MATERIALIZE)

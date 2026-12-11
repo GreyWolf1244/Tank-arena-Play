@@ -249,12 +249,29 @@ func _ready() -> void:
 		for b in c.find_children("Tank_*", "Button", true, false):
 			states[String(b.get_meta("key"))] = String(b.get_meta("status"))
 	_check(pics_ok, "every card has a group shot of all its tanks")
+	var soon_state = states.get(Progression.BRANCH_SOON)
+	states.erase(Progression.BRANCH_SOON)
 	_check(states.size() == GameConfig.TANKS.size(), "every tank has a column (%d)" % states.size())
+	# The split after the full tree: the last card, two lanes, Scatter on top, COMING SOON below.
+	var lastc := page.card(page.card_count() - 1)
+	var la := lastc.find_child("LaneA", true, false) as Control
+	var lb := lastc.find_child("LaneB", true, false) as Control
+	_check(String(lastc.get_meta("kind")) == "branch" and la != null and lb != null and la.get_global_rect().end.y <= lb.get_global_rect().position.y, "last card: the split, lane A above lane B")
+	_check(la != null and la.find_child("Tank_scatter", true, false) != null and states.get("scatter") == "locked", "lane A: Scatter, locked until the tree is done")
+	var soonb := lastc.find_child("Tank_" + Progression.BRANCH_SOON, true, false) as Button
+	_check(soonb != null and soonb.disabled and soon_state == "locked" and lb.is_ancestor_of(soonb), "lane B: COMING SOON slot, disabled")
+	var soon_txt := ""
+	for l in lb.find_children("*", "Label", true, false):
+		soon_txt += (l as Label).text + " "
+	_check(soon_txt.contains("COMING SOON") and soon_txt.contains("LOCKED"), "lane B says COMING SOON / LOCKED")
 	_check(states.get("strongarm") == "owned" and states.get("ghost") == "research" and states.get("mirage") == "shop" and states.get("vehement") == "locked", "states: owned / research / shop / locked")
 	var scroll := page.find_child("Line", true, false) as ScrollContainer
 	_check(scroll != null and scroll.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED and scroll.get_h_scroll_bar().max_value > scroll.size.x, "cards scroll sideways (%d px of cards)" % (scroll.get_h_scroll_bar().max_value if scroll else 0))
 	_check(page.find_child("ResearchBar", true, false) == null and page.find_child("XPBar", true, false) == null, "no XP bar on top: the track is the bar")
 	var trk: ProgressionPage.Track = page.track()
+	var lrect := lastc.get_global_rect()
+	var srect := (page.find_child("Strip", true, false) as Control).get_global_rect()
+	_check(trk.fork != Vector2.INF and trk.fork.x + srect.position.x < lrect.position.x and trk.soon_lanes().size() == 3, "the track forks before the split card; the COMING SOON lane is drawn (%d paths)" % trk.soon_lanes().size())
 	var goal := trk.distance_at(page.goal_progress())
 	_check(page.is_animating() and trk.fill < goal, "the track fill animates in (%.0f -> %.0f)" % [trk.fill, goal])
 	var t0 := Time.get_ticks_msec()

@@ -33,6 +33,20 @@ var fake := false
 ## shatters and the round flies on.
 var pierce := false
 const PIERCE_COLOR := Color(1.0, 0.3, 0.2)
+## Scatter's "Explosive ammo" (Daniel's doc): a round that would ricochet off armour explodes
+## instead, a small blast that hurts every enemy tank near it (Hark's picks: EXPLO_DAMAGE within
+## EXPLO_FULL m of a hull, down to EXPLO_EDGE x at EXPLO_RADIUS m; enemies only). The blast hits
+## report with source "explosive" (they charge nothing).
+var explosive := false
+const EXPLO_DAMAGE := 60
+const EXPLO_RADIUS := 4.0
+const EXPLO_FULL := 1.0
+const EXPLO_EDGE := 0.3
+## Distance falloff (Scatter's pellets): TankData.falloff_*; 0 start = none.
+var falloff_start := 0.0
+var falloff_end := 0.0
+var falloff_min := 1.0
+var _flown := 0.0
 var _announced := false
 
 var _life := 0.0
@@ -53,6 +67,9 @@ func setup(p_shooter: Tank, p_velocity: Vector3, d: TankData) -> void:
 	damage = d.shell_damage
 	penetration = d.shell_penetration
 	caliber = d.shell_caliber
+	falloff_start = d.falloff_start
+	falloff_end = d.falloff_end
+	falloff_min = d.falloff_min
 	_exclude = shooter.armor_rids.duplicate()
 	_exclude.append(shooter.get_rid())
 	_color = Tank.TEAM_COLORS[shooter.team].lerp(Color.WHITE, 0.35)
@@ -113,6 +130,7 @@ func _physics_process(delta: float) -> void:
 	q.collide_with_areas = true
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	if hit.is_empty():
+		_flown += from.distance_to(to)
 		global_position = to
 		_orient()
 	else:
@@ -170,7 +188,9 @@ func _handle_hit(hit: Dictionary) -> void:
 		queue_free()
 		return
 
-	var ev := ArmorMath.evaluate(dir, normal, zone.thickness, penetration, caliber)
+	_flown += global_position.distance_to(pos)
+	var fall := falloff_at(_flown)
+	var ev := ArmorMath.evaluate(dir, normal, zone.thickness, penetration * maxf(fall, 0.7) if fall < 1.0 else penetration, caliber)
 	if overcharged and ev.result == ArmorMath.Result.NO_PENETRATION:
 		ev.result = ArmorMath.Result.PENETRATION
 	if pierce:
@@ -183,6 +203,13 @@ func _handle_hit(hit: Dictionary) -> void:
 	info.angle = ev.angle
 	info.overmatch = ev.overmatch
 
+	if explosive and ev.result == ArmorMath.Result.RICOCHET and not ghost:
+		# Explosive ammo: no bounce, a small blast right here.
+		info.exploded = true
+		Events.shell_hit.emit(info)
+		explode_at(pos)
+		queue_free()
+		return
 	match ev.result:
 		ArmorMath.Result.RICOCHET:
 			Effects.flash(get_parent(), pos, Color(0.6, 0.85, 1.0), 1.0, 0.15)
@@ -203,6 +230,8 @@ func _handle_hit(hit: Dictionary) -> void:
 			queue_free()
 		_:
 			var dmg := damage if pierce else ArmorMath.roll_damage(damage) # the pierce round is flat
+			if fall < 1.0:
+				dmg = maxi(int(round(dmg * fall)), 1)
 			if marked_bonus and AbilityKit.is_marked(zone.tank):
 				dmg = int(dmg * AbilityKit.MARK_BONUS)
 			info.damage = dmg
@@ -243,3 +272,41 @@ func _pierce_through(hit: Dictionary, zone: ArmorZone, pos: Vector3, dir: Vector
 	Effects.flash(get_parent(), pos + dir * 0.6, Color(1.0, 0.85, 0.7, 0.8), 1.2, 0.12)
 	global_position = pos + dir * 0.05
 	return true
+
+
+## Damage share at `d` m flown (1 = full).
+func falloff_at(d: float) -> float:
+	if falloff_start <= 0.0 or falloff_end <= falloff_start or d <= falloff_start:
+		return 1.0
+	return lerpf(1.0, falloff_min, clampf((d - falloff_start) / (falloff_end - falloff_start), 0.0, 1.0))
+
+
+## Explosive ammo blast at `at`: damages enemy tanks near it (fake shells only show it).
+func explode_at(at: Vector3) -> void:
+	var parent := get_parent()
+	PowerPlayFx.scatter_blast(parent, at, EXPLO_RADIUS)
+	if fake or shooter == null or not is_instance_valid(shooter):
+		return
+	for n in get_tree().get_nodes_in_group("tanks"):
+		var t := n as Tank
+		if t == null or not t.alive or t.team == shooter.team:
+			continue
+		var dd := StickyMine.distance_to_tank(t, at)
+		var dmg := explo_damage_at(dd)
+		if dmg <= 0:
+			continue
+		t.apply_hit(dmg, shooter)
+		Events.shell_hit.emit({
+			"shooter": shooter, "target": t, "zone": "blast", "position": t.get_center(),
+			"result": ArmorMath.Result.PENETRATION, "damage": dmg, "effective": 0.0, "angle": 0.0,
+			"overmatch": false, "source": "explosive",
+		})
+
+
+## Explosive ammo damage at `d` m from a hull (0 inside).
+static func explo_damage_at(d: float) -> int:
+	if d <= EXPLO_FULL:
+		return EXPLO_DAMAGE
+	if d > EXPLO_RADIUS:
+		return 0
+	return int(round(EXPLO_DAMAGE * lerpf(1.0, EXPLO_EDGE, (d - EXPLO_FULL) / (EXPLO_RADIUS - EXPLO_FULL))))

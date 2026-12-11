@@ -22,6 +22,13 @@ extends Node
 ##          and Shoot and move shows. The client deploys at 14 s: its own tank holds still
 ##          under throttle, a fresh F press at 17.5 s cancels on the host, and Shoot and move
 ##          runs on the client (speed x1.3 locally), then ends.
+##   scatter: host + 1 client, both in Scatters (NET_TANK=scatter), bots off. The host fires one
+##          shotgun blast (five pellets reach the client) and Hit the nail on the head at 6 s:
+##          the client sees the host's door open (flag 128) and four rockets fly and hit it
+##          (client invulnerable on the host for that part, hits still reported). The client
+##          fires its own at 13 s: its door opens locally and its four rockets hit the host.
+##          At 18 s the host sets off an Explosive ammo blast on the client's hull: the client
+##          sees the blast hit and loses 60 HP.
 ## The harness lives under the root (main.tscn replaces this scene), drives "your" tank itself
 ## (NET_TEST_BOT=drive: no PlayerController) and quits when done.
 
@@ -292,6 +299,9 @@ func _host_match() -> void:
 	if scenario == "lockdown":
 		_lockdown_host(me, ct)
 		return
+	if scenario == "scatter":
+		_scatter_host(me, ct)
+		return
 	if _rec.has("placed") and not _hit_seen and me.hp < _host_tank_max:
 		_hit_seen = true
 		print("NET_TEST host: client shot hit, host tank hp=", me.hp)
@@ -501,6 +511,136 @@ func _lockdown_client(me: Tank, host: Tank) -> void:
 		phase = "after"
 
 
+## Scatter scenario, host side.
+func _scatter_host(me: Tank, ct: Tank) -> void:
+	if not _rec.has("watch"):
+		_rec["watch"] = true
+		_rec["nail_on_ct"] = 0
+		_rec["nail_on_me"] = 0
+		Events.shell_hit.connect(func(i: Dictionary) -> void:
+			if i.get("source", "") == "nail":
+				if i.target == ct:
+					_rec["nail_on_ct"] = int(_rec["nail_on_ct"]) + 1
+				elif i.target == me:
+					_rec["nail_on_me"] = int(_rec["nail_on_me"]) + 1)
+	if tm > 5.5:
+		me.intent.aim_point = ct.get_center()
+		me.intent.has_aim = true
+	if tm > 5.8 and not _rec.has("charged"):
+		_rec["charged"] = true
+		ct.invulnerable = true
+		me.kit.charge = 1.0
+	if tm > 6.0 and tm < 6.6:
+		me.intent.ability = me.kit.sc_t < 0.0 and me.kit.sc_salvos == 0
+	elif tm >= 6.6 and tm < 6.8:
+		me.intent.ability = false
+	if tm > 6.3 and not _rec.has("blast"):
+		_rec["blast"] = true
+		me.reload_left = 0.0
+		me.intent.fire = true
+	elif tm > 6.4 and tm < 6.6:
+		me.intent.fire = false
+	if tm > 9.0 and not _rec.has("s_up"):
+		_rec["s_up"] = true
+		ok("host: its salvo launched 4 rockets", me.kit.sc_salvos == 1 and me.kit.sc_rockets_total == 4, "salvos %d rockets %d" % [me.kit.sc_salvos, me.kit.sc_rockets_total])
+	if tm > 12.0 and not _rec.has("s_hit"):
+		_rec["s_hit"] = true
+		ok("host: the rockets hit the client's tank", int(_rec["nail_on_ct"]) == 4, "%d rocket hits" % _rec["nail_on_ct"])
+		ct.invulnerable = false
+		me.invulnerable = true
+		ct.kit.charge = 1.0
+	if tm > 17.5 and not _rec.has("c_salvo"):
+		_rec["c_salvo"] = true
+		ok("host: the client's F fired its salvo, its rockets hit the host", ct.kit.sc_salvos == 1 and ct.kit.sc_rockets_total == 4 and int(_rec["nail_on_me"]) == 4,
+			"salvos %d rockets %d hits on host %d" % [ct.kit.sc_salvos, ct.kit.sc_rockets_total, _rec["nail_on_me"]])
+		me.invulnerable = false
+	if tm > 18.0 and not _rec.has("explo"):
+		_rec["explo"] = true
+		_rec["ct_hp"] = ct.hp
+		var zone: ArmorZone = null
+		for z in ct.armor_zones:
+			if z.zone_name == "hull_side":
+				zone = z
+		# A grazing round along the client's hull side (82 deg to the plate, like scatter_test): it
+		# travels nose-to-tail along the tank (-Z is forward), the side plate faces +X, so a plain
+		# round would ricochet. (The old setup fired from the host's muzzle, nearly square-on to
+		# the plate given, so it penetrated for full damage instead of exploding.)
+		var side_n := ct.global_basis.x.normalized()
+		var along := ct.global_basis.z.normalized()
+		var sh := Shell.new()
+		sh.setup(me, along * 340.0, me.data)
+		sh.explosive = true
+		me.get_parent().add_child(sh)
+		var at := ct.get_center() + side_n * 1.9
+		sh.global_position = at - along * 2.0
+		sh._handle_hit({"position": at, "normal": side_n.rotated(Vector3.UP, deg_to_rad(8.0)), "collider": zone})
+		ok("host: Explosive ammo blast on the client's tank: 60", ct.hp == int(_rec["ct_hp"]) - Shell.EXPLO_DAMAGE, "hp %d -> %d" % [_rec["ct_hp"], ct.hp])
+	if tm > 21.0 and not _rec.has("s_end"):
+		_rec["s_end"] = true
+		_end_t = t
+		phase = "after"
+
+
+## Scatter scenario, client side.
+func _scatter_client(me: Tank, host: Tank) -> void:
+	if not _rec.has("watch"):
+		_rec["watch"] = true
+		_rec["pellets"] = 0
+		_rec["host_rockets"] = 0
+		_rec["my_rockets"] = 0
+		_rec["nail_on_me"] = 0
+		_rec["blast_fx"] = 0
+		_rec["explo_on_me"] = 0
+		get_tree().node_added.connect(func(n: Node) -> void:
+			if n is Shell and (n as Shell).ghost and (n as Shell).shooter == host:
+				_rec["pellets"] = int(_rec["pellets"]) + 1
+			if n is Missile and (n as Missile).net_visual:
+				if (n as Missile).owner_tank == host:
+					_rec["host_rockets"] = int(_rec["host_rockets"]) + 1
+				elif (n as Missile).owner_tank == me:
+					_rec["my_rockets"] = int(_rec["my_rockets"]) + 1)
+		Events.shell_hit.connect(func(i: Dictionary) -> void:
+			if i.target == me and i.get("source", "") == "nail" and int(i.damage) == 500:
+				_rec["nail_on_me"] = int(_rec["nail_on_me"]) + 1
+			if i.target == me and i.get("source", "") == "explosive":
+				_rec["explo_on_me"] = int(_rec["explo_on_me"]) + 1)
+	if tm > 6.9 and not _rec.has("door"):
+		_rec["door"] = true
+		var n: Array = host.get_meta("scatter_door", [])
+		var ang: float = absf((n[0] as Node3D).rotation.z) if n.size() >= 3 else 0.0
+		ok("client: the host's rocket door shows open", host.kit._sc_net_on and ang > 2.0, "net_on %s door %.2f rad" % [host.kit._sc_net_on, ang])
+		ok("client: the host's shotgun blast arrived as 5 pellets", int(_rec["pellets"]) == 5, "%d pellets" % _rec["pellets"])
+	if tm > 11.5 and not _rec.has("rockets"):
+		_rec["rockets"] = true
+		ok("client: the host's 4 rockets flew and hit me for 500 each", int(_rec["host_rockets"]) == 4 and int(_rec["nail_on_me"]) == 4,
+			"rockets %d hits %d" % [_rec["host_rockets"], _rec["nail_on_me"]])
+		var n2: Array = host.get_meta("scatter_door", [])
+		ok("client: the host's door shut again", n2.size() >= 3 and absf((n2[0] as Node3D).rotation.z) < 0.01 and not host.kit._sc_net_on)
+	if tm > 13.0 and tm < 13.8:
+		me.intent.aim_point = host.get_center()
+		me.intent.has_aim = true
+		me.intent.ability = not me.kit._sc_net_on # held until the host's status shows the door open
+	elif tm >= 13.8 and tm < 14.0:
+		me.intent.ability = false
+	if tm > 14.3 and not _rec.has("mine"):
+		_rec["mine"] = true
+		var n3: Array = me.get_meta("scatter_door", [])
+		ok("client: my own door opens here, HUD says ROCKETS AWAY", n3.size() >= 3 and absf((n3[0] as Node3D).rotation.z) > 2.0 and me.kit.get_active_status().begins_with("ROCKETS AWAY"),
+			"door %.2f rad, HUD %s" % [absf((n3[0] as Node3D).rotation.z) if n3.size() >= 3 else -1.0, me.kit.get_active_status()])
+	if tm > 17.8 and not _rec.has("mine_r"):
+		_rec["mine_r"] = true
+		ok("client: my 4 rockets flew", int(_rec["my_rockets"]) == 4, "%d" % _rec["my_rockets"])
+		_rec["hp_me"] = me.hp
+	if tm > 19.5 and not _rec.has("explo"):
+		_rec["explo"] = true
+		ok("client: the host's Explosive ammo blast hit me for 60", int(_rec["explo_on_me"]) >= 1 and me.hp == int(_rec["hp_me"]) - Shell.EXPLO_DAMAGE,
+			"blast hits %d hp %d -> %d" % [_rec["explo_on_me"], _rec["hp_me"], me.hp])
+	if tm > 21.5 and not _rec.has("s_end"):
+		_rec["s_end"] = true
+		_end_t = t
+		phase = "after"
+
+
 func _bot_positions() -> Dictionary:
 	var d := {}
 	for tk in Net.tanks:
@@ -558,6 +698,9 @@ func _client_match() -> void:
 		return
 	if scenario == "lockdown":
 		_lockdown_client(me, host)
+		return
+	if scenario == "scatter":
+		_scatter_client(me, host)
 		return
 	if tm > 7.0:
 		me.intent.aim_point = host.global_position + Vector3(0, 1.3, 0)

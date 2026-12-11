@@ -97,7 +97,11 @@ func _trace_gun() -> Vector3:
 func _on_shell_hit(info: Dictionary) -> void:
 	if tank == null:
 		return
-	if info.shooter == tank and info.target != null:
+	if info.shooter == tank and info.target != null and info.get("source", "") == "explosive":
+		_set_callout("EXPLOSIVE AMMO  -%d" % info.damage, YELLOW if info.target.alive else RED)
+	elif info.shooter == tank and info.target != null and info.get("exploded", false):
+		pass # Scatter's pellet went off instead of bouncing; its blast hits set the callout
+	elif info.shooter == tank and info.target != null:
 		match info.result:
 			ArmorMath.Result.PENETRATION:
 				_set_callout("PENETRATED  -%d" % info.damage, YELLOW if info.target.alive else RED)
@@ -435,6 +439,15 @@ func _draw_own_status(origin: Vector2, size: Vector2) -> void:
 				_canvas.draw_rect(Rect2(r4.position, Vector2(r4.size.x * km.active_left / MirageHologram.HOLO_LIFE, r4.size.y)), HOLO_UI)
 				_text(Vector2(origin.x, y - 8), "HOLOGRAMS  %d / 2   %.1fs" % [nh, km.active_left], 15, HOLO_UI)
 			y -= 34.0
+	if tank.kit != null and tank.kit.id == "scatter" and tank.kit.sc_t >= 0.0:
+		var ks := tank.kit
+		var r6 := Rect2(Vector2(origin.x, y), Vector2(310, 10))
+		_canvas.draw_rect(r6.grow(4.0), Color(0.06, 0.04, 0.0, 0.6))
+		_canvas.draw_rect(r6, Color(1, 1, 1, 0.1))
+		var left_r := AbilityKit.NAIL_ROCKETS - ks.sc_fired
+		_canvas.draw_rect(Rect2(r6.position, Vector2(r6.size.x * float(left_r) / AbilityKit.NAIL_ROCKETS, r6.size.y)), Color(1.0, 0.72, 0.12))
+		_text(Vector2(origin.x, y - 8), "HIT THE NAIL ON THE HEAD   ROCKETS %d / %d" % [ks.sc_fired, AbilityKit.NAIL_ROCKETS], 15, Color(1.0, 0.78, 0.3))
+		y -= 34.0
 	if tank.kit != null and tank.kit.id == "lockdown":
 		var kl := tank.kit
 		if kl.ld_state != AbilityKit.LD_IDLE or kl.passive_left > 0.0:

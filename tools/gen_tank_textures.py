@@ -627,8 +627,65 @@ def lockdown_textures(n=1024):
     save(col, "camo_lockdown.jpg")
 
 
+def scatter_textures(n=1024):
+    """Scatter (suppressor, Daniel's doc 2026-12-09; looks from his reference card): black, white
+    and yellow-gold angular camo. Big slanted bands (edges on 2x + y = c, so it tiles) in black,
+    off-white and gold, cut across at random heights where the colour changes, boxy black and
+    charcoal panels laid over them, a pale grey shade on some white plates; rivets, chips, grime
+    and dust like the others."""
+    r = np.random.default_rng(907)
+    ys, xs = np.mgrid[0:n, 0:n] / n
+    black = np.array([0.045, 0.045, 0.05])
+    char = np.array([0.12, 0.12, 0.13])
+    white = np.array([0.8, 0.8, 0.78])
+    grey = np.array([0.6, 0.61, 0.6])
+    gold = np.array([0.86, 0.6, 0.09])
+    u = (2 * xs + ys) % 1.0
+    wid = r.uniform(0.7, 1.4, 6)
+    edges = np.cumsum(wid / wid.sum()) - wid[0] / wid.sum() * 0.5
+    band = np.searchsorted(edges, u) % 6
+    order = np.array([0, 1, 0, 2, 1, 0])  # 0 black, 1 white, 2 gold (the card: mostly black and white)
+    out = order[band]
+    for k in range(6):
+        c1, c2 = np.sort(r.uniform(0, 1, 2))
+        m = (band == k) & (ys > c1) & (ys < c2) & (r.random() < 0.7)
+        out[m] = np.where(out[m] == 0, 1 + (k % 3 == 2), 0)
+    for k in range(12):
+        x0, y0 = r.uniform(0, 1, 2)
+        w, h = r.uniform(0.12, 0.32), r.uniform(0.1, 0.24)
+        m = (((xs - x0) % 1.0) < w) & (((ys - y0) % 1.0) < h)
+        out[m] = 0 if k % 2 == 0 else (1 if k % 4 != 3 else 2)
+    col = np.broadcast_to(black, (n, n, 3)).copy()
+    pan = (((xs * 8).astype(int) + (ys * 8).astype(int) * 3) % 5 == 0)
+    col[(out == 0) & pan] = char
+    col[out == 1] = white
+    col[(out == 1) & pan] = grey
+    col[out == 2] = gold
+    light = out != 0
+    seam = panel_height(n)
+    col *= (0.7 + 0.3 * seam)[..., None]
+    rv = ((xs * 32) % 1.0 - 0.5) ** 2 + ((ys * 32) % 1.0 - 0.5) ** 2 < 0.012
+    rv &= value_noise(n, 32, 920) > 0.5
+    col[rv & light] *= 0.6
+    col[rv & ~light] += 0.07
+    chip_n = value_noise(n, 90, 921) * 0.55 + value_noise(n, 300, 922) * 0.45
+    chips = np.clip((chip_n - 0.83) / 0.04, 0, 1)[..., None]
+    lt = light[..., None]
+    col = np.where(lt, col * (1 - chips * 0.7) + black * chips * 0.7, col)
+    scuff = np.clip((value_noise(n, 300, 923) - 0.72) / 0.08, 0, 1)[..., None]
+    col = np.where(lt, col, col + scuff * 0.05)
+    grime = fbm(n, 925)
+    dust = np.clip((value_noise(n, 12, 926) - 0.45) * 2.0, 0, 1)[..., None]
+    col = col * (0.82 + 0.24 * grime)[..., None]
+    col = col * (1 - dust * 0.12) + np.array([0.4, 0.37, 0.36]) * dust * 0.12
+    save(col, "camo_scatter.jpg")
+
+
 if __name__ == "__main__":
     import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "scatter":
+        scatter_textures()
+        sys.exit(0)
     if len(sys.argv) > 1 and sys.argv[1] == "lockdown":
         lockdown_textures()
         sys.exit(0)

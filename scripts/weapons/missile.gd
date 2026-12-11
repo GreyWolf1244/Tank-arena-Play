@@ -26,6 +26,14 @@ var splash := SPLASH_RADIUS
 var direct_radius := DIRECT_RADIUS
 var source := "missile"
 var model_scale := 1.0
+## Scatter's Hit the nail on the head: leave the pod straight up before curving over.
+var pop_up := false
+## No target (Scatter, nobody about): dive on this point instead.
+var aim_fallback := Vector3.INF
+## Scatter's rockets: a tank whose armour the rocket itself struck takes the full damage, wherever
+## on its hull it landed (big tanks are more than direct_radius from their centre at the edges).
+var full_on_contact := false
+var _struck: Tank
 
 enum Phase { WAIT, CLIMB, TURN, DIVE }
 var _phase := Phase.WAIT
@@ -48,6 +56,8 @@ func _ready() -> void:
 	visible = delay <= 0.0
 	if target != null:
 		_last_target_pos = target.get_center()
+	elif aim_fallback != Vector3.INF:
+		_last_target_pos = aim_fallback
 
 
 func _physics_process(delta: float) -> void:
@@ -69,6 +79,8 @@ func _physics_process(delta: float) -> void:
 				var dist := Vector2(aim.x - global_position.x, aim.z - global_position.z).length()
 				_apex = aim + Vector3(0, clampf(dist * 0.45, 16.0, 42.0), 0)
 				_vel = (_apex - global_position).normalized() * CLIMB_SPEED * 0.5
+				if pop_up:
+					_vel = Vector3.UP * CLIMB_SPEED * 0.8 # out of the tube straight up
 				if direct:
 					# Pop up out of the pod, then home straight in.
 					_vel = ((aim - global_position).normalized() + Vector3(0, 0.35, 0)).normalized() * DIVE_SPEED * 0.6
@@ -80,7 +92,7 @@ func _physics_process(delta: float) -> void:
 			_apex.x = aim.x
 			_apex.z = aim.z
 			var to_apex := _apex - global_position
-			_vel = _vel.lerp(to_apex.normalized() * CLIMB_SPEED, 1.0 - exp(-3.0 * delta))
+			_vel = _vel.lerp(to_apex.normalized() * CLIMB_SPEED, 1.0 - exp((-1.0 if pop_up and _life < 0.45 else -3.0) * delta))
 			if to_apex.length() < 4.0 or Vector2(to_apex.x, to_apex.z).length() < 3.0:
 				_phase = Phase.TURN
 		Phase.TURN:
@@ -105,6 +117,8 @@ func _physics_process(delta: float) -> void:
 			_vel.y = absf(_vel.y) + 25.0
 			to = from + _vel * delta
 		else:
+			if hit.collider is ArmorZone:
+				_struck = (hit.collider as ArmorZone).tank
 			_explode(hit.position)
 			return
 	global_position = to
@@ -136,9 +150,11 @@ func _explode(at: Vector3) -> void:
 			if not t.alive or t.team == owner_tank.team:
 				continue
 			var d := t.get_center().distance_to(at)
-			if d > splash:
+			if d > splash and not (full_on_contact and t == _struck):
 				continue
 			var dmg := damage if d <= direct_radius else int(damage * (1.0 - (d - direct_radius) / (splash - direct_radius)) * 0.6)
+			if full_on_contact and t == _struck:
+				dmg = damage
 			if dmg <= 0:
 				continue
 			t.apply_hit(dmg, owner_tank)

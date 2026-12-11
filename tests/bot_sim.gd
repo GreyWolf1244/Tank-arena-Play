@@ -15,6 +15,7 @@ var enforcer := {"shocks": 0, "clamped": 0, "electric_pens": 0} ## Enforcer: sho
 var relentless := {"emps": 0, "caught": 0, "stopped": 0, "aps_hits": 0} ## Relentless: EMPs fired, enemies caught, Power Plays stopped, chain-gun hits
 var mirage := {"deploys": 0, "holo_shots": 0, "fake_hits": 0, "shot_at_holos": 0, "holos_shot_down": 0, "timed_out": 0, "real_me": 0} ## Mirage
 var lockdown := {"tanks": 0, "deploys": 0, "pierce_shots": 0, "pierce_hits": 0, "pierce_dmg": 0, "shoot_move": 0} ## Lockdown
+var scatter := {"salvos": 0, "pellets": 0, "pellet_hits": 0, "nail_hits": 0, "nail_dmg": 0, "blasts": 0, "blast_dmg": 0} ## Scatter
 var last_pos := {}
 var still := {}
 
@@ -75,6 +76,23 @@ func _ready() -> void:
 				lockdown.pierce_hits += 1
 				lockdown.pierce_dmg += int(i.damage))
 	Events.shell_hit.connect(func(i): if i.get("electric", false) and i.damage > 0: enforcer.electric_pens += 1)
+	Events.ability_used.connect(func(_t, n): if n == "Hit the nail on the head": scatter.salvos += 1)
+	Events.shell_hit.connect(func(i):
+		var sh = i.get("shooter")
+		if not (sh is Tank) or sh.data.key() != "scatter":
+			return
+		var src := String(i.get("source", ""))
+		if src == "" and i.target is Tank:
+			scatter.pellet_hits += 1
+		elif src == "nail":
+			scatter.nail_hits += 1
+			scatter.nail_dmg += int(i.damage)
+		elif src == "explosive":
+			scatter.blasts += 1
+			scatter.blast_dmg += int(i.damage))
+	get_tree().node_added.connect(func(n: Node) -> void:
+		if n is Shell and (n as Shell).explosive:
+			scatter.pellets += 1)
 	Events.tank_healed.connect(func(t, amount, healer):
 		if healer == t:
 			heals.drone_hp += amount
@@ -143,5 +161,5 @@ func _physics_process(_delta: float) -> void:
 				for k in tk.kit.cloak_breaks:
 					ghost[k] = int(ghost.get(k, 0)) + int(tk.kit.cloak_breaks[k])
 		print("GHOST cloaks ended by: ", ghost)
-		print("SIM DONE over=", g.over, " winner=", g.winner, " abilities=", abilities, " heals=", heals, " vehement=", vehement, " burn_dmg=", Burn.total_damage, " enforcer=", enforcer, " clamps fired/latched=%d/%d" % [TreadClamp.fired, TreadClamp.latched], " relentless=", relentless, " mirage=", mirage, " lockdown=", lockdown)
+		print("SIM DONE over=", g.over, " winner=", g.winner, " abilities=", abilities, " heals=", heals, " vehement=", vehement, " burn_dmg=", Burn.total_damage, " enforcer=", enforcer, " clamps fired/latched=%d/%d" % [TreadClamp.fired, TreadClamp.latched], " relentless=", relentless, " mirage=", mirage, " lockdown=", lockdown, " scatter=", scatter)
 		get_tree().quit()

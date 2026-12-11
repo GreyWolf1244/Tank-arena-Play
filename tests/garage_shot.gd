@@ -5,7 +5,8 @@ extends Node
 ## progression_mid = while it fills, ready = Ghost READY TO UNLOCK, xpwindow = the post-match
 ## window mid-fill, xpwindow_ready = after it filled to READY.
 ## Uses a scratch profile (Wasp researched 520/800 XP, 7,400 credits, Ripoff in the shop) so
-## every panel has something in it (PROFILE=all: every tank owned, for collection_<key>). Run with a display:
+## every panel has something in it (PROFILE=all: every tank owned, for collection_<key>;
+## PROFILE=tree: the tree owned and Scatter researching, for the split card with SHOT=progression). Run with a display:
 ##   NO_TAG_PROMPT=1 godot --path . --rendering-driver opengl3 --resolution 1600x900 res://tests/garage_shot.tscn
 
 var shots: Array = []
@@ -33,6 +34,16 @@ func _ready() -> void:
 			all.append((load(tp) as TankData).key())
 		cfg.set_value("progress", "owned", all)
 		cfg.set_value("progress", "target", "")
+		cfg.set_value("progress", "shop", [])
+	if OS.get_environment("PROFILE") == "tree": # the whole tree owned, Scatter (branch A) researching: the split card
+		var tree: Array = []
+		for tp in GameConfig.TANKS:
+			var k := (load(tp) as TankData).key()
+			if not k in Progression.BRANCH:
+				tree.append(k)
+		cfg.set_value("progress", "owned", tree)
+		cfg.set_value("progress", "target", "scatter")
+		cfg.set_value("progress", "xp", 2400)
 		cfg.set_value("progress", "shop", [])
 	cfg.save(Credits.file)
 	GameConfig.tank_path = "res://data/tanks/hamr-9.tres"

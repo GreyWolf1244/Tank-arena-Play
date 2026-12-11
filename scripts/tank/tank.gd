@@ -30,6 +30,7 @@ const TEAM_COLORS: Array[Color] = [Color(0.2, 0.9, 1.0), Color(1.0, 0.36, 0.14)]
 const GROUND_CLEARANCE := 0.4
 const PLATE_T := 0.1
 const GRAVITY := 30.0
+const PELLET_JITTER := 0.25 ## deg, extra scatter on each shotgun pellet (Hark's pick)
 
 @export var data: TankData
 @export var team := 0
@@ -96,6 +97,7 @@ var _barrel_spin := 0.0 ## Ripoff: rotary barrel speed, rad/s
 var _mg_shot := 0
 var _spun_up := false
 var _barrels: Node3D
+var _last_shot_fx_ms := -1000 ## shotgun: last muzzle blast (one per shot)
 
 # Enforcer's statuses, on any tank (Daniel's card 2026-12-07):
 ## Tread clamp ("Going somewhere?"): seconds left with the tracks locked (no driving or hull
@@ -383,6 +385,9 @@ func _fire() -> void:
 
 
 func _launch_shell() -> void:
+	if data.pellets > 1:
+		_launch_pellets()
+		return
 	var dir := random_in_cone(-gun.global_basis.z, dispersion)
 	var shell := Shell.new()
 	shell.setup(self, dir * data.shell_speed, data)
@@ -421,6 +426,46 @@ func _launch_shell() -> void:
 		pierce_fx()
 
 
+## Shotgun (Scatter, Daniel's doc: "fires five grouped projectiles"): one pellet down the aim
+## line and the rest on a fixed ring pellet_spread degrees round it (turned at random each shot),
+## the whole group thrown off by the current dispersion, plus a little scatter per pellet
+## (Hark's picks). Each pellet is its own Shell with full shell_damage, distance falloff and, for
+## Scatter, Explosive ammo (a would-be ricochet explodes instead).
+func _launch_pellets() -> void:
+	var fwd := -gun.global_basis.z
+	var centre := random_in_cone(fwd, dispersion)
+	var side := centre.cross(Vector3.UP)
+	if side.length_squared() < 0.0001:
+		side = centre.cross(Vector3.RIGHT)
+	side = side.normalized()
+	var up := side.cross(centre).normalized()
+	var spin := randf() * TAU
+	var ring := maxi(data.pellets - 1, 1)
+	var spread := deg_to_rad(data.pellet_spread)
+	for i in data.pellets:
+		var dir := centre
+		if i > 0:
+			var a := spin + TAU * (i - 1) / ring
+			dir = (centre + (side * cos(a) + up * sin(a)) * tan(spread)).normalized()
+		dir = random_in_cone(dir, deg_to_rad(PELLET_JITTER))
+		var shell := Shell.new()
+		shell.setup(self, dir * data.shell_speed, data)
+		if shot_mult != 1.0:
+			shell.damage = int(shell.damage * shot_mult)
+			shell.penetration *= shot_mult
+		if damage_mult != 1.0:
+			shell.damage = int(round(shell.damage * damage_mult))
+		if fake_shots:
+			shell.fake = true
+		shell.explosive = data.model == "scatter"
+		shell.tracer_scale = 0.8
+		shell._color = Color(1.0, 0.82, 0.35) if not fake_shots else shell._color
+		get_parent().add_child(shell)
+		shell.global_position = muzzle.global_position + (dir - fwd) * 0.6
+	shot_mult = 1.0
+	shot_fx()
+
+
 ## Lockdown's pierce round leaving the gun: a fat red-white fireball down the barrel line, a dust
 ## ring off the stabilized hull and a deep layered boom (the cannon and an explosion, pitched down).
 func pierce_fx() -> void:
@@ -438,6 +483,12 @@ func pierce_fx() -> void:
 
 ## Muzzle flash, sound and recoil for one shot (clients call it when the host's shell shows up).
 func shot_fx() -> void:
+	if data.pellets > 1:
+		# One blast per shot, not per pellet (an online client gets one call per pellet).
+		var now := Time.get_ticks_msec()
+		if now - _last_shot_fx_ms < 120:
+			return
+		_last_shot_fx_ms = now
 	var heavy := data.model == "vehement"
 	dispersion = maxf(dispersion, deg_to_rad(data.base_dispersion) * 3.0)
 	Effects.flash(get_parent(), muzzle.global_position, Color(1.0, 0.85, 0.5), 1.2, 0.12)
@@ -459,6 +510,14 @@ func shot_fx() -> void:
 			Sfx.play_at(get_parent(), Sfx.CHAINGUN, muzzle.global_position, 0.0 if is_player else -3.0, randf_range(1.15, 1.3), 16.0, 220.0)
 		_barrel_spin = maxf(_barrel_spin, 30.0)
 		_spun_up = true
+	elif data.model == "scatter":
+		# Shotgun: a wide flash cloud round the fat muzzle and a deep double boom.
+		var fwd := -gun.global_basis.z
+		Effects.flash(get_parent(), muzzle.global_position + fwd * 0.8, Color(1.0, 0.75, 0.35, 0.9), 2.8, 0.16)
+		Effects.flash(get_parent(), muzzle.global_position + fwd * 2.2, Color(1.0, 0.6, 0.25, 0.6), 2.2, 0.2)
+		Effects.flash(get_parent(), muzzle.global_position + fwd * 0.3, Color(1.0, 0.95, 0.8), 1.6, 0.08)
+		Sfx.play_at(get_parent(), Sfx.CANNON, muzzle.global_position, 4.0 if is_player else 2.0, 0.82, 26.0, 300.0)
+		Sfx.play_at(get_parent(), Sfx.CANNON_LIGHT, muzzle.global_position, 0.0 if is_player else -3.0, 0.7, 16.0, 200.0)
 	elif data.model == "mirage":
 		# Chain gun, 0.3 s a round: an autocannon thump per round and a flash at each of the
 		# two muzzle ports.
@@ -528,7 +587,7 @@ func _kick_gun() -> void:
 		th.tween_property(visual, "rotation", Vector3(rock.x, 0.0, rock.z), 0.07).set_ease(Tween.EASE_OUT)
 		th.tween_property(visual, "rotation", Vector3.ZERO, 0.6).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_ELASTIC)
 		return
-	var kick := 0.14 if data.model == "mirage" else 0.35 # chain gun: a short jab per round
+	var kick := 0.14 if data.model == "mirage" else (0.5 if data.model == "scatter" else 0.35) # chain gun: a short jab per round; shotgun: a hard shove
 	tw.tween_property(gv, "position:z", kick, 0.04)
 	tw.tween_property(gv, "position:z", 0.0, 0.2 if data.model == "mirage" else 0.35).set_ease(Tween.EASE_OUT)
 
@@ -1006,6 +1065,8 @@ func _build() -> void:
 				mats = MirageModel.build(self, visual, tvis, gvis)
 			"lockdown":
 				mats = LockdownModel.build(self, visual, tvis, gvis)
+			"scatter":
+				mats = ScatterModel.build(self, visual, tvis, gvis)
 		_body_mat = mats.body
 		_trim_mat = mats.trim
 		_accent_mat = mats.accent

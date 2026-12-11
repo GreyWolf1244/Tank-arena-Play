@@ -14,6 +14,7 @@ extends Control
 const CYAN := Color(0.3, 0.9, 1.0)
 const PANEL := Color(0.08, 0.11, 0.18, 0.92)
 const TANK_BLURB := {
+	"scatter": "Suppressor, 1800 HP, 150 x 5 damage, 3 s reload, 60 km/h. Shotgun main cannon: every shot fires five grouped pellets (150 each, weaker at long range).  Hit the nail on the head: charges over time and with hits. F opens a door in the side of the turret and launches four rockets one after another; they climb into the air and dive onto the enemies you aim at, 500 damage each.  Explosive ammo: pellets that would ricochet explode instead, dealing minor damage to every enemy close by.",
 	"lockdown": "Support/Sniper, 1800 HP, 400 damage, 4 s reload, 55 km/h.  Locked and loaded: land 4 penetrating hits, then F folds out the stabilizer legs and locks you in place for up to 10 s (the turret still turns). Aim time drops to almost nothing and your next shot deals 2.5x damage, always penetrates and goes straight through walls. Firing (or F again) folds the legs back in.  Shoot and move: once the stabilizers are back in, +30% driving speed for 5 s.",
 	"mirage": "Light APC, 1600 HP, 90 damage a round, 15-round chain gun (0.3 s between rounds, 5 s mag reload), 60 km/h.  Holographic Copies: charges over time and faster with hits; F deploys two holograms of you that drive and fire just like you for up to 10 s (500 HP each). To the enemy they look exactly like you, and their hits look real, but they do no damage.  The real me: once both holograms are gone (timed out or shot down), +40% damage and +40% speed for 8 s.",
 	"relentless_tank": "Heavy Modern, 1700 HP, 200 damage, 3-round magazine (1.5 s between shells, 7 s reload), 60 km/h.  EMP Heaven: charges over time and faster with hits; F sets off an EMP around you (30 m): every enemy caught has its running Power Play shut down, loses 15% of its max Power Play charge and can't use or charge it for 2 s.  Armor-piercing solutions: land 3 hits within 6 s and the turret-top chain gun joins in with 6 high-penetration rounds (100 damage each) at your target.",
@@ -1568,6 +1569,46 @@ func _open_offer(unlocked := "") -> void:
 		go.name = "Pick_%s" % k
 		go.pressed.connect(_pick_offer.bind(k))
 		inner.add_child(go)
+	var branch := false
+	for k in offer:
+		branch = branch or k in Progression.BRANCH
+	if branch:
+		# The split after the full tree: the second branch shows as a locked slot (no tank yet).
+		h.text = "THE TREE SPLITS - CHOOSE A BRANCH"
+		sub.text = "You own every tank in the tree. Pick the branch to research next.\nThe second branch is still being designed."
+		var soon := PanelContainer.new()
+		soon.name = "OfferSoon"
+		var ss := _box(Color(0.03, 0.04, 0.07, 0.95), Color(1, 1, 1, 0.18), 2)
+		soon.add_theme_stylebox_override("panel", ss)
+		row.add_child(soon)
+		var sv := VBoxContainer.new()
+		sv.custom_minimum_size = Vector2(330, 0)
+		sv.alignment = BoxContainer.ALIGNMENT_CENTER
+		sv.add_theme_constant_override("separation", 10)
+		soon.add_child(sv)
+		var q := Label.new()
+		q.text = "?"
+		q.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		q.add_theme_font_size_override("font_size", 110)
+		q.add_theme_color_override("font_color", Color(1, 1, 1, 0.14))
+		sv.add_child(q)
+		var sl := Label.new()
+		sl.text = "COMING SOON"
+		sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sl.add_theme_font_size_override("font_size", 26)
+		sl.add_theme_color_override("font_color", Color(1, 1, 1, 0.7))
+		sv.add_child(sl)
+		var sd := Label.new()
+		sd.text = "Branch B: a new line of tanks."
+		sd.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sd.add_theme_font_size_override("font_size", 15)
+		sd.add_theme_color_override("font_color", Color(1, 1, 1, 0.5))
+		sv.add_child(sd)
+		var lockb := _card_button("LOCKED", Color(0.5, 0.52, 0.58), Vector2(298, 46))
+		lockb.toggle_mode = false
+		lockb.disabled = true
+		lockb.name = "Pick_%s" % Progression.BRANCH_SOON
+		sv.add_child(lockb)
 
 
 func _pick_offer(key: String) -> void:

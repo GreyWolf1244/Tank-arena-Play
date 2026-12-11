@@ -1,0 +1,51 @@
+[gd_resource type="Resource" script_class="TankData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/tank/tank_data.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+display_name = "Scatter"
+role = "Suppressor"
+tier = "legendary"
+quote = "Need that? Sorry, pal. New sheriff in town."
+hull_size = Vector3(4.2, 1.2, 7.8)
+turret_size = Vector3(3.0, 1.1, 4.6)
+turret_offset_z = 0.5
+barrel_length = 4.6
+barrel_radius = 0.36
+body_color = Color(0.86, 0.6, 0.09, 1)
+model = "scatter"
+gun_pivot = Vector3(0, 0.56, -1.95)
+max_hp = 1800
+forward_speed = 16.67
+reverse_speed = 7.5
+acceleration = 13.0
+hull_turn_rate = 46.0
+turret_traverse = 48.0
+gun_elevation = 15.0
+gun_depression = 7.0
+reload_time = 3.0
+magazine_size = 1
+clip_reload = 0.0
+shell_damage = 150
+shell_penetration = 185.0
+shell_caliber = 40.0
+shell_speed = 340.0
+base_dispersion = 0.3
+aim_time = 1.8
+move_bloom = 1.2
+traverse_bloom = 0.9
+pellets = 5
+pellet_spread = 1.4
+falloff_start = 35.0
+falloff_end = 110.0
+falloff_min = 0.5
+armor_hull_front = 160.0
+armor_hull_lower = 130.0
+armor_hull_side = 85.0
+armor_hull_rear = 50.0
+armor_hull_roof = 35.0
+armor_turret_front = 230.0
+armor_turret_side = 120.0
+armor_turret_rear = 75.0
+armor_turret_roof = 40.0

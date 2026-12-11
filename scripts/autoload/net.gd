@@ -717,7 +717,8 @@ func _host_snapshot() -> void:
 				_r(t.reload_left), _r(t.reload_total), t.ammo, 1 if t.clip_reloading else 0, k.holo_count()])
 	# Statuses, only for tanks that have one: [nid, flags, clamped, stunned, shock, cloak, emp]
 	# flags: 1 burning, 2 cloaked, 4 Vehement round charged, 8 Mirage The real me, 16 Lockdown
-	# stabilized (deploying or locked), 32 Lockdown Shoot and move, 64 Lockdown legs retracting.
+	# stabilized (deploying or locked), 32 Lockdown Shoot and move, 64 Lockdown legs retracting,
+	# 128 Scatter rocket door open (salvo running, before the pod goes back in).
 	# x[7]: seconds left on the perk flag 8 or 32 stands for.
 	var x := []
 	for n in tanks: # untyped: a tank may have been freed
@@ -746,6 +747,8 @@ func _host_snapshot() -> void:
 			if k.passive_left > 0.0:
 				fl |= 32
 				rm = k.passive_left
+		if k != null and k.id == "scatter" and k.sc_t >= 0.0 and k.sc_t < AbilityKit.NAIL_CLOSE:
+			fl |= 128
 		if fl != 0 or t.clamped_left > 0.0 or t.stunned_left > 0.0 or t.shock > 0.0 or cl > 0.0 or em > 0.0:
 			x.append([t.net_id, fl, _r(t.clamped_left), _r(t.stunned_left), _r(t.shock), _r(cl), _r(em), _r(rm)])
 	# Mirage holograms: [nid, owner nid, plate hp, pos, quat, turret, gun, speed, firing].
@@ -990,6 +993,8 @@ func _client_status(list: Array) -> void:
 		_apply_status(t, int(x[1]), float(x[2]), float(x[3]), float(x[4]), float(x[5]), float(x[6]))
 		if t.kit != null and t.kit.id == "mirage" and t.net_id != my_nid:
 			t.kit.passive_left = float(x[7]) if ((int(x[1]) & 8) != 0 and x.size() > 7) else 0.0
+		if t.kit != null and t.kit.id == "scatter":
+			t.kit.sc_net_state((int(x[1]) & 128) != 0)
 		if t.kit != null and t.kit.id == "lockdown":
 			t.kit.ld_net_state((int(x[1]) & 16) != 0, (int(x[1]) & 64) != 0)
 			if t.net_id != my_nid:
@@ -999,6 +1004,8 @@ func _client_status(list: Array) -> void:
 			_apply_status(t, 0, 0.0, 0.0, 0.0, 0.0, 0.0)
 			if t.kit != null and t.kit.id == "mirage" and t.net_id != my_nid:
 				t.kit.passive_left = 0.0
+			if t.kit != null and t.kit.id == "scatter":
+				t.kit.sc_net_state(false)
 			if t.kit != null and t.kit.id == "lockdown":
 				t.kit.ld_net_state(false, false)
 				if t.net_id != my_nid:
@@ -1095,6 +1102,9 @@ func _client_fx(f: Array) -> void:
 		"mine":
 			if main != null and main.arena != null:
 				PowerPlayFx.mine_blast(main.arena, at, float(f[5]))
+		"scatter_blast":
+			if main != null and main.arena != null:
+				PowerPlayFx.scatter_blast(main.arena, at, float(f[5]))
 
 
 func _client_pp(pp: Array) -> void:

@@ -30,6 +30,7 @@ const COLORS := {
 	"relentless_tank": Color(0.4, 0.72, 1.0),
 	"mirage": Color(0.3, 0.75, 1.0),
 	"lockdown": Color(1.0, 0.32, 0.2),
+	"scatter": Color(1.0, 0.72, 0.12),
 }
 
 static var _ring_mesh: TorusMesh
@@ -268,6 +269,45 @@ static func emp_blast(tank: Tank, radius: float, dome_on := true) -> void:
 	Effects.flash(parent, tank.get_center() + Vector3(0, 1.2, 0), Color(0.6, 0.85, 1.0), 9.0, 0.4)
 	Effects.flash(parent, tank.get_center() + Vector3(0, 1.2, 0), Color(1, 1, 1), 4.0, 0.18)
 	Sfx.play_at(parent, Sfx.EMP_BLAST, tank.get_center(), 4.0 if tank.is_player else 2.0, 1.0, 30.0, 320.0)
+
+
+# ---------------------------------------------------------------- Scatter: explosive ammo blast
+
+## A pellet that would have ricocheted goes off: a small orange fireball, a spray of sparks and a
+## sharp crack (Explosive ammo). Small on purpose: "minor AOE damage".
+static func scatter_blast(parent: Node, at: Vector3, radius: float) -> void:
+	if parent == null or not parent.is_inside_tree():
+		return
+	if Net.is_host():
+		Net.fx("scatter_blast", null, at, radius)
+	Effects.flash(parent, at, Color(1.0, 0.55, 0.15, 0.85), radius * 0.75, 0.28)
+	Effects.flash(parent, at, Color(1.0, 0.92, 0.7), radius * 0.4, 0.12)
+	var sp := CPUParticles3D.new()
+	sp.one_shot = true
+	sp.amount = 14
+	sp.lifetime = 0.35
+	sp.explosiveness = 1.0
+	sp.local_coords = false
+	sp.direction = Vector3.UP
+	sp.spread = 180.0
+	sp.initial_velocity_min = 6.0
+	sp.initial_velocity_max = 14.0
+	sp.gravity = Vector3(0, -14.0, 0)
+	var sm := SphereMesh.new()
+	sm.radius = 0.07
+	sm.height = 0.14
+	sm.radial_segments = 6
+	sm.rings = 3
+	sp.mesh = sm
+	if _spark_mat == null:
+		_spark_mat = _add_mat(Color(1.0, 0.8, 0.4))
+	sp.material_override = _spark_mat
+	parent.add_child(sp)
+	sp.global_position = at
+	sp.emitting = true
+	sp.finished.connect(sp.queue_free)
+	Sfx.play_at(parent, Sfx.EXPLOSION, at, -4.0, randf_range(1.5, 1.75), 12.0, 160.0)
+	Events.explosion.emit(at, 0.12)
 
 
 # ---------------------------------------------------------------- Vehement: sticky mine blast

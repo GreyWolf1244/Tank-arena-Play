@@ -72,9 +72,14 @@ func _ready() -> void:
 		uniq[k] = true
 	_check(every.size() == GameConfig.TANKS.size() and uniq.size() == every.size(), "every tank on exactly one card (%d)" % every.size())
 	var later_ok := true
-	for c in cl.slice(3):
-		later_ok = later_ok and c.kind == "later" and c.keys.size() <= 3
+	for c in cl.slice(3, cl.size() - 1):
+		later_ok = later_ok and c.kind == "later" and c.keys.size() <= 3 and not "scatter" in c.keys
 	_check(later_ok, "the rest in sets of up to 3")
+	var last: Dictionary = cl[cl.size() - 1]
+	_check(last.kind == "branch" and last.keys == ["scatter"] and last.get("soon", []) == [Progression.BRANCH_SOON],
+		"the last card is the split: Scatter + a COMING SOON slot (%s)" % [last])
+	_check(Progression.status("scatter") == "locked" and Progression.lock_reason("scatter").contains("1/13"),
+		"Scatter locked on a fresh profile: %s" % Progression.lock_reason("scatter"))
 	_check(is_equal_approx(Progression.track_progress(cl), 1.0), "track at the start of the Wasp card (%.2f)" % Progression.track_progress(cl))
 
 	# A simulated match: XP goes to Wasp.
@@ -155,9 +160,27 @@ func _ready() -> void:
 
 	# Lockdown reachable: pick, buy Pulse, keep going until everything is owned.
 	var safety := 0
+	var scatter_seen_at := -1 ## tree tanks owned when Scatter was first offered
+	var scatter_in_shop := false
 	while safety < 40:
 		safety += 1
 		st = Progression.state()
+		scatter_in_shop = scatter_in_shop or "scatter" in st.shop
+		if "scatter" in st.offer and scatter_seen_at < 0:
+			var have := 0
+			for k in Progression.tree_keys():
+				have += int(k in st.owned)
+			scatter_seen_at = have
+			_check(st.offer == ["scatter"], "the split offer: Scatter only (the other branch is coming soon) %s" % [st.offer])
+			var clb := Progression.cards()
+			_check(clb[clb.size() - 1].kind == "branch" and Progression.status("scatter") == "offer", "Scatter offered on the split card")
+			_check(absf(Progression.track_progress(clb) - float(clb.size() - 1)) < 0.001, "track at the start of the split card (%.2f of %d)" % [Progression.track_progress(clb), clb.size()])
+			_check(not Progression.pick(Progression.BRANCH_SOON) and Progression.status(Progression.BRANCH_SOON) == "locked" and not Progression.owns(Progression.BRANCH_SOON), "COMING SOON can't be picked or owned")
+			_check(Progression.xp_cost("scatter") == 7000 and Progression.shop_price("scatter") == 14000, "Scatter: Legendary 7000 XP / 14000 credits")
+		elif scatter_seen_at < 0 and not Progression.tree_complete(st):
+			for k in st.offer:
+				if k == "scatter":
+					_check(false, "Scatter offered before the tree is complete")
 		if not st.offer.is_empty():
 			var want: String = "lockdown" if "lockdown" in st.offer else st.offer[0]
 			Progression.pick(want)
@@ -170,6 +193,9 @@ func _ready() -> void:
 		else:
 			break
 	st = Progression.state()
+	_check(scatter_seen_at == Progression.tree_keys().size() and Progression.tree_keys().size() == 13, "Scatter offered only once all 13 tree tanks were owned (%d)" % scatter_seen_at)
+	_check(not scatter_in_shop and "scatter" in st.owned, "Scatter never went to the shop; researched and owned")
+	_check(not Progression.owns(Progression.BRANCH_SOON) and not Progression.BRANCH_SOON in Progression.frontier(), "COMING SOON still locked with everything owned")
 	_check("lockdown" in st.owned, "Lockdown reachable")
 	_check(st.owned.size() == GameConfig.TANKS.size(), "every tank reachable (%d/%d)" % [st.owned.size(), GameConfig.TANKS.size()])
 	# Everything owned: XP becomes credits at 0.5.
@@ -242,9 +268,41 @@ func _ready() -> void:
 	Progression.add_xp(7000)
 	_check(Progression.state().xp == 8234 and Progression.status("duo") == "ready", "READY saved in progress.cfg")
 
+	# The split, by hand: 12 of 13 owned (Ghost in the shop) -> no Scatter; buy Ghost -> Scatter
+	# offered (and nothing else); a save that finished the tree before the split existed gets the
+	# offer on load; Scatter's research is like any other.
+	_reset()
+	var all13: Array = Progression.tree_keys()
+	var twelve := all13.duplicate()
+	twelve.erase("ghost")
+	Progression._save({"owned": twelve, "target": "", "xp": 0, "shop": ["ghost"], "offer": [], "sets": []})
+	_check(not "scatter" in Progression.frontier() and Progression.pending_offer().is_empty() and Progression.status("scatter") == "locked", "12/13 (Ghost in the shop): Scatter not offered")
+	_check(Progression.lock_reason("scatter").contains("12/13"), "lock text: %s" % Progression.lock_reason("scatter"))
+	Credits._save_total(6000)
+	_check(Progression.buy("ghost") and Progression.pending_offer() == ["scatter"], "buy the last tree tank -> the split offer %s" % [Progression.pending_offer()])
+	_check(Progression.pick("scatter") and Progression.target() == "scatter", "pick Scatter: researching it")
+	Progression.add_xp(7000)
+	_check(Progression.status("scatter") == "ready" and Progression.unlock_ready() == "scatter" and Progression.owns("scatter"), "Scatter ready at 7000, unlocked by hand")
+	_check(Progression.pending_offer().is_empty() and Progression.target() == "", "nothing after Scatter yet (the other branch is coming soon)")
+	_reset()
+	var cfgm := ConfigFile.new()
+	cfgm.load(Credits.file)
+	cfgm.set_value("progress", "owned", all13)
+	cfgm.set_value("progress", "target", "")
+	cfgm.set_value("progress", "xp", 0)
+	cfgm.set_value("progress", "shop", [])
+	cfgm.set_value("progress", "offer", [])
+	cfgm.set_value("progress", "sets", [])
+	cfgm.save(Credits.file)
+	_check(Progression.pending_offer() == ["scatter"], "a finished tree from before the split gets the Scatter offer on load")
+	var cv := Progression.add_xp(400)
+	_check(cv.converted == 0 and Progression.xp() == 400, "its XP banks (no conversion) while the offer waits")
+	_reset()
+
 	# Dev override.
 	Progression.set_unlock_all(1)
-	_check(Progression.owns("lockdown") and Progression.status("ripoff") == "owned" and Progression.target() == "" and Progression.shop().is_empty(), "unlockall owns everything")
+	_check(Progression.owns("lockdown") and Progression.owns("scatter") and Progression.status("ripoff") == "owned" and Progression.target() == "" and Progression.shop().is_empty(), "unlockall owns everything")
+	_check(not Progression.owns(Progression.BRANCH_SOON) and Progression.status(Progression.BRANCH_SOON) == "locked", "unlockall: COMING SOON still locked")
 	Progression.set_unlock_all(0)
 	_check(not Progression.owns("lockdown"), "override off again")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Credits.file))

@@ -35,9 +35,19 @@ const TREE := {
 	"mirage": ["ripoff", "relentless_tank"],
 	"duo": ["lockdown", "relentless_tank"],
 	"vehement": [], "lockdown": [], "relentless_tank": [], "enforcer": [], "ripoff": [],
+	"scatter": [],
 }
 ## Extra tanks that must be owned before a tank can be offered (Daniel's example: Vehement).
 const REQUIRES := {"vehement": ["hamr-9", "commander"]}
+## The tree splits once it is finished (Daniel, 2026-12-09): when every tank above (TREE) is
+## owned, the player chooses between two branches. BRANCH holds the first tank of each branch
+## that exists; Scatter is one of them. The other branch has no tank yet and shows on the
+## Progression page as a locked COMING SOON slot (BRANCH_SOON, never offered or unlockable).
+## A branch tank is offered only once the whole tree is owned (bought tanks count; tanks still in
+## the shop must be bought first). Cost and price follow its tier like every other tank
+## (Scatter is Legendary: 7000 XP / 14000 credits; Hark's pick).
+const BRANCH := ["scatter"]
+const BRANCH_SOON := "coming_soon"
 
 ## Research cost in XP and shop price in credits, by tier (Hark's picks).
 const XP_COST := {"rare": 800, "epic": 3000, "legendary": 7000, "mythic": 12000}
@@ -69,6 +79,7 @@ const BLURB := {
 	"relentless_tank": "Heavy modern. EMP blast and a roof chain gun.",
 	"enforcer": "Medium. Tread clamp and electric shells that stun.",
 	"ripoff": "Minigun light. Steers a 1000-damage missile.",
+	"scatter": "Shotgun suppressor. Five pellets a shot, four diving rockets.",
 }
 
 ## Tanks unlocked since the garage last showed them (toast + offer popup).
@@ -88,6 +99,25 @@ static func all_keys() -> Array:
 	for p in GameConfig.TANKS:
 		out.append(_key_of_path(p))
 	return out
+
+
+## The tanks of the tree before the split (every tank but the branch tanks).
+static func tree_keys() -> Array:
+	var out := []
+	for k in all_keys():
+		if not k in BRANCH:
+			out.append(k)
+	return out
+
+
+## True when every tank of the tree before the split is owned.
+static func tree_complete(st: Dictionary = {}) -> bool:
+	if st.is_empty():
+		st = _load()
+	for k in tree_keys():
+		if not k in st.owned:
+			return false
+	return true
 
 
 static func _key_of_path(p: String) -> String:
@@ -172,6 +202,13 @@ static func _load() -> Dictionary:
 				st.sets.append({"after": String(e.get("after", "")), "tanks": (e.tanks as Array).duplicate()})
 	else:
 		st.sets = _rebuild_sets(st)
+	# A save that finished the tree before the split existed (or with nothing pending when it
+	# did): offer the branch now, so the XP banks on it instead of turning into credits.
+	if st.target == "" and st.offer.is_empty() and tree_complete(st):
+		var fr := frontier(st)
+		if not fr.is_empty():
+			st.offer = fr.duplicate()
+			st.sets.append({"after": "", "tanks": fr.duplicate()})
 	return st
 
 
@@ -211,6 +248,8 @@ static func state() -> Dictionary:
 
 
 static func owns(key: String) -> bool:
+	if key == BRANCH_SOON:
+		return false
 	return unlock_all() or key in _load().owned
 
 
@@ -254,6 +293,8 @@ static func is_ready() -> bool:
 
 ## "owned" | "ready" | "research" | "offer" | "shop" | "locked"
 static func status(key: String) -> String:
+	if key == BRANCH_SOON:
+		return "locked" # the branch still to come: never offered, never unlocked
 	if unlock_all():
 		return "owned"
 	var st := _load()
@@ -271,6 +312,14 @@ static func status(key: String) -> String:
 ## Short text for the garage on a tank that isn't owned.
 static func lock_reason(key: String) -> String:
 	var st := _load()
+	if key in BRANCH or key == BRANCH_SOON:
+		if key == BRANCH_SOON:
+			return "LOCKED - coming soon"
+		var have := 0
+		var keys := tree_keys()
+		for k in keys:
+			have += int(k in st.owned)
+		return "LOCKED - own every tank in the tree first (%d/%d)" % [have, keys.size()]
 	var need: Array = []
 	var ps := parents_of(key)
 	var any_parent := false
@@ -293,6 +342,10 @@ static func lock_reason(key: String) -> String:
 static func _offerable(st: Dictionary, key: String) -> bool:
 	if key in st.owned or key in st.shop or key == st.target or key in st.offer:
 		return false
+	if key == BRANCH_SOON or data(key) == null:
+		return false
+	if key in BRANCH:
+		return tree_complete(st)
 	var parent_ok := false
 	for p in parents_of(key):
 		if p in st.owned:
@@ -530,6 +583,7 @@ static func cards() -> Array:
 	var st := _load()
 	var out: Array = [{"kind": "starter", "after": "", "keys": [START]}, {"kind": "first", "after": START, "keys": [FIRST_TARGET]}]
 	var seen: Array = [START, FIRST_TARGET]
+	seen.append_array(BRANCH) # the branch tanks always sit on the split card at the end
 	for e in st.sets:
 		var keys: Array = []
 		for k in e.tanks:
@@ -558,6 +612,9 @@ static func cards() -> Array:
 	while i < rest.size():
 		out.append({"kind": "later", "after": "", "keys": rest.slice(i, i + 3)})
 		i += 3
+	# The split after the full tree: one card with a lane per branch (the page draws the track
+	# forking into them). keys = the branch tanks that exist; soon = branches still to come.
+	out.append({"kind": "branch", "after": "", "keys": BRANCH.duplicate(), "soon": [BRANCH_SOON]})
 	return out
 
 

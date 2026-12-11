@@ -8,6 +8,9 @@ extends Control
 ## middle of the row and around every card's border; it fills up to the current research when
 ## the page opens. A READY tank pulses with an UNLOCK button: clicking it unlocks it (cinematic,
 ## then the next offer). The row scrolls sideways: drag (touch or mouse) or the wheel.
+## The last card is the split after the full tree (Daniel, 2026-12-09): two lanes stacked, the
+## track forks into both; the top lane holds the branch tanks that exist (Scatter), the bottom
+## one is a locked COMING SOON slot that never fills.
 
 const CYAN := Color(0.3, 0.9, 1.0)
 const GOLD := Color(1.0, 0.84, 0.32)
@@ -87,7 +90,7 @@ func rebuild(keep: bool) -> void:
 	await get_tree().process_frame
 	if not is_inside_tree():
 		return
-	_track.build(_card_rects(), _strip.custom_minimum_size.x)
+	_track.build(_card_rects(), _strip.custom_minimum_size.x, _branch_rects())
 	_track.landed = false
 	_anim_from = _track.distance_at(_shown_p)
 	_anim_to = _track.distance_at(_goal_p)
@@ -288,6 +291,24 @@ func _card_rects() -> Array:
 	return out
 
 
+## The split card's two lanes [branch tanks, coming soon], in strip coordinates ([] without one).
+func _branch_rects() -> Array:
+	if _cards.is_empty():
+		return []
+	var last := _cards[_cards.size() - 1] as Control
+	if String(last.get_meta("kind", "")) != "branch":
+		return []
+	var out: Array = []
+	for nm in ["LaneA", "LaneB"]:
+		var lane := last.find_child(nm, true, false) as Control
+		if lane == null:
+			return []
+		var r := lane.get_global_rect()
+		r.position -= _strip.get_global_rect().position
+		out.append(r)
+	return out
+
+
 func _build_legend() -> void:
 	var lg := HBoxContainer.new()
 	lg.name = "Legend"
@@ -335,6 +356,8 @@ func _card_title(c: Dictionary, i: int) -> String:
 
 
 func _card(i: int, c: Dictionary) -> Control:
+	if String(c.kind) == "branch":
+		return _branch_card(i, c)
 	var keys: Array = c.keys
 	var n := keys.size()
 	var w := maxf(262.0, 24.0 + n * COL_W + (n - 1) * 8.0)
@@ -415,6 +438,184 @@ func _card(i: int, c: Dictionary) -> Control:
 	for j in n:
 		cols.add_child(_column(keys[j], states[j], c, (w - 24.0 - (n - 1) * 8.0) / n))
 	return p
+
+
+## The split after the full tree: a title strip, then two stacked lanes. Lane A: the branch tanks
+## that exist (a small group shot and a column each, the same states as any card). Lane B: the
+## COMING SOON slot (a dark silhouette, never unlockable).
+func _branch_card(i: int, c: Dictionary) -> Control:
+	var keys: Array = c.keys
+	var n := keys.size()
+	var lane_h := (CARD_H - 34.0 - 22.0) * 0.5
+	var pic_w := 230.0
+	var w := 24.0 + pic_w + 10.0 + n * COL_W + (n - 1) * 8.0
+	var box := VBoxContainer.new()
+	box.name = "Card_%d" % i
+	box.custom_minimum_size = Vector2(w, CARD_H)
+	box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_theme_constant_override("separation", 22)
+	box.set_meta("kind", "branch")
+	box.set_meta("keys", keys)
+	var title := Label.new()
+	title.name = "SplitTitle"
+	title.text = "THE TREE SPLITS  ·  CHOOSE A BRANCH"
+	title.custom_minimum_size = Vector2(0, 34)
+	title.add_theme_font_size_override("font_size", 17)
+	title.add_theme_color_override("font_color", GOLD)
+	title.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	box.add_child(title)
+	# Lane A.
+	var states: Array = []
+	var owned := 0
+	var any_ready := false
+	var current := false
+	for k in keys:
+		var st := Progression.status(k)
+		states.append(st)
+		owned += int(st == "owned")
+		any_ready = any_ready or st == "ready"
+		current = current or st == "research" or st == "ready" or st == "offer"
+	var a := PanelContainer.new()
+	a.name = "LaneA"
+	a.custom_minimum_size = Vector2(w, lane_h)
+	a.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var border := Color(1, 1, 1, 0.22)
+	if any_ready:
+		border = READY
+	elif current:
+		border = CYAN
+	elif owned == n:
+		border = GREEN.darkened(0.35)
+	var ps := _flat(Color(0.045, 0.065, 0.11, 0.97), border, 3 if (current or any_ready) else 2, 12)
+	ps.content_margin_left = 12
+	ps.content_margin_right = 12
+	ps.content_margin_top = 8
+	ps.content_margin_bottom = 10
+	a.add_theme_stylebox_override("panel", ps)
+	if any_ready:
+		_pulse.append([a, "card"])
+	box.add_child(a)
+	var av := VBoxContainer.new()
+	av.add_theme_constant_override("separation", 6)
+	av.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	a.add_child(av)
+	var ah := Label.new()
+	ah.text = "BRANCH A  ·  AFTER THE FULL TREE"
+	ah.add_theme_font_size_override("font_size", 14)
+	ah.add_theme_color_override("font_color", READY if any_ready else (CYAN if current else Color(1, 1, 1, 0.75)))
+	av.add_child(ah)
+	var arow := HBoxContainer.new()
+	arow.add_theme_constant_override("separation", 10)
+	arow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	arow.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	av.add_child(arow)
+	var pic := Control.new()
+	pic.name = "Group"
+	pic.custom_minimum_size = Vector2(pic_w, lane_h - 50.0)
+	pic.clip_contents = true
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	arow.add_child(pic)
+	var stage := TextureRect.new()
+	stage.texture = STAGE
+	stage.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	stage.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	stage.set_anchors_preset(Control.PRESET_FULL_RECT)
+	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pic.add_child(stage)
+	_group_shot(pic, keys, states, Vector2(pic_w, lane_h - 50.0))
+	for j in n:
+		var col := _column(keys[j], states[j], c, COL_W)
+		col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		arow.add_child(col)
+	# Lane B: coming soon.
+	var b := PanelContainer.new()
+	b.name = "LaneB"
+	b.custom_minimum_size = Vector2(w, lane_h)
+	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bs := _flat(Color(0.03, 0.04, 0.07, 0.95), Color(1, 1, 1, 0.14), 2, 12)
+	bs.content_margin_left = 12
+	bs.content_margin_right = 12
+	bs.content_margin_top = 8
+	bs.content_margin_bottom = 10
+	b.add_theme_stylebox_override("panel", bs)
+	box.add_child(b)
+	var bv := VBoxContainer.new()
+	bv.add_theme_constant_override("separation", 6)
+	bv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(bv)
+	var bh := Label.new()
+	bh.text = "BRANCH B"
+	bh.add_theme_font_size_override("font_size", 14)
+	bh.add_theme_color_override("font_color", Color(1, 1, 1, 0.5))
+	bv.add_child(bh)
+	var brow := HBoxContainer.new()
+	brow.add_theme_constant_override("separation", 10)
+	brow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	brow.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	bv.add_child(brow)
+	var sil := Panel.new()
+	sil.custom_minimum_size = Vector2(pic_w, lane_h - 50.0)
+	sil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sil.add_theme_stylebox_override("panel", _flat(Color(0.06, 0.07, 0.1, 1.0), Color(1, 1, 1, 0.08), 1, 8))
+	brow.add_child(sil)
+	var q := Label.new()
+	q.text = "?"
+	q.set_anchors_preset(Control.PRESET_FULL_RECT)
+	q.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	q.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	q.add_theme_font_size_override("font_size", 92)
+	q.add_theme_color_override("font_color", Color(1, 1, 1, 0.12))
+	sil.add_child(q)
+	var lk := TextureRect.new()
+	lk.texture = LOCK_ICON
+	lk.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	lk.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	lk.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lk.size = Vector2(30, 30)
+	lk.position = Vector2(pic_w - 40.0, 8.0)
+	lk.modulate = Color(1, 1, 1, 0.6)
+	sil.add_child(lk)
+	var soon := Button.new()
+	soon.name = "Tank_%s" % Progression.BRANCH_SOON
+	soon.disabled = true
+	soon.focus_mode = Control.FOCUS_NONE
+	soon.custom_minimum_size = Vector2(COL_W * n + (n - 1) * 8.0, 0)
+	soon.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	soon.set_meta("key", Progression.BRANCH_SOON)
+	soon.set_meta("status", "locked")
+	var dis := _flat(Color(1, 1, 1, 0.02), Color(1, 1, 1, 0.1), 2, 8)
+	soon.add_theme_stylebox_override("disabled", dis)
+	soon.add_theme_stylebox_override("normal", dis)
+	brow.add_child(soon)
+	var sv := VBoxContainer.new()
+	sv.add_theme_constant_override("separation", 4)
+	sv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sv.set_anchors_preset(Control.PRESET_FULL_RECT)
+	sv.offset_left = 10
+	sv.offset_right = -8
+	sv.offset_top = 8
+	sv.offset_bottom = -8
+	soon.add_child(sv)
+	var sn := Label.new()
+	sn.text = "COMING SOON"
+	sn.add_theme_font_size_override("font_size", 19)
+	sn.add_theme_color_override("font_color", Color(1, 1, 1, 0.7))
+	sv.add_child(sn)
+	var sc := Label.new()
+	sc.name = "State"
+	sc.text = "LOCKED"
+	sc.add_theme_font_size_override("font_size", 14)
+	sc.add_theme_color_override("font_color", Color(0.5, 0.52, 0.58))
+	sv.add_child(sc)
+	var si := Label.new()
+	si.text = "A second branch of tanks is on the way."
+	si.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	si.custom_minimum_size = Vector2(COL_W - 20.0, 0)
+	si.add_theme_font_size_override("font_size", 13)
+	si.add_theme_color_override("font_color", Color(1, 1, 1, 0.5))
+	sv.add_child(si)
+	return box
 
 
 ## The tanks of a card side by side on the stage, bottoms on the floor, the same scale for all
@@ -718,17 +919,54 @@ class Track extends Control:
 	var _segs: Array = [] ## {kind: "line"|"wrap", top: PackedVector2Array, bot, len, card}
 	var _total := 0.0
 	var _rects: Array = []
+	var _soon: Array = [] ## the coming-soon lane's polylines (drawn dim, never filled)
+	var fork := Vector2.INF ## where the track splits (INF: no split card)
 
-	func build(rects: Array, width: float) -> void:
+	## From `a` along the middle line to the fork, then a smooth S-bend to `to` (a lane's left middle).
+	static func _fork_lane(a: Vector2, f: Vector2, to: Vector2) -> PackedVector2Array:
+		var pts := PackedVector2Array([a])
+		if f.x > a.x + 0.5:
+			pts.append(f)
+		var n := 14
+		for k in range(1, n + 1):
+			var t := float(k) / n
+			var e := t * t * (3.0 - 2.0 * t)
+			pts.append(Vector2(lerpf(f.x, to.x, t), lerpf(f.y, to.y, e)))
+		return pts
+
+	func soon_lanes() -> Array:
+		return _soon
+
+	func build(rects: Array, width: float, branch: Array = []) -> void:
 		_rects = rects
 		_segs.clear()
+		_soon.clear()
 		_total = 0.0
+		fork = Vector2.INF
 		if rects.is_empty():
 			return
 		var cy: float = (rects[0] as Rect2).get_center().y
 		var x := 0.0
 		for i in rects.size():
 			var r: Rect2 = (rects[i] as Rect2).grow(ProgressionPage.WRAP)
+			if i == rects.size() - 1 and branch.size() == 2:
+				# The split: the line forks a little before the last card; the upper lane runs into
+				# lane A and wraps it (this is the part that fills), the lower lane into lane B
+				# (always dim: that branch is still to come).
+				var ra: Rect2 = (branch[0] as Rect2).grow(ProgressionPage.WRAP)
+				var rb: Rect2 = (branch[1] as Rect2).grow(ProgressionPage.WRAP)
+				var fx := r.position.x - ProgressionPage.GAP * 0.62
+				fork = Vector2(fx, cy)
+				_add(_fork_lane(Vector2(x, cy), fork, Vector2(ra.position.x, ra.get_center().y)), PackedVector2Array(), i)
+				_add(_wrap_branch(ra, ra.get_center().y, -1.0), _wrap_branch(ra, ra.get_center().y, 1.0), i)
+				_add(PackedVector2Array([Vector2(ra.end.x, ra.get_center().y), Vector2(width, ra.get_center().y)]), PackedVector2Array(), rects.size())
+				var lb := _fork_lane(fork, fork, Vector2(rb.position.x, rb.get_center().y))
+				_soon.append(lb)
+				_soon.append(_wrap_branch(rb, rb.get_center().y, -1.0))
+				_soon.append(_wrap_branch(rb, rb.get_center().y, 1.0))
+				ready_glow = Progression.is_ready()
+				ready_card = int(floor(Progression.track_progress())) if ready_glow else -1
+				return
 			_add(PackedVector2Array([Vector2(x, cy), Vector2(r.position.x, cy)]), PackedVector2Array(), i)
 			var top := _wrap_branch(r, cy, -1.0)
 			var bot := _wrap_branch(r, cy, 1.0)
@@ -820,6 +1058,25 @@ class Track extends Control:
 			draw_polyline(top, dim, W, true)
 			if bot.size() > 0:
 				draw_polyline(bot, dim, W, true)
+		# The coming-soon lane: dashed and dim.
+		for lane in _soon:
+			var pl: PackedVector2Array = lane
+			var acc := 0.0
+			for i in range(1, pl.size()):
+				var p0 := pl[i - 1]
+				var p1 := pl[i]
+				var sl := p0.distance_to(p1)
+				var d := 0.0
+				while d < sl:
+					var on := fmod(acc + d, 22.0) < 12.0
+					var step := minf(sl - d, 4.0)
+					if on:
+						draw_line(p0.lerp(p1, d / sl), p0.lerp(p1, (d + step) / sl), Color(1, 1, 1, 0.13), W - 1.0, true)
+					d += step
+				acc += sl
+		if fork != Vector2.INF:
+			draw_circle(fork, 9.0, Color(ProgressionPage.GOLD.r, ProgressionPage.GOLD.g, ProgressionPage.GOLD.b, 0.25))
+			draw_circle(fork, 5.0, ProgressionPage.GOLD)
 		for s in _segs:
 			var into := fill - float(s.start)
 			if into <= 0.0:

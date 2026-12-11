@@ -45,6 +45,14 @@ extends Resource
 @export var aim_time := 2.2 ## seconds for the reticle to close after moving
 @export var move_bloom := 1.6 ## extra dispersion at full speed (multiplier of base)
 @export var traverse_bloom := 1.0 ## extra dispersion at full turret traverse
+## Shotgun (Scatter): projectiles per shot, each with shell_damage. 1 = a normal gun.
+@export var pellets := 1
+@export var pellet_spread := 0.0 ## deg, radius of the fixed pellet ring round the aim line
+## Damage falloff with distance flown (pellets): full up to falloff_start m, then linear down to
+## falloff_min x damage (pen to the same share, but never below 70%) at falloff_end m and on.
+@export var falloff_start := 0.0 ## 0 = no falloff
+@export var falloff_end := 0.0
+@export var falloff_min := 1.0
 
 @export_group("Armor (mm)")
 @export var armor_hull_front := 110.0 ## upper glacis, sloped

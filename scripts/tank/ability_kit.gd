@@ -129,6 +129,24 @@ extends Node
 ##              a shock stun doesn't cancel but its time counts toward the 10 s; death and
 ##              MatchReset fold the legs at once (Hark's picks, 2026-12-08).
 ##
+##   Scatter    Hit the nail on the head: charges over time (30 s) and with damage dealt by
+##   (suppressor) penetrating gun pellets (1/2500 per point, a full 5-pellet hit is about 30%;
+##              Hark's picks); nothing builds while it runs. F opens the door in the right of the
+##              turret bustle (ScatterModel: the door swings up, the rocket pod slides out) and
+##              four rockets leave the pod one by one (0.45 s apart) straight up, climb and dive
+##              onto their targets: 500 on the tank they strike (or within 2.5 m of a centre),
+##              splash out to 6.5 m (Missile; Hark's picks). Each rocket picks its own target as it leaves (Hark's pick): the enemy
+##              nearest the driver's aim line (within 25 deg, 180 m), else the one this tank is
+##              fighting, else the nearest within 180 m, else it dives on the aim point. Cloaked
+##              Ghosts are never picked. The gun keeps working meanwhile. EMP Heaven stops the
+##              rest of the salvo (rockets in the air fly on) and shuts the door.
+##              Explosive ammo: a pellet that would ricochet off armour explodes instead (Shell.
+##              explosive): 60 within 1 m of a hull, down to 30% at 4 m, every enemy nearby
+##              (Hark's picks). Blast hits charge nothing.
+##              The gun (Tank._launch_pellets): five pellets of 150 per shot, one down the aim line
+##              and four on a ring 1.4 deg round it, damage full to 35 m, down to 50% at 110 m
+##              (pen to 70%), pen 185 mm, 40 mm calibre so it never overmatches (Hark's picks).
+##
 ## Power Plays that charge over time use charge_time; mark-based ones fill `charge` from marks.
 ## Drone rounds (info.source == "drone") don't earn marks.
 
@@ -146,6 +164,7 @@ const INFO := {
 	"relentless_tank": ["EMP Heaven", "Armor-piercing solutions", 30.0],
 	"mirage": ["Holographic Copies", "The real me", 26.0],
 	"lockdown": ["Locked and loaded", "Shoot and move", 0.0],
+	"scatter": ["Hit the nail on the head", "Explosive ammo", 30.0],
 }
 ## Short Power Play / Perk lines for the Collection page cards (Hark's wording, 2026-12-09,
 ## condensed from the garage blurbs, which follow Daniel's units doc): [power play, perk].
@@ -163,8 +182,20 @@ const SHORT := {
 	"relentless_tank": ["EMP around you (30 m): enemy Power Plays shut down and lose 15% of their max charge.", "Land 3 hits within 6 s and the roof chain gun adds 6 armour-piercing rounds (100 each)."],
 	"mirage": ["Deploy two holograms that drive and fire like you for 10 s. Their hits look real but do nothing.", "Once both holograms are gone: +40% damage and +40% speed for 8 s."],
 	"lockdown": ["After 4 hits, lock the stabilizer legs: your next shot deals 2.5x, always pens and goes through walls.", "When the legs fold back in: +30% driving speed for 5 s."],
+	"scatter": ["A turret door opens and 4 rockets launch skyward, then dive onto your targets: 500 damage each.", "Pellets that would ricochet explode instead, hurting every enemy close by."],
 }
 # Lockdown (Hark's picks 2026-12-08 unless marked).
+const NAIL_ROCKETS := 4 ## Daniel's doc: 500 x 4
+const NAIL_DAMAGE := 500 ## Daniel's doc
+const NAIL_DIRECT := 2.5 ## Hark's pick: full damage within this of the target's centre
+const NAIL_SPLASH := 6.5 ## Hark's pick
+const NAIL_FIRST := 0.65 ## s after F: the door is open and the pod out
+const NAIL_EVERY := 0.45 ## s between rockets (Hark's pick)
+const NAIL_CLOSE := 2.25 ## s: the pod starts back in
+const NAIL_END := 2.75 ## s: door shut
+const NAIL_RANGE := 180.0 ## Hark's pick
+const NAIL_CONE := deg_to_rad(25.0) ## Hark's pick: aim-line target pick
+const SCATTER_DAMAGE_CHARGE := 1.0 / 2500.0 ## Hark's pick
 const LOCK_HITS := 4 ## penetrating main-gun hits to fill Locked and loaded
 const LOCK_DEPLOY := 0.7 ## s, legs folding out (gun blocked)
 const LOCK_RETRACT := 0.5 ## s, legs folding back (gun blocked)
@@ -321,6 +352,12 @@ var _ld_perk_ok := false ## Lockdown: Shoot and move follows when the legs are i
 var ld_ends := {} ## Lockdown: how each lock ended ("fired", "time", "cancel", "emp") -> count (tests)
 var ld_pierce_shots := 0 ## Lockdown: pierce rounds fired (tests)
 var shoot_move_fires := 0 ## Lockdown: perk triggers (tests)
+var sc_t := -1.0 ## Scatter: seconds into Hit the nail on the head (-1 = idle)
+var sc_fired := 0 ## Scatter: rockets launched in this salvo
+var sc_salvos := 0 ## Scatter: salvos started (tests)
+var sc_rockets_total := 0 ## Scatter: rockets launched in total (tests)
+var sc_rockets: Array = [] ## Scatter: this salvo's rockets (untyped: they get freed)
+var _sc_net_on := false ## online client: the host says the door is open
 var _ab_prev := false ## Lockdown: the ability button last frame (a fresh press cancels)
 var _sm_fx: CPUParticles3D ## Lockdown: Shoot and move exhaust streaks
 ## A Mirage hologram's own kit: nothing runs (no Power Play, no perk, no charge).
@@ -351,7 +388,7 @@ func _ready() -> void:
 
 
 func is_ready() -> bool:
-	if dummy or holo_live or ld_state != LD_IDLE:
+	if dummy or holo_live or ld_state != LD_IDLE or sc_t >= 0.0:
 		return false
 	return charge >= 1.0 and active_left <= 0.0 and not volley_loaded and not is_guiding() and not skyguard_up() \
 		and not clamp_flying() and cloak_left <= 0.0 and emp_left <= 0.0 and aps_left <= 0
@@ -454,10 +491,12 @@ func _physics_process(delta: float) -> void:
 		if id == "lockdown":
 			_clock += delta
 			_ld_net_tick(delta)
+		if id == "scatter":
+			_sc_net_tick(delta)
 		return
 	if not tank.alive:
 		return
-	if charge_time > 0.0 and cloak_left <= 0.0 and not holo_live:
+	if charge_time > 0.0 and cloak_left <= 0.0 and not holo_live and sc_t < 0.0:
 		charge = minf(charge + delta / charge_time, 1.0)
 	elif uses_marks():
 		charge = float(marks) / mark_goal()
@@ -475,6 +514,8 @@ func _physics_process(delta: float) -> void:
 	_ab_prev = tank.intent.ability
 	if pulse_t >= 0.0:
 		_tick_pulse(delta)
+	if sc_t >= 0.0:
+		_tick_nail(delta)
 	active_left = maxf(active_left - delta, 0.0)
 	if targeting:
 		_tick_targeting()
@@ -531,6 +572,8 @@ func _activate() -> void:
 		"lockdown":
 			marks = 0
 			_ld_deploy()
+		"scatter":
+			_nail_start()
 	PowerPlayFx.activate(tank, id)
 	Events.ability_used.emit(tank, active_name)
 
@@ -963,6 +1006,117 @@ func _shoot_move_fx(on: bool) -> void:
 		_sm_fx = null
 
 
+# ---------------------------------------------------------------- Scatter: Hit the nail on the head
+
+func _nail_start() -> void:
+	sc_t = 0.0
+	sc_fired = 0
+	sc_salvos += 1
+	sc_rockets.clear()
+	ScatterModel.pose(tank, 0.0, 0.0, NAIL_ROCKETS)
+	if tank.is_inside_tree():
+		Sfx.play_at(tank.get_parent(), Sfx.CANISTER_RISE, tank.turret.global_position, 0.0 if tank.is_player else -3.0, 1.15, 14.0, 160.0)
+
+
+## The door/pod pose at `t` s into the salvo.
+static func nail_pose(t: float) -> Vector2:
+	if t < 0.0:
+		return Vector2.ZERO
+	if t < NAIL_CLOSE:
+		return Vector2(clampf(t / 0.4, 0.0, 1.0), clampf((t - 0.15) / 0.4, 0.0, 1.0))
+	return Vector2(clampf(1.0 - (t - NAIL_CLOSE - 0.18) / 0.32, 0.0, 1.0), clampf(1.0 - (t - NAIL_CLOSE) / 0.3, 0.0, 1.0))
+
+
+func _tick_nail(delta: float) -> void:
+	sc_t += delta
+	while sc_fired < NAIL_ROCKETS and sc_t >= NAIL_FIRST + sc_fired * NAIL_EVERY:
+		_nail_launch(sc_fired)
+		sc_fired += 1
+	var p := nail_pose(sc_t)
+	ScatterModel.pose(tank, p.x, p.y, NAIL_ROCKETS - sc_fired)
+	if sc_t >= NAIL_END:
+		sc_t = -1.0
+		ScatterModel.pose(tank, 0.0, 0.0, NAIL_ROCKETS)
+
+
+func _nail_launch(i: int) -> void:
+	if not tank.is_inside_tree():
+		return
+	var r := Missile.new()
+	r.owner_tank = tank
+	r.target = nail_target()
+	r.damage = NAIL_DAMAGE
+	r.splash = NAIL_SPLASH
+	r.direct_radius = NAIL_DIRECT
+	r.source = "nail"
+	r.pop_up = true
+	r.full_on_contact = true
+	r.model_scale = 0.9
+	if r.target == null:
+		r.aim_fallback = tank.intent.aim_point if tank.intent.has_aim else tank.get_muzzle_position() - tank.gun.global_basis.z * 60.0
+	r.spread = Vector3(randf_range(-0.5, 0.5), 0.0, randf_range(-0.5, 0.5))
+	tank.get_parent().add_child(r)
+	r.global_position = ScatterModel.tube_mouth(tank, i)
+	sc_rockets.append(r)
+	sc_rockets_total += 1
+	Effects.flash(tank.get_parent(), r.global_position, Color(1.0, 0.75, 0.3), 1.8, 0.25)
+
+
+## Who the next rocket goes for (see the header): aim line, then the fight, then the nearest.
+func nail_target() -> Tank:
+	var best: Tank = null
+	if _human() and tank.intent.has_aim:
+		var from := tank.get_muzzle_position()
+		var aim := (tank.intent.aim_point - from).normalized()
+		var best_a := NAIL_CONE
+		for e in enemies():
+			var to := e.get_center() - from
+			if to.length() > NAIL_RANGE:
+				continue
+			var a := aim.angle_to(to)
+			if a < best_a:
+				best_a = a
+				best = e
+		if best != null:
+			return best
+	var eng := engaged_target()
+	if eng != null and eng.global_position.distance_to(tank.global_position) <= NAIL_RANGE:
+		return eng
+	return nearest_enemy(NAIL_RANGE)
+
+
+## Death / match reset: door shut, pod in, a full pod, nothing more to launch.
+func _sc_clear() -> void:
+	sc_t = -1.0
+	sc_fired = 0
+	_sc_net_on = false
+	if id == "scatter":
+		ScatterModel.pose(tank, 0.0, 0.0, NAIL_ROCKETS)
+
+
+## Online client: the host says the salvo is running (`on`): play the door locally.
+func sc_net_state(on: bool) -> void:
+	if on and not _sc_net_on:
+		sc_t = 0.0
+		sc_fired = 0
+	_sc_net_on = on
+
+
+func _sc_net_tick(delta: float) -> void:
+	if sc_t < 0.0:
+		return
+	sc_t += delta
+	if _sc_net_on:
+		sc_t = minf(sc_t, NAIL_CLOSE - 0.01) # hold open until the host says it's done
+	while sc_fired < NAIL_ROCKETS and sc_t >= NAIL_FIRST + sc_fired * NAIL_EVERY:
+		sc_fired += 1
+	var p := nail_pose(sc_t)
+	ScatterModel.pose(tank, p.x, p.y, NAIL_ROCKETS - sc_fired)
+	if sc_t >= NAIL_END:
+		sc_t = -1.0
+		ScatterModel.pose(tank, 0.0, 0.0, NAIL_ROCKETS)
+
+
 ## Death / match reset: legs folded at once, nothing loaded, no perk.
 func _ld_clear() -> void:
 	ld_state = LD_IDLE
@@ -1133,6 +1287,12 @@ func _running_states(stop: bool) -> PackedStringArray:
 						ld_ends["emp"] = int(ld_ends.get("emp", 0)) + 1
 					else:
 						_ld_retract(false, "emp")
+		"scatter":
+			if sc_t >= 0.0 and sc_fired < NAIL_ROCKETS:
+				out.append("rocket salvo") # rockets in the air fly on; the rest stay in the pod
+				if stop:
+					sc_fired = NAIL_ROCKETS
+					sc_t = maxf(sc_t, NAIL_CLOSE)
 		"relentless_tank":
 			if aps_left > 0:
 				out.append("chain gun")
@@ -1589,6 +1749,10 @@ func _on_shell_hit(info: Dictionary) -> void:
 		if not holo_live:
 			charge = minf(charge + info.damage * MIRAGE_DAMAGE_CHARGE, 1.0)
 		return
+	if id == "scatter":
+		if sc_t < 0.0:
+			charge = minf(charge + info.damage * SCATTER_DAMAGE_CHARGE, 1.0) # (held while EMP'D)
+		return
 	if id == "lockdown":
 		# Locked and loaded: 4 penetrating main-gun hits. Not while stabilized, and the pierce
 		# round's own hit doesn't count.
@@ -1692,6 +1856,7 @@ func _on_destroyed() -> void:
 		dispel_holos("owner", false) # the Mirage died: its holograms go, no The real me
 		_real_me_fx(false)
 	_ld_clear()
+	_sc_clear()
 	if repair_drone_up():
 		repair_drone.leave()
 	_hit_times.clear()
@@ -1772,6 +1937,8 @@ func reset_all() -> void:
 	if id == "mirage":
 		_real_me_fx(false)
 	_ld_clear()
+	_sc_clear()
+	sc_rockets.clear()
 	if id == "ghost":
 		tank.set_cloaked(false, false)
 	if id == "pulse":
@@ -1788,7 +1955,7 @@ func is_fresh() -> bool:
 		and not skyguard_up() and not repair_drone_up() and (mine == null or not is_instance_valid(mine)) \
 		and not clamp_flying() and (_barrel_arcs == null or not is_instance_valid(_barrel_arcs)) \
 		and cloak_left == 0.0 and not tank.is_cloaked() and emp_left == 0.0 and aps_left == 0 \
-		and holos.is_empty() and not holo_live and ld_state == LD_IDLE and ld_leg == 0.0
+		and holos.is_empty() and not holo_live and ld_state == LD_IDLE and ld_leg == 0.0 and sc_t < 0.0
 
 
 ## Short status for the HUD's Power Play line ("2/4 MARKS", "READY", "3.2 s").
@@ -1807,6 +1974,8 @@ func get_active_status() -> String:
 		return "HOLOGRAMS %d  %.1fs" % [holo_count(), active_left]
 	if cloak_left > 0.0:
 		return "CLOAKED %.1fs" % cloak_left
+	if id == "scatter" and (sc_t >= 0.0 or _sc_net_on):
+		return "ROCKETS AWAY  %d/%d" % [sc_fired, NAIL_ROCKETS] if not net_passive else "ROCKETS AWAY"
 	if is_guiding():
 		return "STEERING  %.0f s" % ceil(GuidedMissile.MAX_LIFE - guiding._life)
 	if pulse_t >= 0.0:
@@ -1829,6 +1998,8 @@ func get_active_status() -> String:
 
 
 func get_passive_status() -> String:
+	if id == "scatter":
+		return "ricochets explode"
 	if id == "wasp":
 		return "%d/%d MARKS" % [speed_marks.size(), SPEED_MARKS] + ("  %.0f s" % ceil(passive_left) if passive_left > 0.0 else "")
 	if id == "duo":

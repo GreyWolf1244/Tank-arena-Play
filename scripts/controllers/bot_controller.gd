@@ -108,6 +108,9 @@ func _ready() -> void:
 			_preferred_range = 55.0
 		"support/sniper":
 			_preferred_range = 80.0
+		"suppressor":
+			_preferred_range = 26.0 # shotgun: full damage inside 35 m (Hark's pick)
+			_angle_offset = deg_to_rad(20.0)
 		_:
 			_preferred_range = 45.0
 	_angle_offset *= 1.0 if _rng.randf() < 0.5 else -1.0
@@ -784,6 +787,19 @@ func _want_ability() -> bool:
 				return false
 			var fd := tank.global_position.distance_to(f.global_position)
 			return fd >= LOCK_MIN_RANGE and fd <= 200.0 and tank.reload_left < 1.0 and hp_frac > 0.3
+		"scatter":
+			# Hit the nail on the head (Hark's pick): the rockets dive over cover, so fire when
+			# there's an enemy we're fighting (seen or remembered) within rocket range, or two or
+			# more enemies about.
+			var f2: Tank = target if target != null else foe
+			if f2 != null and is_instance_valid(f2) and f2.alive and not f2.is_hidden_from(tank.team) \
+					and tank.global_position.distance_to(f2.global_position) < AbilityKit.NAIL_RANGE * 0.9:
+				return true
+			var near := 0
+			for e in tank.kit.enemies():
+				if e.global_position.distance_to(tank.global_position) < 120.0:
+					near += 1
+			return near >= 2
 		"mirage":
 			# Holographic Copies (Hark's pick): in a fight with a target in range (the copies
 			# split the enemy's fire), or hurt with an enemy about (cover to slip away under).
