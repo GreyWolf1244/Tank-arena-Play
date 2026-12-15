@@ -29,6 +29,14 @@ extends Node
 ##          fires its own at 13 s: its door opens locally and its four rockets hit the host.
 ##          At 18 s the host sets off an Explosive ammo blast on the client's hull: the client
 ##          sees the blast hit and loses 60 HP.
+##   paradox: host + 1 client, both in Paradoxes (NET_TANK=paradox), bots off. The host places a
+##          timestamp at 6 s (the client sees flag 256 and the bright drum rings), jumps its tank
+##          right beside the client's, takes 700 and rewinds at 8.5 s: the client sees the host's tank
+##          snap back to the stamp and the afterimage (kind 1 in "ho") where it was; the afterimage
+##          soaks a hit (its plate drops on the client), then explodes and hits the client for 500.
+##          The client stamps at 14 s holding F for 0.6 s (one press only: no rewind), drives off
+##          and presses F at 16.5 s: the host rewinds it (warp 1), the client's own tank jumps back
+##          on its screen, the host follows it again and the client's afterimage shows up.
 ## The harness lives under the root (main.tscn replaces this scene), drives "your" tank itself
 ## (NET_TEST_BOT=drive: no PlayerController) and quits when done.
 
@@ -301,6 +309,9 @@ func _host_match() -> void:
 		return
 	if scenario == "scatter":
 		_scatter_host(me, ct)
+		return
+	if scenario == "paradox":
+		_paradox_host(me, ct)
 		return
 	if _rec.has("placed") and not _hit_seen and me.hp < _host_tank_max:
 		_hit_seen = true
@@ -641,6 +652,150 @@ func _scatter_client(me: Tank, host: Tank) -> void:
 		phase = "after"
 
 
+## Paradox scenario, host side.
+func _paradox_host(me: Tank, ct: Tank) -> void:
+	if tm > 5.8 and not _rec.has("charged"):
+		_rec["charged"] = true
+		me.kit.charge = 1.0
+		_rec["ct_hp0"] = ct.hp
+	if tm > 6.0 and tm < 6.3:
+		me.intent.ability = me.kit.rw_stamps == 0
+	elif tm >= 6.3 and tm < 6.5:
+		me.intent.ability = false
+	if tm > 6.6 and not _rec.has("stamped"):
+		_rec["stamped"] = true
+		_rec["stamp_pos"] = me.global_position
+		ok("host: timestamp set", me.kit.rw_left > 9.0 and me.kit.charge == 0.0, "left %.2f charge %.2f" % [me.kit.rw_left, me.kit.charge])
+	if tm > 7.0 and not _rec.has("jumped"):
+		# "Drives" next to the client's tank (parked alongside it, 0.6 m off its hull side).
+		_rec["jumped"] = true
+		var side := ct.global_basis.x.normalized()
+		var p := ct.global_position + side * (ct.data.hull_size.x * 0.5 + me.data.hull_size.x * 0.5 + 0.6)
+		p.y = ct.global_position.y + 0.2
+		me.global_transform = Transform3D(ct.global_basis, p)
+		me._yaw = ct.global_basis.get_euler().y
+		me.velocity = Vector3.ZERO
+		me.current_speed = 0.0
+	if tm > 7.8 and not _rec.has("hurt"):
+		_rec["hurt"] = true
+		me.apply_hit(700, ct)
+		_rec["from_pos"] = me.global_position
+	if tm > 8.5 and tm < 8.8:
+		me.intent.ability = me.kit.rw_rewinds == 0
+	elif tm >= 8.8 and tm < 9.0:
+		me.intent.ability = false
+	if tm > 9.1 and not _rec.has("rewound"):
+		_rec["rewound"] = true
+		var sp: Vector3 = _rec["stamp_pos"]
+		ok("host: rewound to the stamp, HP back", me.kit.rw_rewinds == 1 and me.global_position.distance_to(sp) < 0.5 and me.hp == me.data.max_hp,
+			"%.2f m off, hp %d" % [me.global_position.distance_to(sp), me.hp])
+		var a = me.kit.afterimage
+		ok("host: afterimage registered for the snapshots", a != null and is_instance_valid(a) and a.net_id >= MirageHologram.NET_BASE and Net.holos.has(a.net_id),
+			"nid %d" % (a.net_id if a != null and is_instance_valid(a) else -1))
+		if a != null and is_instance_valid(a):
+			a.apply_hit(300, ct) # soaks a hit: the plate drops on the client too
+	if tm > 12.5 and not _rec.has("blast"):
+		_rec["blast"] = true
+		ok("host: the residue blast hit the client's tank for 500", ct.hp == int(_rec["ct_hp0"]) - ParadoxAfterimage.BLAST_DAMAGE, "hp %d -> %d" % [_rec["ct_hp0"], ct.hp])
+		ct.kit.charge = 1.0
+	if tm > 14.8 and not _rec.has("c_stamped"):
+		_rec["c_stamped"] = true
+		ok("host: the client's F (held 0.6 s) placed a timestamp, no rewind", ct.kit.rw_stamps == 1 and ct.kit.rw_rewinds == 0 and ct.kit.rw_left > 8.0,
+			"stamps %d rewinds %d left %.1f" % [ct.kit.rw_stamps, ct.kit.rw_rewinds, ct.kit.rw_left])
+		_rec["c_stamp_pos"] = ct.global_position
+	if tm > 18.0 and not _rec.has("c_rewound"):
+		_rec["c_rewound"] = true
+		var csp: Vector3 = _rec["c_stamp_pos"]
+		ok("host: the client's second F rewound it (warp 1) and the host follows its tank again", ct.kit.rw_rewinds == 1 and ct.warp == 1 and ct.net_has \
+			and ct.global_position.distance_to(csp) < 2.0, "rewinds %d warp %d net_has %s %.2f m from its stamp" % [ct.kit.rw_rewinds, ct.warp, ct.net_has, ct.global_position.distance_to(csp)])
+	if tm > 20.0 and not _rec.has("p_end"):
+		_rec["p_end"] = true
+		_end_t = t
+		phase = "after"
+
+
+## Paradox scenario, client side.
+func _paradox_client(me: Tank, host: Tank) -> void:
+	if not _rec.has("watch"):
+		_rec["watch"] = true
+		_rec["residue_on_me"] = 0
+		Events.shell_hit.connect(func(i: Dictionary) -> void:
+			if i.target == me and i.get("source", "") == "residue" and int(i.damage) == ParadoxAfterimage.BLAST_DAMAGE:
+				_rec["residue_on_me"] = int(_rec["residue_on_me"]) + 1)
+	if tm > 5.9 and not _rec.has("hp0"):
+		_rec["hp0"] = me.hp
+		_rec["host_stamp"] = host.global_position
+	if tm > 6.9 and not _rec.has("seen_stamp"):
+		_rec["seen_stamp"] = true
+		var gm: StandardMaterial3D = host.get_meta("paradox_glow", null)
+		ok("client: the host's timestamp shows (flag 256, bright drums, countdown)", host.kit._rw_net_on and gm != null and gm.emission_energy_multiplier > ParadoxModel.RING_E + 1.0 \
+			and host.kit.rw_left > 8.0, "net_on %s left %.1f" % [host.kit._rw_net_on, host.kit.rw_left])
+		ok("client: no timestamp marker for someone else's stamp", host.kit._rw_marker == null)
+	if tm > 8.2 and not _rec.has("host_from"):
+		_rec["host_from"] = host.global_position
+	if tm > 9.4 and not _rec.has("seen_rewind"):
+		_rec["seen_rewind"] = true
+		var hs: Vector3 = _rec["host_stamp"]
+		ok("client: the host's tank snapped back to its stamp", host.global_position.distance_to(hs) < 1.5 and not host.kit._rw_net_on,
+			"%.2f m off" % host.global_position.distance_to(hs))
+		var ai: ParadoxAfterimage = null
+		for nid in Net.holos.keys():
+			if Net.holos[nid] is ParadoxAfterimage and is_instance_valid(Net.holos[nid]):
+				ai = Net.holos[nid]
+		var hf: Vector3 = _rec["host_from"]
+		ok("client: the host's afterimage is here, where it was", ai != null and ai.source == host and ai.global_position.distance_to(hf) < 1.5,
+			"%s" % ("none" if ai == null else "%.2f m off" % ai.global_position.distance_to(hf)))
+		_rec["ai"] = ai
+	if tm > 10.2 and not _rec.has("ai_plate"):
+		_rec["ai_plate"] = true
+		var ai2 = _rec.get("ai")
+		ok("client: the afterimage's plate dropped after the host's hit", ai2 != null and is_instance_valid(ai2) and ai2.hp < ai2.start_hp, "hp %s" % (ai2.hp if ai2 != null and is_instance_valid(ai2) else -1))
+	if tm > 12.8 and not _rec.has("blast"):
+		_rec["blast"] = true
+		ok("client: the residue blast hit me for 500", int(_rec["residue_on_me"]) >= 1 and me.hp == int(_rec["hp0"]) - ParadoxAfterimage.BLAST_DAMAGE,
+			"hits %d hp %d -> %d" % [_rec["residue_on_me"], _rec["hp0"], me.hp])
+		var left := 0
+		for nid in Net.holos.keys():
+			if is_instance_valid(Net.holos[nid]) and Net.holos[nid] is ParadoxAfterimage and not Net.holos[nid].gone:
+				left += 1
+		ok("client: the afterimage is gone after its blast", left == 0, "%d left" % left)
+	# My own: stamp holding F for 0.6 s, drive off, F again.
+	if tm > 14.0 and tm < 14.6:
+		me.intent.ability = true
+		if not _rec.has("my_stamp"):
+			_rec["my_stamp"] = me.global_position
+	elif tm >= 14.6 and tm < 14.7:
+		me.intent.ability = false
+	if tm > 14.9 and tm < 16.0:
+		me.intent.throttle = -1.0 # back the way it came (forward may run into cover)
+	elif tm >= 16.0 and tm < 16.4:
+		me.intent.throttle = 0.0
+	if tm > 15.2 and not _rec.has("my_set"):
+		_rec["my_set"] = true
+		ok("client: my timestamp is set (one press), marker on my screen, HUD countdown", me.kit._rw_net_on and me.kit._rw_marker != null and me.kit.get_active_status().begins_with("REWIND READY"),
+			"net_on %s marker %s HUD %s" % [me.kit._rw_net_on, me.kit._rw_marker != null, me.kit.get_active_status()])
+	if tm > 16.4 and not _rec.has("my_far"):
+		_rec["my_far"] = me.global_position.distance_to(_rec["my_stamp"])
+	if tm > 16.5 and tm < 16.6:
+		me.intent.ability = true
+	elif tm >= 16.6 and tm < 16.7:
+		me.intent.ability = false
+	if tm > 17.6 and not _rec.has("my_rewind"):
+		_rec["my_rewind"] = true
+		var ms: Vector3 = _rec["my_stamp"]
+		ok("client: my own tank jumped back to my stamp here (warp 1)", float(_rec["my_far"]) > 4.0 and me.global_position.distance_to(ms) < 1.5 and me.warp == 1,
+			"drove %.1f m, now %.2f m from the stamp, warp %d" % [_rec["my_far"], me.global_position.distance_to(ms), me.warp])
+		var mine := false
+		for nid in Net.holos.keys():
+			if is_instance_valid(Net.holos[nid]) and Net.holos[nid] is ParadoxAfterimage and Net.holos[nid].source == me:
+				mine = true
+		ok("client: my afterimage shows up", mine)
+	if tm > 20.5 and not _rec.has("p_end"):
+		_rec["p_end"] = true
+		_end_t = t
+		phase = "after"
+
+
 func _bot_positions() -> Dictionary:
 	var d := {}
 	for tk in Net.tanks:
@@ -701,6 +856,9 @@ func _client_match() -> void:
 		return
 	if scenario == "scatter":
 		_scatter_client(me, host)
+		return
+	if scenario == "paradox":
+		_paradox_client(me, host)
 		return
 	if tm > 7.0:
 		me.intent.aim_point = host.global_position + Vector3(0, 1.3, 0)

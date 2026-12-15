@@ -21,7 +21,7 @@ extends RefCounted
 static func is_play_leftover(n: Node) -> bool:
 	return n is Shell or n is Missile or n is GuidedMissile or n is Drone or n is RepairDrone \
 		or n is Skyguard or n is StickyMine or n is Burn or n is PowerPlayFx.Flare \
-		or n is TreadClamp or n is ElectricArcs or n is MirageHologram
+		or n is TreadClamp or n is ElectricArcs or n is MirageHologram or n is PowerPlayFx.TimestampMarker
 
 
 static func reset(main: Node) -> void:

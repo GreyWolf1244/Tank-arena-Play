@@ -147,6 +147,23 @@ extends Node
 ##              and four on a ring 1.4 deg round it, damage full to 35 m, down to 50% at 110 m
 ##              (pen to 70%), pen 185 mm, 40 mm calibre so it never overmatches (Hark's picks).
 ##
+##   Paradox    Rewind (Daniel's doc): charges over time (28 s) and with damage dealt by penetrating
+##   (temporal) gun hits (1/3000 per point, a 180 hit is 6%; Hark's picks); nothing builds while a
+##              timestamp is set. F places a timestamp: the whole charge is spent there and then
+##              (the Power Play never comes back from a rewind: "does not reset Power Play"). F again
+##              within REWIND_WINDOW (10 s) rewinds Paradox to its state at the timestamp: position,
+##              hull heading, turret and gun, HP (Hark's pick: never lower than now, so a rewind
+##              only ever heals), reload, ammo and clip state; speed comes back as 0 (Hark's pick).
+##              Not within REWIND_MIN (0.3 s) of the stamp, not while shocked. If F doesn't come in
+##              10 s the timestamp runs out and the charge is gone (Hark's pick). Only the driver sees
+##              the timestamp (PowerPlayFx.TimestampMarker: a faint cyan ghost, a clock ring, a
+##              beam); everyone sees the rewind (a purple-cyan ghost trail back to the stamp,
+##              flashes, the rewind sound; PowerPlayFx.paradox_rewind). An enemy Relentless's EMP
+##              cancels a set timestamp (Hark's pick; the charge stays spent).
+##              Temporal residue: every rewind leaves a ParadoxAfterimage on the spot it jumped
+##              from that soaks every hit for 3 s, then explodes for 500 (enemies only, full within
+##              3 m of a hull, down to 35% at 7 m; see ParadoxAfterimage).
+##
 ## Power Plays that charge over time use charge_time; mark-based ones fill `charge` from marks.
 ## Drone rounds (info.source == "drone") don't earn marks.
 
@@ -165,6 +182,7 @@ const INFO := {
 	"mirage": ["Holographic Copies", "The real me", 26.0],
 	"lockdown": ["Locked and loaded", "Shoot and move", 0.0],
 	"scatter": ["Hit the nail on the head", "Explosive ammo", 30.0],
+	"paradox": ["Rewind", "Temporal residue", 28.0],
 }
 ## Short Power Play / Perk lines for the Collection page cards (Hark's wording, 2026-12-09,
 ## condensed from the garage blurbs, which follow Daniel's units doc): [power play, perk].
@@ -183,8 +201,12 @@ const SHORT := {
 	"mirage": ["Deploy two holograms that drive and fire like you for 10 s. Their hits look real but do nothing.", "Once both holograms are gone: +40% damage and +40% speed for 8 s."],
 	"lockdown": ["After 4 hits, lock the stabilizer legs: your next shot deals 2.5x, always pens and goes through walls.", "When the legs fold back in: +30% driving speed for 5 s."],
 	"scatter": ["A turret door opens and 4 rockets launch skyward, then dive onto your targets: 500 damage each.", "Pellets that would ricochet explode instead, hurting every enemy close by."],
+	"paradox": ["Place a timestamp, then press again within 10 s to snap back to it: position, HP and reload.", "Rewinding leaves an afterimage that soaks enemy fire for 3 s, then explodes for 500."],
 }
 # Lockdown (Hark's picks 2026-12-08 unless marked).
+const REWIND_WINDOW := 10.0 ## Daniel's doc: s to rewind after the timestamp
+const REWIND_MIN := 0.3 ## Hark's pick: s after the stamp before F can rewind (no double-tap accidents)
+const PARADOX_DAMAGE_CHARGE := 1.0 / 3000.0 ## Hark's pick
 const NAIL_ROCKETS := 4 ## Daniel's doc: 500 x 4
 const NAIL_DAMAGE := 500 ## Daniel's doc
 const NAIL_DIRECT := 2.5 ## Hark's pick: full damage within this of the target's centre
@@ -358,6 +380,14 @@ var sc_salvos := 0 ## Scatter: salvos started (tests)
 var sc_rockets_total := 0 ## Scatter: rockets launched in total (tests)
 var sc_rockets: Array = [] ## Scatter: this salvo's rockets (untyped: they get freed)
 var _sc_net_on := false ## online client: the host says the door is open
+var rw_stamp := {} ## Paradox: the timestamp (empty = none set)
+var rw_left := 0.0 ## Paradox: seconds left to rewind (0 = no timestamp)
+var rw_stamps := 0 ## Paradox: timestamps placed (tests)
+var rw_rewinds := 0 ## Paradox: rewinds (tests)
+var rw_ends := {} ## Paradox: how each timestamp ended ("rewind", "expired", "emp", "death") -> count (tests)
+var afterimage: Node ## Paradox: the last afterimage (untyped use: it gets freed)
+var _rw_marker: Node ## Paradox: the driver's timestamp marker (untyped use: it gets freed)
+var _rw_net_on := false ## online client: the host says a timestamp is set
 var _ab_prev := false ## Lockdown: the ability button last frame (a fresh press cancels)
 var _sm_fx: CPUParticles3D ## Lockdown: Shoot and move exhaust streaks
 ## A Mirage hologram's own kit: nothing runs (no Power Play, no perk, no charge).
@@ -388,7 +418,7 @@ func _ready() -> void:
 
 
 func is_ready() -> bool:
-	if dummy or holo_live or ld_state != LD_IDLE or sc_t >= 0.0:
+	if dummy or holo_live or ld_state != LD_IDLE or sc_t >= 0.0 or rw_left > 0.0 or _rw_net_on:
 		return false
 	return charge >= 1.0 and active_left <= 0.0 and not volley_loaded and not is_guiding() and not skyguard_up() \
 		and not clamp_flying() and cloak_left <= 0.0 and emp_left <= 0.0 and aps_left <= 0
@@ -493,10 +523,12 @@ func _physics_process(delta: float) -> void:
 			_ld_net_tick(delta)
 		if id == "scatter":
 			_sc_net_tick(delta)
+		if id == "paradox":
+			_rw_net_tick(delta)
 		return
 	if not tank.alive:
 		return
-	if charge_time > 0.0 and cloak_left <= 0.0 and not holo_live and sc_t < 0.0:
+	if charge_time > 0.0 and cloak_left <= 0.0 and not holo_live and sc_t < 0.0 and rw_left <= 0.0:
 		charge = minf(charge + delta / charge_time, 1.0)
 	elif uses_marks():
 		charge = float(marks) / mark_goal()
@@ -511,7 +543,14 @@ func _physics_process(delta: float) -> void:
 		_activate()
 	elif id == "lockdown" and ld_state == LD_LOCKED and tank.intent.ability and not _ab_prev:
 		_ld_retract(true, "cancel") # a fresh F press while locked (not the press that deployed)
+	elif id == "paradox" and rw_left > 0.0 and tank.intent.ability and not _ab_prev and not tank.is_stunned() \
+			and REWIND_WINDOW - rw_left >= REWIND_MIN:
+		rewind() # a fresh F press while a timestamp is set (not the press that placed it)
 	_ab_prev = tank.intent.ability
+	if rw_left > 0.0:
+		rw_left = maxf(rw_left - delta, 0.0)
+		if rw_left <= 0.0:
+			_rw_end("expired")
 	if pulse_t >= 0.0:
 		_tick_pulse(delta)
 	if sc_t >= 0.0:
@@ -574,6 +613,8 @@ func _activate() -> void:
 			_ld_deploy()
 		"scatter":
 			_nail_start()
+		"paradox":
+			_rw_place()
 	PowerPlayFx.activate(tank, id)
 	Events.ability_used.emit(tank, active_name)
 
@@ -1117,6 +1158,125 @@ func _sc_net_tick(delta: float) -> void:
 		ScatterModel.pose(tank, 0.0, 0.0, NAIL_ROCKETS)
 
 
+# ---------------------------------------------------------------- Paradox: Rewind
+
+## The timestamp: everything a rewind puts back.
+func _rw_place() -> void:
+	rw_stamp = {
+		"xf": tank.global_transform, "yaw": tank._yaw, "up": tank._up,
+		"turret": tank.turret.rotation, "gun": tank.gun.rotation, "hp": tank.hp,
+		"reload": tank.reload_left, "reload_total": tank.reload_total, "ammo": tank.ammo,
+		"clip": tank.clip_reloading,
+	}
+	rw_left = REWIND_WINDOW
+	rw_stamps += 1
+	ParadoxModel.set_charge(tank, true)
+	if tank.is_inside_tree():
+		PowerPlayFx.paradox_stamp(tank)
+		_rw_show_marker(tank.global_transform)
+		if Net.is_host():
+			Net.fx("paradox_stamp", tank, tank.global_position, 0.0)
+
+
+## The driver's own marker at the timestamp: the player here (or your own tank online).
+func _rw_show_marker(_xf: Transform3D) -> void:
+	_rw_hide_marker()
+	if not (tank.is_player or tank.net_mode == Tank.NetMode.LOCAL) or not tank.is_inside_tree():
+		return
+	_rw_marker = PowerPlayFx.TimestampMarker.make(tank, REWIND_WINDOW)
+
+
+func _rw_hide_marker() -> void:
+	if _rw_marker != null and is_instance_valid(_rw_marker):
+		_rw_marker.queue_free()
+	_rw_marker = null
+
+
+## F again: back to the timestamp, leaving the afterimage where we were.
+func rewind() -> void:
+	if rw_stamp.is_empty() or not tank.alive:
+		return
+	var from := tank.global_transform
+	var st := rw_stamp
+	_rw_end("rewind")
+	rw_rewinds += 1
+	var a: ParadoxAfterimage = ParadoxAfterimage.make_from(tank, from) if tank.is_inside_tree() else null
+	var to: Transform3D = st.xf
+	tank.global_transform = to
+	tank._yaw = float(st.yaw)
+	tank._up = st.up
+	tank.velocity = Vector3.ZERO
+	tank.current_speed = 0.0
+	tank.turret.rotation = st.turret
+	tank.gun.rotation = st.gun
+	var hp := maxi(int(st.hp), tank.hp)
+	if hp != tank.hp:
+		tank.hp = hp
+		tank.hp_changed.emit(hp, tank.data.max_hp)
+	tank.reload_left = float(st.reload)
+	tank.reload_total = maxf(float(st.reload_total), 0.01)
+	tank.ammo = int(st.ammo)
+	tank.clip_reloading = bool(st.clip)
+	if a != null:
+		# Added once Paradox has jumped, so the two bodies never overlap (an overlap pushed the
+		# afterimage into the ground).
+		tank.get_parent().add_child(a)
+		afterimage = a
+		if Net.is_host():
+			Net.register_holo(a)
+	if tank.net_mode == Tank.NetMode.REMOTE:
+		# The driver's game owns its hull: ignore its reports until it has jumped too.
+		tank.warp += 1
+		tank.net_has = false
+	if tank.is_inside_tree():
+		PowerPlayFx.paradox_rewind(tank, from, to)
+		if Net.is_host():
+			Net.rewind_fx(tank, from.origin)
+	Events.ability_used.emit(tank, passive_name)
+
+
+## The timestamp is used up or gone (why: rewind, expired, emp, death). The charge was spent
+## when it was placed, so nothing comes back.
+func _rw_end(why: String) -> void:
+	if rw_stamp.is_empty() and rw_left <= 0.0:
+		return
+	rw_ends[why] = int(rw_ends.get(why, 0)) + 1
+	rw_stamp = {}
+	rw_left = 0.0
+	ParadoxModel.set_charge(tank, false)
+	_rw_hide_marker()
+	if why != "rewind" and why != "death" and tank.is_inside_tree():
+		Effects.flash(tank.get_parent(), tank.get_center() + Vector3(0, 0.8, 0), Color(0.5, 0.4, 1.0, 0.5), 3.0, 0.25)
+
+
+## Match reset: no timestamp, no afterimage.
+func _rw_clear() -> void:
+	rw_stamp = {}
+	rw_left = 0.0
+	_rw_net_on = false
+	_rw_hide_marker()
+	if id == "paradox":
+		ParadoxModel.set_charge(tank, false)
+	if afterimage != null and is_instance_valid(afterimage):
+		afterimage.queue_free()
+	afterimage = null
+
+
+## Online client: the host says a timestamp is set (`on`, `left` s to go).
+func rw_net_state(on: bool, left: float) -> void:
+	if on != _rw_net_on:
+		ParadoxModel.set_charge(tank, on)
+		if not on:
+			_rw_hide_marker()
+	_rw_net_on = on
+	rw_left = left if on else 0.0
+
+
+func _rw_net_tick(delta: float) -> void:
+	if _rw_net_on:
+		rw_left = maxf(rw_left - delta, 0.0)
+
+
 ## Death / match reset: legs folded at once, nothing loaded, no perk.
 func _ld_clear() -> void:
 	ld_state = LD_IDLE
@@ -1287,6 +1447,11 @@ func _running_states(stop: bool) -> PackedStringArray:
 						ld_ends["emp"] = int(ld_ends.get("emp", 0)) + 1
 					else:
 						_ld_retract(false, "emp")
+		"paradox":
+			if rw_left > 0.0:
+				out.append("timestamp") # cancelled; the charge stays spent (Hark's pick)
+				if stop:
+					_rw_end("emp")
 		"scatter":
 			if sc_t >= 0.0 and sc_fired < NAIL_ROCKETS:
 				out.append("rocket salvo") # rockets in the air fly on; the rest stay in the pod
@@ -1753,6 +1918,10 @@ func _on_shell_hit(info: Dictionary) -> void:
 		if sc_t < 0.0:
 			charge = minf(charge + info.damage * SCATTER_DAMAGE_CHARGE, 1.0) # (held while EMP'D)
 		return
+	if id == "paradox":
+		if rw_left <= 0.0:
+			charge = minf(charge + info.damage * PARADOX_DAMAGE_CHARGE, 1.0) # (held while EMP'D)
+		return
 	if id == "lockdown":
 		# Locked and loaded: 4 penetrating main-gun hits. Not while stabilized, and the pierce
 		# round's own hit doesn't count.
@@ -1857,6 +2026,8 @@ func _on_destroyed() -> void:
 		_real_me_fx(false)
 	_ld_clear()
 	_sc_clear()
+	if rw_left > 0.0:
+		_rw_end("death")
 	if repair_drone_up():
 		repair_drone.leave()
 	_hit_times.clear()
@@ -1939,6 +2110,7 @@ func reset_all() -> void:
 	_ld_clear()
 	_sc_clear()
 	sc_rockets.clear()
+	_rw_clear()
 	if id == "ghost":
 		tank.set_cloaked(false, false)
 	if id == "pulse":
@@ -1955,7 +2127,7 @@ func is_fresh() -> bool:
 		and not skyguard_up() and not repair_drone_up() and (mine == null or not is_instance_valid(mine)) \
 		and not clamp_flying() and (_barrel_arcs == null or not is_instance_valid(_barrel_arcs)) \
 		and cloak_left == 0.0 and not tank.is_cloaked() and emp_left == 0.0 and aps_left == 0 \
-		and holos.is_empty() and not holo_live and ld_state == LD_IDLE and ld_leg == 0.0 and sc_t < 0.0
+		and holos.is_empty() and not holo_live and ld_state == LD_IDLE and ld_leg == 0.0 and sc_t < 0.0 and rw_left <= 0.0
 
 
 ## Short status for the HUD's Power Play line ("2/4 MARKS", "READY", "3.2 s").
@@ -1974,6 +2146,8 @@ func get_active_status() -> String:
 		return "HOLOGRAMS %d  %.1fs" % [holo_count(), active_left]
 	if cloak_left > 0.0:
 		return "CLOAKED %.1fs" % cloak_left
+	if id == "paradox" and (rw_left > 0.0 or _rw_net_on):
+		return "REWIND READY  %.1fs" % rw_left
 	if id == "scatter" and (sc_t >= 0.0 or _sc_net_on):
 		return "ROCKETS AWAY  %d/%d" % [sc_fired, NAIL_ROCKETS] if not net_passive else "ROCKETS AWAY"
 	if is_guiding():
@@ -1998,6 +2172,10 @@ func get_active_status() -> String:
 
 
 func get_passive_status() -> String:
+	if id == "paradox":
+		if afterimage != null and is_instance_valid(afterimage) and not afterimage.gone:
+			return "RESIDUE  %.1fs" % afterimage.life_left
+		return "afterimage on rewind"
 	if id == "scatter":
 		return "ricochets explode"
 	if id == "wasp":

@@ -26,6 +26,7 @@ const SHOCK_ZAP := preload("res://audio/shock_zap.ogg")
 const GHOST_CLOAK := preload("res://audio/ghost_cloak.ogg")
 const GHOST_DECLOAK := preload("res://audio/ghost_decloak.ogg")
 const EMP_BLAST := preload("res://audio/emp_blast.ogg")
+const PARADOX_REWIND := preload("res://audio/paradox_rewind.ogg")
 
 const MAX_VOICES := 24 ## web audio gets crackly with too many players at once
 static var _voices := 0

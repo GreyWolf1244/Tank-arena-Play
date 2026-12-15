@@ -16,6 +16,7 @@ var relentless := {"emps": 0, "caught": 0, "stopped": 0, "aps_hits": 0} ## Relen
 var mirage := {"deploys": 0, "holo_shots": 0, "fake_hits": 0, "shot_at_holos": 0, "holos_shot_down": 0, "timed_out": 0, "real_me": 0} ## Mirage
 var lockdown := {"tanks": 0, "deploys": 0, "pierce_shots": 0, "pierce_hits": 0, "pierce_dmg": 0, "shoot_move": 0} ## Lockdown
 var scatter := {"salvos": 0, "pellets": 0, "pellet_hits": 0, "nail_hits": 0, "nail_dmg": 0, "blasts": 0, "blast_dmg": 0} ## Scatter
+var paradox := {"stamps": 0, "rewinds": 0, "expired": 0, "residue_soaked": 0, "residue_hits": 0, "residue_dmg": 0, "shot_at_residue": 0} ## Paradox
 var last_pos := {}
 var still := {}
 
@@ -93,6 +94,17 @@ func _ready() -> void:
 	get_tree().node_added.connect(func(n: Node) -> void:
 		if n is Shell and (n as Shell).explosive:
 			scatter.pellets += 1)
+	Events.ability_used.connect(func(t, n):
+		if n == "Rewind":
+			paradox.stamps += 1
+		elif n == "Temporal residue":
+			paradox.rewinds += 1)
+	Events.shell_hit.connect(func(i):
+		if i.get("source", "") == "residue":
+			paradox.residue_hits += 1
+			paradox.residue_dmg += int(i.damage)
+		elif i.target is ParadoxAfterimage and i.get("source", "") == "":
+			paradox.shot_at_residue += 1)
 	Events.tank_healed.connect(func(t, amount, healer):
 		if healer == t:
 			heals.drone_hp += amount
@@ -161,5 +173,15 @@ func _physics_process(_delta: float) -> void:
 				for k in tk.kit.cloak_breaks:
 					ghost[k] = int(ghost.get(k, 0)) + int(tk.kit.cloak_breaks[k])
 		print("GHOST cloaks ended by: ", ghost)
-		print("SIM DONE over=", g.over, " winner=", g.winner, " abilities=", abilities, " heals=", heals, " vehement=", vehement, " burn_dmg=", Burn.total_damage, " enforcer=", enforcer, " clamps fired/latched=%d/%d" % [TreadClamp.fired, TreadClamp.latched], " relentless=", relentless, " mirage=", mirage, " lockdown=", lockdown, " scatter=", scatter)
+		print("SIM DONE over=", g.over, " winner=", g.winner, " abilities=", abilities, " heals=", heals, " vehement=", vehement, " burn_dmg=", Burn.total_damage, " enforcer=", enforcer, " clamps fired/latched=%d/%d" % [TreadClamp.fired, TreadClamp.latched], " relentless=", relentless, " mirage=", mirage, " lockdown=", lockdown, " scatter=", scatter, " paradox=", _paradox_report())
 		get_tree().quit()
+
+
+## Paradox totals from every Paradox kit and the afterimages still around.
+func _paradox_report() -> Dictionary:
+	for n in get_tree().get_nodes_in_group("tanks"):
+		var t := n as Tank
+		if t != null and t.kit != null and t.kit.id == "paradox" and not (t is MirageHologram):
+			paradox.expired += int(t.kit.rw_ends.get("expired", 0))
+	paradox.residue_soaked = ParadoxAfterimage.total_absorbed
+	return paradox

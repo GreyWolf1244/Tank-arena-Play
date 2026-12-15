@@ -99,6 +99,8 @@ func _on_shell_hit(info: Dictionary) -> void:
 		return
 	if info.shooter == tank and info.target != null and info.get("source", "") == "explosive":
 		_set_callout("EXPLOSIVE AMMO  -%d" % info.damage, YELLOW if info.target.alive else RED)
+	elif info.shooter == tank and info.target != null and info.get("source", "") == "residue":
+		_set_callout("TEMPORAL RESIDUE  -%d" % info.damage, YELLOW if info.target.alive else RED)
 	elif info.shooter == tank and info.target != null and info.get("exploded", false):
 		pass # Scatter's pellet went off instead of bouncing; its blast hits set the callout
 	elif info.shooter == tank and info.target != null:
@@ -439,6 +441,15 @@ func _draw_own_status(origin: Vector2, size: Vector2) -> void:
 				_canvas.draw_rect(Rect2(r4.position, Vector2(r4.size.x * km.active_left / MirageHologram.HOLO_LIFE, r4.size.y)), HOLO_UI)
 				_text(Vector2(origin.x, y - 8), "HOLOGRAMS  %d / 2   %.1fs" % [nh, km.active_left], 15, HOLO_UI)
 			y -= 34.0
+	if tank.kit != null and tank.kit.id == "paradox" and tank.kit.rw_left > 0.0:
+		var kp := tank.kit
+		var r7 := Rect2(Vector2(origin.x, y), Vector2(310, 10))
+		_canvas.draw_rect(r7.grow(4.0), Color(0.03, 0.02, 0.08, 0.6))
+		_canvas.draw_rect(r7, Color(1, 1, 1, 0.1))
+		var cy := Color(0.3, 0.92, 1.0) if kp.rw_left > 2.0 or fmod(Time.get_ticks_msec() / 1000.0 * 5.0, 1.0) < 0.6 else Color(0.6, 0.4, 1.0)
+		_canvas.draw_rect(Rect2(r7.position, Vector2(r7.size.x * kp.rw_left / AbilityKit.REWIND_WINDOW, r7.size.y)), cy)
+		_text(Vector2(origin.x, y - 8), "TIMESTAMP SET   F TO REWIND   %.1fs" % kp.rw_left, 15, Color(0.55, 0.95, 1.0))
+		y -= 34.0
 	if tank.kit != null and tank.kit.id == "scatter" and tank.kit.sc_t >= 0.0:
 		var ks := tank.kit
 		var r6 := Rect2(Vector2(origin.x, y), Vector2(310, 10))
@@ -664,7 +675,9 @@ func _draw_health_plate(t: Tank, p: Vector2, d: float) -> void:
 	if true:
 		var fs := maxi(int(round(15.0 * scale)), 12)
 		var label := t.tag().to_upper()
-		if t is MirageHologram and t.team == tank.team:
+		if t is ParadoxAfterimage:
+			label += "  (AFTERIMAGE)" # a see-through ghost to everyone, so both sides are told
+		elif t is MirageHologram and t.team == tank.team:
 			label += "  (HOLO)" # your own side knows which is which; the enemy sees the plain tag
 		var w := _font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		var lx := p.x - w * 0.5

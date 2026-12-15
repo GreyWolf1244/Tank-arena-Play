@@ -643,6 +643,21 @@ func _power_play() -> void:
 		tw.tween_method(func(v: float) -> void: LockdownModel.pose_legs(tk, v), 0.0, 1.0, 0.7)
 		tw.tween_interval(1.4)
 		tw.tween_method(func(v: float) -> void: LockdownModel.pose_legs(tk, v), 1.0, 0.0, 0.5)
+	if id == "paradox":
+		# The look only: the drums light up, the timestamp ring snaps out, and a ghost of the
+		# tank flickers beside it for a moment (no rewind, no afterimage).
+		ParadoxModel.set_charge(tk, true)
+		PowerPlayFx.paradox_stamp(tk)
+		var gx := tk.global_transform.translated(tk.global_basis.x * 5.0)
+		var gh := PowerPlayFx.ghost_copy(tk.get_parent(), tk, gx, PowerPlayFx.PARADOX_CYAN, 0.35)
+		var gm: StandardMaterial3D = gh.get_meta("mat")
+		var twp := create_tween()
+		twp.tween_interval(1.2)
+		twp.tween_property(gm, "albedo_color:a", 0.0, 0.5)
+		twp.tween_callback(func() -> void:
+			gh.queue_free()
+			if is_instance_valid(tk):
+				ParadoxModel.set_charge(tk, false))
 	if id == "scatter":
 		# The look only: the door swings up, the pod slides out and back (no rockets fired).
 		var tws := create_tween()

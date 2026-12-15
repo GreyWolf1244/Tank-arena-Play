@@ -129,6 +129,12 @@ func _ready() -> void:
 		gun.rotation = source.gun.rotation
 		current_speed = source.current_speed
 		ammo = data.magazine_size
+	_setup_look()
+
+
+## The hologram's own setup after the Tank is built: its push point, the own-team tint and the
+## materialize flicker. ParadoxAfterimage (a still copy of a Paradox) overrides it.
+func _setup_look() -> void:
 	# Push point (Hark's pick): 40 m ahead of the Mirage and 18 m out to its own side, so the
 	# three tanks fan out toward the enemy before the bots' normal fighting takes over.
 	var fwd := Vector3(-global_basis.z.x, 0.0, -global_basis.z.z).normalized()

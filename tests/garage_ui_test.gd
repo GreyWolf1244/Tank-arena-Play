@@ -240,11 +240,11 @@ func _ready() -> void:
 	var states := {}
 	for i in page.card_count():
 		var c := page.card(i)
-		var g := c.find_child("Group", true, false)
 		var n := 0
-		for ch in g.get_children():
-			if ch is TextureRect and String(ch.name).begins_with("Pic_") and ch.texture != null:
-				n += 1
+		for g in c.find_children("Group", "", true, false): # the split card has one per lane
+			for ch in g.get_children():
+				if ch is TextureRect and String(ch.name).begins_with("Pic_") and ch.texture != null:
+					n += 1
 		pics_ok = pics_ok and n == (c.get_meta("keys") as Array).size()
 		for b in c.find_children("Tank_*", "Button", true, false):
 			states[String(b.get_meta("key"))] = String(b.get_meta("status"))
@@ -258,12 +258,19 @@ func _ready() -> void:
 	var lb := lastc.find_child("LaneB", true, false) as Control
 	_check(String(lastc.get_meta("kind")) == "branch" and la != null and lb != null and la.get_global_rect().end.y <= lb.get_global_rect().position.y, "last card: the split, lane A above lane B")
 	_check(la != null and la.find_child("Tank_scatter", true, false) != null and states.get("scatter") == "locked", "lane A: Scatter, locked until the tree's offers run out")
-	var soonb := lastc.find_child("Tank_" + Progression.BRANCH_SOON, true, false) as Button
-	_check(soonb != null and soonb.disabled and soon_state == "locked" and lb.is_ancestor_of(soonb), "lane B: COMING SOON slot, disabled")
-	var soon_txt := ""
+	# Lane B: Paradox (for now, Daniel 2026-12-15) instead of the COMING SOON slot.
+	_check(lb != null and lb.find_child("Tank_paradox", true, false) != null and states.get("paradox") == "locked", "lane B: Paradox, locked until the tree's offers run out")
+	_check(soon_state == null and lastc.find_child("Tank_" + Progression.BRANCH_SOON, true, false) == null, "no COMING SOON slot while lane B has a tank")
+	var lb_txt := ""
 	for l in lb.find_children("*", "Label", true, false):
-		soon_txt += (l as Label).text + " "
-	_check(soon_txt.contains("COMING SOON") and soon_txt.contains("LOCKED"), "lane B says COMING SOON / LOCKED")
+		lb_txt += (l as Label).text + " "
+	_check(lb_txt.contains("BRANCH B") and lb_txt.contains("PARADOX") and lb_txt.contains("MYTHIC") and not lb_txt.contains("COMING SOON"), "lane B: BRANCH B heading, PARADOX, MYTHIC (%s)" % lb_txt.strip_edges())
+	var lpic := lb.find_child("Group", true, false)
+	var lpics := 0
+	for ch in lpic.get_children():
+		if ch is TextureRect and String(ch.name).begins_with("Pic_") and ch.texture != null:
+			lpics += 1
+	_check(lpics == 1, "lane B has Paradox's card art")
 	_check(states.get("strongarm") == "owned" and states.get("ghost") == "research" and states.get("mirage") == "shop" and states.get("vehement") == "locked", "states: owned / research / shop / locked")
 	var scroll := page.find_child("Line", true, false) as ScrollContainer
 	_check(scroll != null and scroll.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED and scroll.get_h_scroll_bar().max_value > scroll.size.x, "cards scroll sideways (%d px of cards)" % (scroll.get_h_scroll_bar().max_value if scroll else 0))
@@ -271,7 +278,7 @@ func _ready() -> void:
 	var trk: ProgressionPage.Track = page.track()
 	var lrect := lastc.get_global_rect()
 	var srect := (page.find_child("Strip", true, false) as Control).get_global_rect()
-	_check(trk.fork != Vector2.INF and trk.fork.x + srect.position.x < lrect.position.x and trk.soon_lanes().size() == 3, "the track forks before the split card; the COMING SOON lane is drawn (%d paths)" % trk.soon_lanes().size())
+	_check(trk.fork != Vector2.INF and trk.fork.x + srect.position.x < lrect.position.x and trk.soon_lanes().is_empty() and trk.idle_lanes().size() == 3, "the track forks before the split card; lane B drawn plain, nothing dashed (%d / %d paths)" % [trk.idle_lanes().size(), trk.soon_lanes().size()])
 	var goal := trk.distance_at(page.goal_progress())
 	_check(page.is_animating() and trk.fill < goal, "the track fill animates in (%.0f -> %.0f)" % [trk.fill, goal])
 	var t0 := Time.get_ticks_msec()

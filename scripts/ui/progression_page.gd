@@ -9,8 +9,9 @@ extends Control
 ## the page opens. A READY tank pulses with an UNLOCK button: clicking it unlocks it (cinematic,
 ## then the next offer). The row scrolls sideways: drag (touch or mouse) or the wheel.
 ## The last card is the split after the full tree (Daniel, 2026-12-09): two lanes stacked, the
-## track forks into both; the top lane holds the branch tanks that exist (Scatter), the bottom
-## one is a locked COMING SOON slot that never fills.
+## track forks into both; lane A holds Scatter, lane B Paradox (for now, Daniel 2026-12-15; with
+## no tank it is a locked COMING SOON slot whose lane is dashed and never fills). The track fills
+## the lane being researched (or owned); the other lane is drawn plain.
 
 const CYAN := Color(0.3, 0.9, 1.0)
 const GOLD := Color(1.0, 0.84, 0.32)
@@ -90,7 +91,8 @@ func rebuild(keep: bool) -> void:
 	await get_tree().process_frame
 	if not is_inside_tree():
 		return
-	_track.build(_card_rects(), _strip.custom_minimum_size.x, _branch_rects())
+	var bl := _branch_lanes()
+	_track.build(_card_rects(), _strip.custom_minimum_size.x, _branch_rects(), bl[0], bl[1], bl[2])
 	_track.landed = false
 	_anim_from = _track.distance_at(_shown_p)
 	_anim_to = _track.distance_at(_goal_p)
@@ -291,7 +293,27 @@ func _card_rects() -> Array:
 	return out
 
 
-## The split card's two lanes [branch tanks, coming soon], in strip coordinates ([] without one).
+## How the split card's lanes draw: [lane B is the COMING SOON slot, the lane the track fills (0 A,
+## 1 B: B once its tank is the one researched, ready or owned while A's isn't), the other lane's
+## tank is owned (its lane drawn lit)].
+func _branch_lanes() -> Array:
+	if _cards.is_empty():
+		return [true, 0, false]
+	var last := _cards[_cards.size() - 1] as Control
+	if String(last.get_meta("kind", "")) != "branch" or bool(last.get_meta("soon", true)):
+		return [true, 0, false]
+	var keys: Array = last.get_meta("keys", [])
+	var sa := Progression.status(keys[0])
+	var sb := Progression.status(keys[1])
+	var hot := ["research", "ready"]
+	var act := 0
+	if sb in hot or (sb == "owned" and not sa in hot and sa != "owned"):
+		act = 1
+	var other := sb if act == 0 else sa
+	return [false, act, other == "owned"]
+
+
+## The split card's two lanes [lane A, lane B], in strip coordinates ([] without one).
 func _branch_rects() -> Array:
 	if _cards.is_empty():
 		return []
@@ -440,12 +462,17 @@ func _card(i: int, c: Dictionary) -> Control:
 	return p
 
 
-## The split after the full tree: a title strip, then two stacked lanes. Lane A: the branch tanks
-## that exist (a small group shot and a column each, the same states as any card). Lane B: the
+## The split after the full tree: a title strip, then two stacked lanes, one per branch. A lane
+## with a tank (Scatter in A; Paradox in B for now, Daniel 2026-12-15) gets a small group shot and a
+## column per tank with the same states as any card. A branch with no tank yet (c.soon) shows the
 ## COMING SOON slot (a dark silhouette, never unlockable).
 func _branch_card(i: int, c: Dictionary) -> Control:
 	var keys: Array = c.keys
-	var n := keys.size()
+	var soon_b: bool = not (c.get("soon", []) as Array).is_empty() or keys.size() < 2
+	var lanes: Array = [keys.slice(0, 1)] if soon_b else [keys.slice(0, 1), keys.slice(1)]
+	var n := 1
+	for lk in lanes:
+		n = maxi(n, (lk as Array).size())
 	var lane_h := (CARD_H - 34.0 - 22.0) * 0.5
 	var pic_w := 230.0
 	var w := 24.0 + pic_w + 10.0 + n * COL_W + (n - 1) * 8.0
@@ -457,6 +484,7 @@ func _branch_card(i: int, c: Dictionary) -> Control:
 	box.add_theme_constant_override("separation", 22)
 	box.set_meta("kind", "branch")
 	box.set_meta("keys", keys)
+	box.set_meta("soon", soon_b)
 	var title := Label.new()
 	title.name = "SplitTitle"
 	title.text = "THE TREE SPLITS  ·  CHOOSE A BRANCH"
@@ -465,7 +493,17 @@ func _branch_card(i: int, c: Dictionary) -> Control:
 	title.add_theme_color_override("font_color", GOLD)
 	title.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	box.add_child(title)
-	# Lane A.
+	box.add_child(_branch_lane("LaneA", "BRANCH A  ·  AFTER THE LAST OFFER", lanes[0], c, w, lane_h, pic_w))
+	if not soon_b:
+		box.add_child(_branch_lane("LaneB", "BRANCH B  ·  AFTER THE LAST OFFER", lanes[1], c, w, lane_h, pic_w))
+		return box
+	box.add_child(_soon_lane(w, lane_h, pic_w, n))
+	return box
+
+
+## One branch lane with tanks: header, a small group shot, a column per tank.
+func _branch_lane(lane_name: String, header: String, keys: Array, c: Dictionary, w: float, lane_h: float, pic_w: float) -> Control:
+	var n := keys.size()
 	var states: Array = []
 	var owned := 0
 	var any_ready := false
@@ -477,7 +515,7 @@ func _branch_card(i: int, c: Dictionary) -> Control:
 		any_ready = any_ready or st == "ready"
 		current = current or st == "research" or st == "ready" or st == "offer"
 	var a := PanelContainer.new()
-	a.name = "LaneA"
+	a.name = lane_name
 	a.custom_minimum_size = Vector2(w, lane_h)
 	a.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var border := Color(1, 1, 1, 0.22)
@@ -495,13 +533,13 @@ func _branch_card(i: int, c: Dictionary) -> Control:
 	a.add_theme_stylebox_override("panel", ps)
 	if any_ready:
 		_pulse.append([a, "card"])
-	box.add_child(a)
 	var av := VBoxContainer.new()
 	av.add_theme_constant_override("separation", 6)
 	av.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	a.add_child(av)
 	var ah := Label.new()
-	ah.text = "BRANCH A  ·  AFTER THE LAST OFFER"
+	ah.name = "LaneTitle"
+	ah.text = header
 	ah.add_theme_font_size_override("font_size", 14)
 	ah.add_theme_color_override("font_color", READY if any_ready else (CYAN if current else Color(1, 1, 1, 0.75)))
 	av.add_child(ah)
@@ -528,7 +566,12 @@ func _branch_card(i: int, c: Dictionary) -> Control:
 		var col := _column(keys[j], states[j], c, COL_W)
 		col.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		arow.add_child(col)
-	# Lane B: coming soon.
+	return a
+
+
+## The branch with no tank yet: a locked COMING SOON slot (kept for the next time a branch is
+## empty, e.g. once Paradox moves out of lane B).
+func _soon_lane(w: float, lane_h: float, pic_w: float, n: int) -> Control:
 	var b := PanelContainer.new()
 	b.name = "LaneB"
 	b.custom_minimum_size = Vector2(w, lane_h)
@@ -539,7 +582,6 @@ func _branch_card(i: int, c: Dictionary) -> Control:
 	bs.content_margin_top = 8
 	bs.content_margin_bottom = 10
 	b.add_theme_stylebox_override("panel", bs)
-	box.add_child(b)
 	var bv := VBoxContainer.new()
 	bv.add_theme_constant_override("separation", 6)
 	bv.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -615,7 +657,7 @@ func _branch_card(i: int, c: Dictionary) -> Control:
 	si.add_theme_font_size_override("font_size", 13)
 	si.add_theme_color_override("font_color", Color(1, 1, 1, 0.5))
 	sv.add_child(si)
-	return box
+	return b
 
 
 ## The tanks of a card side by side on the stage, bottoms on the floor, the same scale for all
@@ -919,7 +961,9 @@ class Track extends Control:
 	var _segs: Array = [] ## {kind: "line"|"wrap", top: PackedVector2Array, bot, len, card}
 	var _total := 0.0
 	var _rects: Array = []
-	var _soon: Array = [] ## the coming-soon lane's polylines (drawn dim, never filled)
+	var _soon: Array = [] ## the coming-soon lane's polylines (drawn dashed and dim, never filled)
+	var _idle: Array = [] ## the other branch lane's polylines when it holds a tank (drawn plain)
+	var _idle_lit := false
 	var fork := Vector2.INF ## where the track splits (INF: no split card)
 
 	## From `a` along the middle line to the fork, then a smooth S-bend to `to` (a lane's left middle).
@@ -937,10 +981,15 @@ class Track extends Control:
 	func soon_lanes() -> Array:
 		return _soon
 
-	func build(rects: Array, width: float, branch: Array = []) -> void:
+	func idle_lanes() -> Array:
+		return _idle
+
+	func build(rects: Array, width: float, branch: Array = [], b_soon := true, active := 0, idle_lit := false) -> void:
 		_rects = rects
 		_segs.clear()
 		_soon.clear()
+		_idle.clear()
+		_idle_lit = idle_lit
 		_total = 0.0
 		fork = Vector2.INF
 		if rects.is_empty():
@@ -950,21 +999,26 @@ class Track extends Control:
 		for i in rects.size():
 			var r: Rect2 = (rects[i] as Rect2).grow(ProgressionPage.WRAP)
 			if i == rects.size() - 1 and branch.size() == 2:
-				# The split: the line forks a little before the last card; the upper lane runs into
-				# lane A and wraps it (this is the part that fills), the lower lane into lane B
-				# (always dim: that branch is still to come).
+				# The split: the line forks a little before the last card; one lane runs into the
+				# active branch (A, or B once its tank is the one researched) and wraps it (this is
+				# the part that fills); the other lane is drawn plain (lit when its tank is owned),
+				# or dashed and dim when lane B is the COMING SOON slot.
 				var ra: Rect2 = (branch[0] as Rect2).grow(ProgressionPage.WRAP)
 				var rb: Rect2 = (branch[1] as Rect2).grow(ProgressionPage.WRAP)
+				if b_soon:
+					active = 0
+				var ract: Rect2 = ra if active == 0 else rb
+				var ridle: Rect2 = rb if active == 0 else ra
 				var fx := r.position.x - ProgressionPage.GAP * 0.62
 				fork = Vector2(fx, cy)
-				_add(_fork_lane(Vector2(x, cy), fork, Vector2(ra.position.x, ra.get_center().y)), PackedVector2Array(), i)
-				_add(_wrap_branch(ra, ra.get_center().y, -1.0), _wrap_branch(ra, ra.get_center().y, 1.0), i)
-				# Nothing comes after the split yet: the track ends at lane A's right edge (it used to
-				# run on to the strip's edge and off the screen).
-				var lb := _fork_lane(fork, fork, Vector2(rb.position.x, rb.get_center().y))
-				_soon.append(lb)
-				_soon.append(_wrap_branch(rb, rb.get_center().y, -1.0))
-				_soon.append(_wrap_branch(rb, rb.get_center().y, 1.0))
+				_add(_fork_lane(Vector2(x, cy), fork, Vector2(ract.position.x, ract.get_center().y)), PackedVector2Array(), i)
+				_add(_wrap_branch(ract, ract.get_center().y, -1.0), _wrap_branch(ract, ract.get_center().y, 1.0), i)
+				# Nothing comes after the split yet: the track ends at the lanes' right edge (it used
+				# to run on to the strip's edge and off the screen).
+				var other: Array = _soon if b_soon else _idle
+				other.append(_fork_lane(fork, fork, Vector2(ridle.position.x, ridle.get_center().y)))
+				other.append(_wrap_branch(ridle, ridle.get_center().y, -1.0))
+				other.append(_wrap_branch(ridle, ridle.get_center().y, 1.0))
 				ready_glow = Progression.is_ready()
 				ready_card = int(floor(Progression.track_progress())) if ready_glow else -1
 				return
@@ -1059,6 +1113,9 @@ class Track extends Control:
 			draw_polyline(top, dim, W, true)
 			if bot.size() > 0:
 				draw_polyline(bot, dim, W, true)
+		# The other branch lane with a tank: plain (lit when that tank is owned).
+		for lane in _idle:
+			draw_polyline(lane as PackedVector2Array, Color(cyan.r, cyan.g, cyan.b, 0.85) if _idle_lit else dim, W, true)
 		# The coming-soon lane: dashed and dim.
 		for lane in _soon:
 			var pl: PackedVector2Array = lane

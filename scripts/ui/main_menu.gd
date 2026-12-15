@@ -14,6 +14,7 @@ extends Control
 const CYAN := Color(0.3, 0.9, 1.0)
 const PANEL := Color(0.08, 0.11, 0.18, 0.92)
 const TANK_BLURB := {
+	"paradox": "Medium/Temporal (the first Mythic), 1600 HP, 180 damage, 2 s reload, 65 km/h.  Rewind: charges over time and faster with hits. F places a timestamp; F again within 10 s rewinds you to that moment: position, heading, HP and reload all come back. The Power Play is spent either way.  Temporal residue: every rewind leaves an afterimage where you were that soaks up enemy fire for 3 s, then explodes for 500 damage.",
 	"scatter": "Suppressor, 1800 HP, 150 x 5 damage, 3 s reload, 60 km/h. Shotgun main cannon: every shot fires five grouped pellets (150 each, weaker at long range).  Hit the nail on the head: charges over time and with hits. F opens a door in the side of the turret and launches four rockets one after another; they climb into the air and dive onto the enemies you aim at, 500 damage each.  Explosive ammo: pellets that would ricochet explode instead, dealing minor damage to every enemy close by.",
 	"lockdown": "Support/Sniper, 1800 HP, 400 damage, 4 s reload, 55 km/h.  Locked and loaded: land 4 penetrating hits, then F folds out the stabilizer legs and locks you in place for up to 10 s (the turret still turns). Aim time drops to almost nothing and your next shot deals 2.5x damage, always penetrates and goes straight through walls. Firing (or F again) folds the legs back in.  Shoot and move: once the stabilizers are back in, +30% driving speed for 5 s.",
 	"mirage": "Light APC, 1600 HP, 90 damage a round, 15-round chain gun (0.3 s between rounds, 5 s mag reload), 60 km/h.  Holographic Copies: charges over time and faster with hits; F deploys two holograms of you that drive and fire just like you for up to 10 s (500 HP each). To the enemy they look exactly like you, and their hits look real, but they do no damage.  The real me: once both holograms are gone (timed out or shot down), +40% damage and +40% speed for 8 s.",
@@ -1572,7 +1573,7 @@ func _open_offer(unlocked := "") -> void:
 	var branch := false
 	for k in offer:
 		branch = branch or k in Progression.BRANCH
-	if branch:
+	if branch and not Progression.branch_soon().is_empty():
 		# The split after the full tree: the second branch shows as a locked slot (no tank yet).
 		h.text = "THE TREE SPLITS - CHOOSE A BRANCH"
 		sub.text = "You've been through every offer in the tree. Pick the branch to research next.\nThe second branch is still being designed."
@@ -1609,6 +1610,11 @@ func _open_offer(unlocked := "") -> void:
 		lockb.disabled = true
 		lockb.name = "Pick_%s" % Progression.BRANCH_SOON
 		sv.add_child(lockb)
+	elif branch:
+		# The split with a tank in each branch (Scatter in A, Paradox in B for now): pick one,
+		# the other goes to the SHOP like any skipped offer.
+		h.text = "THE TREE SPLITS - CHOOSE A BRANCH"
+		sub.text = "You've been through every offer in the tree. Pick the branch to research next.\nThe other branch's tank goes to the SHOP."
 
 
 func _pick_offer(key: String) -> void:

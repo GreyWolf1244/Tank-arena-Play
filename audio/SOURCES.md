@@ -94,3 +94,7 @@ Banner slams and glitch ticks reuse cannon_heavy.ogg and ui_type_tick.ogg; the s
 
 ## MATCH FOUND banner (2026-12-09)
 - No new sound files. The whoosh as the bar slides in reuses `sfx_jet_flyby.ogg` (synthesised by tools/make_intro_sfx.py, 1.8x, faded out at 0.9 s); the bar slam `mine_stick.ogg` (Kenney CC0 "impactMetal_002", 0.62x with a 0.45x layer under it); the badge landing `clamp_latch.ogg` (Kenney CC0 mix, 1.15x); the letters landing `mine_stick.ogg` (0.85x).
+
+### Paradox (2026-12-15)
+- `paradox_rewind.ogg`: derived from `ghost_decloak.ogg` (Kenney CC0, see above) mixed with an ffmpeg-generated reverse sine chirp. The Rewind snap-back. CC0.
+- Other Paradox sounds reuse existing files (timestamp, afterimage blast).

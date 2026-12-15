@@ -18,8 +18,9 @@ extends Node
 ##   begin              everyone has loaded, go
 ##   s  {...}           snapshot (see _host_snapshot)
 ##                      "ho" lists Mirage holograms: [nid (1000+), owner nid, plate hp, pos, quat,
-##                      turret yaw, gun pitch, speed, firing]; one missing from it is gone (the
-##                      client shatters its copy). Their shells and fake hits ride in "sh" / "h"
+##                      turret yaw, gun pitch, speed, firing, kind]; one missing from it is gone (the
+##                      client shatters its copy). kind 1 = a Paradox afterimage (ParadoxAfterimage,
+##                      still; its blast comes as the "paradox_blast" fx). Their shells and fake hits ride in "sh" / "h"
 ##                      like any tank's (hits carry a fake flag).
 ##   o  {w, sc, kl, st} match over: winner, score, kills, per-tank [nid, kills, zone s]
 ## client -> host (the relay wraps them as {t:"c", from, d}):
@@ -92,6 +93,7 @@ var _clock := 0.0
 var _clock_ok := false
 var _buf := {} ## client: key -> [[host time, pos, quat, a, b], ...]
 var _ab_latch := false
+var _ab_held := false ## your own F last frame (Paradox sends only fresh presses)
 var _det_latch := 0
 var _trail_t := 0.0
 var _hooked := false
@@ -353,7 +355,11 @@ func _physics_process(_delta: float) -> void:
 	else:
 		var me := _me()
 		if me != null and me.intent.ability:
-			_ab_latch = true
+			# Paradox: one press per press (holding F must not place the timestamp and rewind
+			# straight away on the next intent); every other tank keeps the held latch.
+			if me.kit == null or me.kit.id != "paradox" or not _ab_held:
+				_ab_latch = true
+		_ab_held = me != null and me.intent.ability
 
 
 func _lost() -> void:
@@ -581,7 +587,7 @@ func _host_client_msg(pid: int, m: Dictionary) -> void:
 			it.zoom = bool(m.get("z", false))
 			if bool(m.get("ab", false)):
 				_pending_ab[t.net_id] = true
-			if int(m.get("l", -1)) == t.life and t.alive:
+			if int(m.get("l", -1)) == t.life and int(m.get("w", 0)) == t.warp and t.alive:
 				t.net_pos = _v3(m.get("p"))
 				var q = m.get("q")
 				if q is Array and q.size() == 4:
@@ -645,6 +651,16 @@ func track(n: Node3D, kind: String) -> void:
 ## "emp" (EMP Heaven blast), "heal" (Pulse's heal ring), "mine" (sticky mine blast).
 func fx(kind: String, t: Tank, at: Vector3, radius: float) -> void:
 	_fx.append([kind, t.net_id if t != null and is_instance_valid(t) else -1, _r(at.x), _r(at.y), _r(at.z), _r(radius)])
+
+
+## Paradox rewound (host): where it jumped from (`from`) and the pose it jumped back to, so your
+## own tank can jump on your screen and every copy snaps instead of gliding across the map.
+## [kind, nid, from x, y, z, 0, [warp, x, y, z, qx, qy, qz, qw, turret yaw, gun pitch]]
+func rewind_fx(t: Tank, from: Vector3) -> void:
+	var p := t.global_position
+	var q := t.global_basis.get_rotation_quaternion()
+	_fx.append(["paradox_rewind", t.net_id, _r(from.x), _r(from.y), _r(from.z), 0.0,
+		[t.warp, p.x, p.y, p.z, q.x, q.y, q.z, q.w, t.turret.rotation.y, t.gun.rotation.x]])
 
 
 func power_play(t: Tank, id: String) -> void:
@@ -718,8 +734,9 @@ func _host_snapshot() -> void:
 	# Statuses, only for tanks that have one: [nid, flags, clamped, stunned, shock, cloak, emp]
 	# flags: 1 burning, 2 cloaked, 4 Vehement round charged, 8 Mirage The real me, 16 Lockdown
 	# stabilized (deploying or locked), 32 Lockdown Shoot and move, 64 Lockdown legs retracting,
-	# 128 Scatter rocket door open (salvo running, before the pod goes back in).
-	# x[7]: seconds left on the perk flag 8 or 32 stands for.
+	# 128 Scatter rocket door open (salvo running, before the pod goes back in), 256 Paradox
+	# timestamp set.
+	# x[7]: seconds left on the perk flag 8 or 32 stands for, or on the Paradox timestamp (256).
 	var x := []
 	for n in tanks: # untyped: a tank may have been freed
 		if not is_instance_valid(n):
@@ -749,6 +766,9 @@ func _host_snapshot() -> void:
 				rm = k.passive_left
 		if k != null and k.id == "scatter" and k.sc_t >= 0.0 and k.sc_t < AbilityKit.NAIL_CLOSE:
 			fl |= 128
+		if k != null and k.id == "paradox" and k.rw_left > 0.0:
+			fl |= 256
+			rm = k.rw_left
 		if fl != 0 or t.clamped_left > 0.0 or t.stunned_left > 0.0 or t.shock > 0.0 or cl > 0.0 or em > 0.0:
 			x.append([t.net_id, fl, _r(t.clamped_left), _r(t.stunned_left), _r(t.shock), _r(cl), _r(em), _r(rm)])
 	# Mirage holograms: [nid, owner nid, plate hp, pos, quat, turret, gun, speed, firing].
@@ -762,7 +782,8 @@ func _host_snapshot() -> void:
 		var hq: Quaternion = h.global_basis.get_rotation_quaternion()
 		var own: int = h.source.net_id if (h.source != null and is_instance_valid(h.source)) else -1
 		ho.append([nid, own, h.hp, _r(hp3.x), _r(hp3.y), _r(hp3.z), _r3(hq.x), _r3(hq.y), _r3(hq.z), _r3(hq.w),
-			_r3(h.turret.rotation.y), _r3(h.gun.rotation.x), _r(h.current_speed), 1 if h.intent.fire else 0])
+			_r3(h.turret.rotation.y), _r3(h.gun.rotation.x), _r(h.current_speed), 1 if h.intent.fire else 0,
+			ParadoxAfterimage.NET_KIND if h is ParadoxAfterimage else 0])
 	var e := []
 	for eid in _ents.keys():
 		var n = _ents[eid][0]
@@ -825,7 +846,7 @@ func _client_send() -> void:
 	var it := me.intent
 	var p := me.global_position
 	var q := me.global_basis.get_rotation_quaternion()
-	var m := {"t": "i", "l": me.life, "th": _r3(it.throttle), "sr": _r3(it.steer),
+	var m := {"t": "i", "l": me.life, "w": me.warp, "th": _r3(it.throttle), "sr": _r3(it.steer),
 		"a": [_r(it.aim_point.x), _r(it.aim_point.y), _r(it.aim_point.z)], "ha": it.has_aim, "f": it.fire, "z": it.zoom,
 		"ab": _ab_latch, "p": [_r(p.x), _r(p.y), _r(p.z)], "q": [_r3(q.x), _r3(q.y), _r3(q.z), _r3(q.w)], "sp": _r(me.current_speed)}
 	_ab_latch = false
@@ -995,6 +1016,8 @@ func _client_status(list: Array) -> void:
 			t.kit.passive_left = float(x[7]) if ((int(x[1]) & 8) != 0 and x.size() > 7) else 0.0
 		if t.kit != null and t.kit.id == "scatter":
 			t.kit.sc_net_state((int(x[1]) & 128) != 0)
+		if t.kit != null and t.kit.id == "paradox":
+			t.kit.rw_net_state((int(x[1]) & 256) != 0, float(x[7]) if x.size() > 7 else 0.0)
 		if t.kit != null and t.kit.id == "lockdown":
 			t.kit.ld_net_state((int(x[1]) & 16) != 0, (int(x[1]) & 64) != 0)
 			if t.net_id != my_nid:
@@ -1006,6 +1029,8 @@ func _client_status(list: Array) -> void:
 				t.kit.passive_left = 0.0
 			if t.kit != null and t.kit.id == "scatter":
 				t.kit.sc_net_state(false)
+			if t.kit != null and t.kit.id == "paradox":
+				t.kit.rw_net_state(false, 0.0)
 			if t.kit != null and t.kit.id == "lockdown":
 				t.kit.ld_net_state(false, false)
 				if t.net_id != my_nid:
@@ -1061,7 +1086,11 @@ func _client_holos(ht: float, list: Array) -> void:
 			var owner := _tank(e[1])
 			if owner == null or main == null:
 				continue
-			var nh := MirageHologram.make(owner, 1.0, Transform3D(Basis(quat), pos))
+			var nh: MirageHologram = null
+			if e.size() > 14 and int(e[14]) == ParadoxAfterimage.NET_KIND:
+				nh = ParadoxAfterimage.make_from(owner, Transform3D(Basis(quat), pos))
+			else:
+				nh = MirageHologram.make(owner, 1.0, Transform3D(Basis(quat), pos))
 			nh.net_mode = Tank.NetMode.PUPPET
 			nh.net_id = nid
 			nh.start_hp = int(e[2])
@@ -1105,6 +1134,43 @@ func _client_fx(f: Array) -> void:
 		"scatter_blast":
 			if main != null and main.arena != null:
 				PowerPlayFx.scatter_blast(main.arena, at, float(f[5]))
+		"paradox_blast":
+			if main != null and main.arena != null:
+				PowerPlayFx.paradox_blast(main.arena, at, float(f[5]))
+		"paradox_stamp":
+			if t != null and t.kit != null:
+				PowerPlayFx.paradox_stamp(t)
+				if t.net_id == my_nid:
+					t.kit._rw_show_marker(t.global_transform)
+		"paradox_rewind":
+			if t != null and f.size() > 6:
+				_client_rewind(t, at, f[6])
+
+
+## Paradox rewound on the host: your own tank jumps here (and takes the new warp count, so the
+## host listens to it again); anyone else's copy snaps to the stamp. Everyone gets the trail.
+func _client_rewind(t: Tank, from: Vector3, x) -> void:
+	if not (x is Array) or x.size() < 10:
+		return
+	var to := Transform3D(Basis(Quaternion(float(x[4]), float(x[5]), float(x[6]), float(x[7])).normalized()), Vector3(float(x[1]), float(x[2]), float(x[3])))
+	var old := Transform3D(t.global_basis, from)
+	if t.net_mode == Tank.NetMode.LOCAL:
+		t.warp = int(x[0])
+		t.global_transform = to
+		t._yaw = to.basis.get_euler().y
+		t._up = to.basis.y
+		t.velocity = Vector3.ZERO
+		t.current_speed = 0.0
+		t.turret.rotation.y = float(x[8])
+		t.gun.rotation.x = float(x[9])
+		if t.kit != null:
+			t.kit._rw_hide_marker()
+	elif t.net_mode == Tank.NetMode.PUPPET:
+		_buf.erase("t%d" % t.net_id)
+		t.global_transform = to
+		t.turret.rotation.y = float(x[8])
+		t.gun.rotation.x = float(x[9])
+	PowerPlayFx.paradox_rewind(t, old, to)
 
 
 func _client_pp(pp: Array) -> void:

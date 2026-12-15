@@ -12,7 +12,8 @@ extends RefCounted
 ##    (tanks with an owned parent and their extra prereqs met, not owned, not in the shop),
 ##    children of the tank just unlocked first. The one picked becomes the research target,
 ##    the others go to the SHOP, where they cost GSL Credits (more than researching).
-##  - When the tree's regular offers run out, the branch (Scatter) is offered (see BRANCH).
+##  - When the tree's regular offers run out, the branch tanks (Scatter, Paradox) are offered
+##    together, one per branch (see BRANCH).
 ##  - No target and nothing left to offer (all owned, Scatter included, or the rest are in the
 ##    shop): XP turns into credits at XP_TO_CREDITS.
 ##
@@ -36,7 +37,7 @@ const TREE := {
 	"mirage": ["ripoff", "relentless_tank"],
 	"duo": ["lockdown", "relentless_tank"],
 	"vehement": [], "lockdown": [], "relentless_tank": [], "enforcer": [], "ripoff": [],
-	"scatter": [],
+	"scatter": [], "paradox": [],
 }
 ## Extra tanks that must be owned before a tank can be offered (Daniel's example: Vehement).
 const REQUIRES := {"vehement": ["hamr-9", "commander"]}
@@ -48,12 +49,19 @@ const REQUIRES := {"vehement": ["hamr-9", "commander"]}
 ## every tree tank is owned or was skipped into the shop (or can't be offered any more), with none
 ## pending as an offer or the research target. Shop tanks don't have to be bought first. Cost and price follow its tier like every other tank
 ## (Scatter is Legendary: 7000 XP / 14000 credits; Hark's pick).
-const BRANCH := ["scatter"]
+## BRANCH[0] fills lane A of the split card, BRANCH[1] lane B; with only one tank here lane B is
+## the locked COMING SOON slot (BRANCH_SOON).
+## Paradox sits in lane B TEMPORARILY (Daniel, 2026-12-15): it gets bumped out once Daniel designs
+## a new Legendary for that slot (a Mythic shouldn't sit next to Scatter long-term). To swap: put
+## the new tank's key in place of "paradox" here (or drop "paradox" to bring COMING SOON back),
+## and give Paradox its new home (TREE / a new branch). Nothing else keys off Paradox being here.
+const BRANCH := ["scatter", "paradox"]
 const BRANCH_SOON := "coming_soon"
 
 ## Research cost in XP and shop price in credits, by tier (Hark's picks).
-const XP_COST := {"rare": 800, "epic": 3000, "legendary": 7000, "mythic": 12000}
-const SHOP_PRICE := {"rare": 1600, "epic": 6000, "legendary": 14000, "mythic": 24000}
+## Mythic (Paradox, the first): 10000 XP / 20000 credits (Hark's picks, 2026-12-15).
+const XP_COST := {"rare": 800, "epic": 3000, "legendary": 7000, "mythic": 10000}
+const SHOP_PRICE := {"rare": 1600, "epic": 6000, "legendary": 14000, "mythic": 20000}
 const XP_TO_CREDITS := 0.5
 
 ## GSL XP per match (same events as Credits).
@@ -82,6 +90,7 @@ const BLURB := {
 	"enforcer": "Medium. Tread clamp and electric shells that stun.",
 	"ripoff": "Minigun light. Steers a 1000-damage missile.",
 	"scatter": "Shotgun suppressor. Five pellets a shot, four diving rockets.",
+	"paradox": "Mythic medium. Rewinds to a timestamp and leaves an exploding afterimage.",
 }
 
 ## Tanks unlocked since the garage last showed them (toast + offer popup).
@@ -128,6 +137,11 @@ static func tree_exhausted(st: Dictionary = {}) -> bool:
 
 
 ## True when every tank of the tree before the split is owned.
+## The branches still to come (shown as COMING SOON): lane B while BRANCH has a single tank.
+static func branch_soon() -> Array:
+	return [BRANCH_SOON] if BRANCH.size() < 2 else []
+
+
 static func tree_complete(st: Dictionary = {}) -> bool:
 	if st.is_empty():
 		st = _load()
@@ -642,7 +656,7 @@ static func cards() -> Array:
 		i += 3
 	# The split after the full tree: one card with a lane per branch (the page draws the track
 	# forking into them). keys = the branch tanks that exist; soon = branches still to come.
-	out.append({"kind": "branch", "after": "", "keys": BRANCH.duplicate(), "soon": [BRANCH_SOON]})
+	out.append({"kind": "branch", "after": "", "keys": BRANCH.duplicate(), "soon": branch_soon()})
 	return out
 
 

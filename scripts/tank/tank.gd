@@ -151,6 +151,9 @@ var net_pos := Vector3.ZERO
 var net_quat := Quaternion.IDENTITY
 var net_speed := 0.0
 var net_has := false
+## Counts Paradox rewinds (host: REMOTE tank jumped back; its driver's reports from before the
+## jump are ignored until they carry the same count, like `life` for respawns).
+var warp := 0
 
 
 func _ready() -> void:
@@ -1067,6 +1070,8 @@ func _build() -> void:
 				mats = LockdownModel.build(self, visual, tvis, gvis)
 			"scatter":
 				mats = ScatterModel.build(self, visual, tvis, gvis)
+			"paradox":
+				mats = ParadoxModel.build(self, visual, tvis, gvis)
 		_body_mat = mats.body
 		_trim_mat = mats.trim
 		_accent_mat = mats.accent

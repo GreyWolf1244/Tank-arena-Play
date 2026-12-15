@@ -31,6 +31,7 @@ const COLORS := {
 	"mirage": Color(0.3, 0.75, 1.0),
 	"lockdown": Color(1.0, 0.32, 0.2),
 	"scatter": Color(1.0, 0.72, 0.12),
+	"paradox": Color(0.55, 0.38, 1.0),
 }
 
 static var _ring_mesh: TorusMesh
@@ -529,4 +530,183 @@ class Flare extends Node3D:
 				_ball.visible = false
 				_glow.visible = false
 		elif _t > BURN + _trail.lifetime + 0.2:
+			queue_free()
+
+
+# ---------------------------------------------------------------- Paradox: Rewind
+
+const PARADOX_CYAN := Color(0.3, 0.92, 1.0)
+const PARADOX_PURPLE := Color(0.58, 0.36, 1.0)
+
+
+## A see-through copy of tank `t` as it looks now (turret and gun pose included), placed at
+## `xform`: every merged visual mesh again with one additive material in `col`. For the timestamp
+## ghost and the rewind trail. Returns the node (added to `parent`) and its material in meta "mat".
+static func ghost_copy(parent: Node, t: Tank, xform: Transform3D, col: Color, alpha: float) -> Node3D:
+	var root := Node3D.new()
+	root.name = "ParadoxGhost"
+	var mat := _add_mat(col, alpha, false) # plain alpha: additive copies stacked up to white
+	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_ALWAYS
+	var inv := t.global_transform.affine_inverse()
+	for mi in t._visual_meshes:
+		if not is_instance_valid(mi) or not mi.is_visible_in_tree():
+			continue
+		var c := MeshInstance3D.new()
+		c.mesh = mi.mesh
+		c.material_override = mat
+		c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		c.transform = inv * mi.global_transform
+		root.add_child(c)
+	parent.add_child(root)
+	root.global_transform = xform
+	root.set_meta("mat", mat)
+	return root
+
+
+## The timestamp going down: a cyan clock ring snaps out on the ground, a soft flash and a tick.
+static func paradox_stamp(t: Tank) -> void:
+	if t == null or not t.is_inside_tree():
+		return
+	var parent := t.get_parent()
+	_ring(parent, t.global_position + Vector3(0, 0.2, 0), PARADOX_CYAN, 9.0, 0.6)
+	Effects.flash(parent, t.get_center() + Vector3(0, 0.6, 0), Color(PARADOX_CYAN.r, PARADOX_CYAN.g, PARADOX_CYAN.b, 0.6), 4.0, 0.3)
+	Sfx.play_at(parent, Sfx.CLAMP_LATCH, t.get_center(), -4.0 if not t.is_player else 0.0, 1.6, 12.0, 120.0)
+	Sfx.play_at(parent, Sfx.PARADOX_REWIND, t.get_center(), -10.0, 2.2, 10.0, 90.0)
+
+
+## The rewind itself (everyone sees it): a trail of purple-to-cyan ghost copies strung from where
+## Paradox was (`from`) back to the timestamp (`to`), fading from the old end first, a flash and a
+## ring at both ends, and the rewind sound (a reversed whoosh with a tape-rewind warble).
+static func paradox_rewind(t: Tank, from: Transform3D, to: Transform3D) -> void:
+	if t == null or not t.is_inside_tree():
+		return
+	var parent := t.get_parent()
+	var n := 6
+	for i in n:
+		var k := float(i) / float(n - 1)
+		var xf := from.interpolate_with(to, k)
+		var col := PARADOX_PURPLE.lerp(PARADOX_CYAN, k)
+		var g := ghost_copy(parent, t, xf, col, lerpf(0.34, 0.2, k))
+		var mat: StandardMaterial3D = g.get_meta("mat")
+		var tw := g.create_tween()
+		tw.tween_interval(0.05 + k * 0.25)
+		tw.tween_property(mat, "albedo_color:a", 0.0, 0.35)
+		tw.tween_callback(g.queue_free)
+	for e: Array in [[from.origin, PARADOX_PURPLE], [to.origin, PARADOX_CYAN]]:
+		var at: Vector3 = e[0]
+		var col: Color = e[1]
+		Effects.flash(parent, at + Vector3(0, 1.4, 0), Color(col.r, col.g, col.b, 0.6), 5.0, 0.3)
+		_ring(parent, at + Vector3(0, 0.2, 0), col, 10.0, 0.55)
+	_sparks(parent, to.origin + Vector3(0, 1.4, 0), PARADOX_CYAN)
+	Sfx.play_at(parent, Sfx.PARADOX_REWIND, to.origin, 3.0 if t.is_player else 1.0, 1.0, 20.0, 240.0)
+	Sfx.play_at(parent, Sfx.GHOST_DECLOAK, from.origin, -3.0, 0.7, 14.0, 160.0)
+
+
+## Temporal residue going off: the afterimage folds in on itself for a blink, then a purple-cyan
+## burst, two ground rings out to the blast radius, sparks and a heavy whump.
+static func paradox_blast(parent: Node, at: Vector3, radius: float) -> void:
+	if parent == null or not parent.is_inside_tree():
+		return
+	if Net.is_host():
+		Net.fx("paradox_blast", null, at, radius)
+	Effects.flash(parent, at, Color(PARADOX_PURPLE.r, PARADOX_PURPLE.g, PARADOX_PURPLE.b, 0.85), radius * 1.3, 0.45)
+	Effects.flash(parent, at, Color(0.85, 0.97, 1.0), radius * 0.6, 0.18)
+	var ground := Vector3(at.x, at.y - 1.0, at.z)
+	_ring(parent, ground + Vector3(0, 0.15, 0), PARADOX_PURPLE, radius, 0.55)
+	_ring(parent, ground + Vector3(0, 0.25, 0), PARADOX_CYAN, radius * 0.6, 0.4)
+	_sparks(parent, at, PARADOX_CYAN)
+	_sparks(parent, at, PARADOX_PURPLE)
+	# A bright shell that bursts out to the radius and fades.
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 1.0
+	sm.height = 2.0
+	sm.radial_segments = 20
+	sm.rings = 10
+	mi.mesh = sm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := _add_mat(PARADOX_PURPLE.lerp(PARADOX_CYAN, 0.35), 0.6)
+	mi.material_override = mat
+	parent.add_child(mi)
+	mi.global_position = at
+	mi.scale = Vector3.ONE * 0.5
+	var tw := mi.create_tween().set_parallel(true)
+	tw.tween_property(mi, "scale", Vector3.ONE * radius, 0.4).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(mat, "albedo_color:a", 0.0, 0.45).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(mi.queue_free)
+	Sfx.play_at(parent, Sfx.EMP_BLAST, at, 3.0, 1.35, 26.0, 320.0)
+	Sfx.play_at(parent, Sfx.EXPLOSION, at, 4.0, 0.75, 26.0, 360.0)
+	Events.explosion.emit(at, 0.8)
+
+
+## The owner's own marker at the timestamp (only the Paradox's driver sees it): a faint cyan
+## ghost of the tank as it was, a slowly turning clock ring on the ground with 12 ticks and a
+## thin light beam. It flickers in the last 2 s before the timestamp runs out.
+class TimestampMarker extends Node3D:
+	var left := 10.0
+	var _mat: StandardMaterial3D
+	var _ring: Node3D
+	var _t := 0.0
+
+	static func make(t: Tank, life: float) -> TimestampMarker:
+		var mk := TimestampMarker.new()
+		mk.name = "TimestampMarker"
+		mk.left = life
+		t.get_parent().add_child(mk)
+		mk.global_transform = Transform3D(Basis.IDENTITY, t.global_position)
+		var g := PowerPlayFx.ghost_copy(mk, t, t.global_transform, PowerPlayFx.PARADOX_CYAN, 0.22)
+		mk._mat = g.get_meta("mat")
+		mk._ring = Node3D.new()
+		mk.add_child(mk._ring)
+		var rm := PowerPlayFx._add_mat(PowerPlayFx.PARADOX_CYAN, 0.55)
+		var tor := TorusMesh.new()
+		tor.inner_radius = 3.6
+		tor.outer_radius = 3.75
+		tor.rings = 48
+		tor.ring_segments = 4
+		var r := MeshInstance3D.new()
+		r.mesh = tor
+		r.material_override = rm
+		r.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		r.scale = Vector3(1, 0.2, 1)
+		mk._ring.add_child(r)
+		mk._ring.position = Vector3(0, 0.15, 0)
+		for i in 12:
+			var a := TAU * i / 12.0
+			var b := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = Vector3(0.12, 0.04, 0.5 if i % 3 == 0 else 0.3)
+			b.mesh = bm
+			b.material_override = rm
+			b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			b.position = Vector3(sin(a) * 3.3, 0.0, cos(a) * 3.3)
+			b.rotation.y = a
+			mk._ring.add_child(b)
+		var beam := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.04
+		cm.bottom_radius = 0.12
+		cm.height = 9.0
+		cm.radial_segments = 8
+		cm.rings = 1
+		cm.cap_top = false
+		cm.cap_bottom = false
+		beam.mesh = cm
+		beam.material_override = PowerPlayFx._add_mat(PowerPlayFx.PARADOX_CYAN, 0.3)
+		beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		beam.position = Vector3(0, 4.5, 0)
+		mk.add_child(beam)
+		return mk
+
+	func _process(delta: float) -> void:
+		_t += delta
+		left -= delta
+		if _ring != null:
+			_ring.rotation.y = -_t * 0.6
+		var a := 0.22
+		if left < 2.0 and fmod(_t * 6.0, 1.0) < 0.4:
+			a = 0.07
+		if _mat != null:
+			_mat.albedo_color.a = a
+		if left <= -0.5:
 			queue_free()

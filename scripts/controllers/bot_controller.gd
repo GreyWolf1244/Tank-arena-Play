@@ -111,6 +111,8 @@ func _ready() -> void:
 		"suppressor":
 			_preferred_range = 26.0 # shotgun: full damage inside 35 m (Hark's pick)
 			_angle_offset = deg_to_rad(20.0)
+		"medium/temporal":
+			_preferred_range = 42.0 # Paradox: a medium gun fight (Hark's pick)
 		_:
 			_preferred_range = 45.0
 	_angle_offset *= 1.0 if _rng.randf() < 0.5 else -1.0
@@ -172,6 +174,32 @@ func _physics_process(delta: float) -> void:
 	it.ability = tank.kit != null and tank.kit.is_ready() and _want_ability()
 	if tank.kit != null and tank.kit.id == "lockdown":
 		_lockdown_tick(delta)
+	if tank.kit != null and tank.kit.id == "paradox":
+		_paradox_tick(delta)
+
+
+var _rw_press_cd := 0.0
+var paradox_rewinds := 0 ## rewinds this bot chose (bot_sim stats)
+
+
+## Paradox with a timestamp set (Hark's picks): rewind (one fresh press) when it has got badly
+## hurt since the stamp (HP under 40% and the stamp would give back at least 25% of max HP), or
+## in the last second of the window when the stamp gives back at least 15% (the residue still
+## goes off where it was). Otherwise the timestamp just runs out.
+func _paradox_tick(delta: float) -> void:
+	var k := tank.kit
+	_rw_press_cd = maxf(_rw_press_cd - delta, 0.0)
+	if k.rw_left <= 0.0 or k.rw_stamp.is_empty() or _rw_press_cd > 0.0:
+		return
+	if AbilityKit.REWIND_WINDOW - k.rw_left < AbilityKit.REWIND_MIN + 0.1:
+		return
+	var mx := float(tank.data.max_hp)
+	var gain := float(int(k.rw_stamp.hp) - tank.hp) / mx
+	var hp_frac := float(tank.hp) / mx
+	if (hp_frac < 0.4 and gain >= 0.25) or (k.rw_left < 1.0 and gain >= 0.15):
+		tank.intent.ability = true # this frame only: a fresh press
+		_rw_press_cd = 0.5
+		paradox_rewinds += 1
 
 
 ## Lockdown on its legs (Hark's picks): sit still, aim at the enemy it's fighting (seen or
@@ -787,6 +815,12 @@ func _want_ability() -> bool:
 				return false
 			var fd := tank.global_position.distance_to(f.global_position)
 			return fd >= LOCK_MIN_RANGE and fd <= 200.0 and tank.reload_left < 1.0 and hp_frac > 0.3
+		"paradox":
+			# Rewind (Hark's pick): set the timestamp while healthy and a fight is on or close
+			# (a target, or an enemy we remember), so there's a good state to come back to.
+			if hp_frac < 0.7:
+				return false
+			return (target != null and d < 160.0) or (foe != null and is_instance_valid(foe) and foe.alive)
 		"scatter":
 			# Hit the nail on the head (Hark's pick): the rockets dive over cover, so fire when
 			# there's an enemy we're fighting (seen or remembered) within rocket range, or two or
