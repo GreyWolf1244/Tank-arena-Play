@@ -2,7 +2,7 @@ class_name Sfx
 extends RefCounted
 ## One-shot positional sounds (cannon shots, drone bursts, explosions) and the looping
 ## engine sound each tank carries. Files and their sources are listed in audio/SOURCES.md.
-## Everything is AudioStreamPlayer3D on the SFX bus, so you hear where a shot came from.
+## Everything is AudioStreamPlayer3D on the Master bus, so you hear where a shot came from.
 
 const CANNON := preload("res://audio/cannon_heavy.ogg")
 const CANNON_LIGHT := preload("res://audio/cannon_light.ogg")
@@ -35,12 +35,31 @@ const HIT_SILENT_SOURCES := ["guided", "explosive", "mine", "residue", "rocket"]
 static var _hit_last := {} ## shooter id -> msec of its last hit sound (rapid-fire throttle)
 
 const MAX_VOICES := 24 ## web audio gets crackly with too many players at once
-static var _voices := 0
+## Live one-shot players, oldest first. A counter used to track this, but a player freed with
+## its parent (match reset, a cinematic ending) never sent `finished`, so the count leaked
+## until every new shot was dropped (Daniel, 2026-12-15: gunshots going silent mid-match).
+## Now dead players are pruned on every call, and when all voices are busy the oldest one is
+## cut so the newest shot always plays.
+static var _live: Array = []
+
+
+static func _prune() -> void:
+	var keep: Array = []
+	for p in _live:
+		if is_instance_valid(p) and p.is_inside_tree() and p.playing:
+			keep.append(p)
+	_live = keep
 
 
 static func play_at(parent: Node, stream: AudioStream, pos: Vector3, volume_db := 0.0, pitch := 1.0, unit_size := 18.0, max_dist := 260.0) -> void:
-	if parent == null or not parent.is_inside_tree() or _voices >= MAX_VOICES or DisplayServer.get_name() == "headless":
+	if parent == null or not parent.is_inside_tree() or stream == null or DisplayServer.get_name() == "headless":
 		return
+	_prune()
+	while _live.size() >= MAX_VOICES:
+		var old = _live.pop_front()
+		if is_instance_valid(old):
+			old.stop()
+			old.queue_free()
 	var p := AudioStreamPlayer3D.new()
 	p.stream = stream
 	p.volume_db = volume_db
@@ -51,12 +70,9 @@ static func play_at(parent: Node, stream: AudioStream, pos: Vector3, volume_db :
 	p.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
 	parent.add_child(p)
 	p.global_position = pos
-	_voices += 1
-	p.finished.connect(func() -> void:
-		_voices -= 1
-		p.queue_free())
+	_live.append(p)
+	p.finished.connect(p.queue_free)
 	p.play()
-
 
 ## Armour hit sounds (Daniel's picks, 2026-12-15): a metal thunk for a blocked shell (two
 ## takes, picked at random), a steel hammer impact for a penetration, a ringing ricochet.
