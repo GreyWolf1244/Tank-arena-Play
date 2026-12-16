@@ -27,6 +27,12 @@ const GHOST_CLOAK := preload("res://audio/ghost_cloak.ogg")
 const GHOST_DECLOAK := preload("res://audio/ghost_decloak.ogg")
 const EMP_BLAST := preload("res://audio/emp_blast.ogg")
 const PARADOX_REWIND := preload("res://audio/paradox_rewind.ogg")
+const HIT_BLOCKED := [preload("res://audio/hit_blocked_1.ogg"), preload("res://audio/hit_blocked_2.ogg")]
+const HIT_PEN := preload("res://audio/hit_pen.ogg")
+const HIT_RICOCHET := preload("res://audio/hit_ricochet.ogg")
+## Sources with their own blast sound: no armour hit sound on top.
+const HIT_SILENT_SOURCES := ["guided", "explosive", "mine", "residue", "rocket"]
+static var _hit_last := {} ## shooter id -> msec of its last hit sound (rapid-fire throttle)
 
 const MAX_VOICES := 24 ## web audio gets crackly with too many players at once
 static var _voices := 0
@@ -50,6 +56,39 @@ static func play_at(parent: Node, stream: AudioStream, pos: Vector3, volume_db :
 		_voices -= 1
 		p.queue_free())
 	p.play()
+
+
+## Armour hit sounds (Daniel's picks, 2026-12-15): a metal thunk for a blocked shell (two
+## takes, picked at random), a steel hammer impact for a penetration, a ringing ricochet.
+## Rapid-fire guns (reload under 0.5 s, or the nail/drone/aps/RWS rounds) play quieter and
+## at most every 0.12 s per shooter so a minigun doesn't machine-gun the mix.
+static func play_hit(parent: Node, info: Dictionary) -> void:
+	var res: int = info.get("result", -1)
+	if res < 0 or info.get("target") == null:
+		return
+	var src: String = info.get("source", "")
+	if src in HIT_SILENT_SOURCES or info.get("exploded", false):
+		return
+	var shooter = info.get("shooter")
+	var rapid := src != ""
+	if is_instance_valid(shooter) and shooter.get("data") != null and src == "":
+		rapid = shooter.data.reload_time < 0.5
+	var now := Time.get_ticks_msec()
+	if rapid:
+		var key: int = shooter.get_instance_id() if is_instance_valid(shooter) else 0
+		if now - int(_hit_last.get(key, -100000)) < 120:
+			return
+		_hit_last[key] = now
+	var vol := -7.0 if rapid else 0.0
+	var pitch := 1.15 if rapid else 1.0
+	var pos: Vector3 = info.position
+	match res:
+		ArmorMath.Result.PENETRATION:
+			play_at(parent, HIT_PEN, pos, vol + 1.0, pitch, 20.0)
+		ArmorMath.Result.RICOCHET:
+			play_at(parent, HIT_RICOCHET, pos, vol - 1.0, pitch, 20.0)
+		ArmorMath.Result.NO_PENETRATION:
+			play_at(parent, HIT_BLOCKED.pick_random(), pos, vol, pitch, 20.0)
 
 
 ## The engine loop for one tank: pitch and volume follow how fast it goes and how hard it's

@@ -98,3 +98,10 @@ Banner slams and glitch ticks reuse cannon_heavy.ogg and ui_type_tick.ogg; the s
 ### Paradox (2026-12-15)
 - `paradox_rewind.ogg`: derived from `ghost_decloak.ogg` (Kenney CC0, see above) mixed with an ffmpeg-generated reverse sine chirp. The Rewind snap-back. CC0.
 - Other Paradox sounds reuse existing files (timestamp, afterimage blast).
+
+### Armour hit sounds (Daniel's picks, 2026-12-15)
+All trimmed, faded, mono, -14 LUFS with ffmpeg. Played by `Sfx.play_hit` on every shell hit on a tank.
+- `hit_blocked_1.ogg`: [Hitting big metal container by AudioPapkin](https://pixabay.com/sound-effects/film-special-effects-hitting-big-metal-container-361821/). Blocked shell (random with take 2). Pixabay Content License.
+- `hit_blocked_2.ogg`: "impactPlate_heavy_000" from Kenney's Impact Sounds pack (https://kenney.nl/assets/impact-sounds). Blocked shell. CC0.
+- `hit_pen.ogg`: [Hammer Steel Impact by Universfield](https://pixabay.com/sound-effects/film-special-effects-hammer-steel-impact-454390/). Penetrating hit. Pixabay Content License.
+- `hit_ricochet.ogg`: [bullet ricochet on a metal surface 1 by Kebabus16](https://pixabay.com/sound-effects/film-special-effects-bullet-ricochet-on-a-metal-surface-1-432479/). Ricochet. Pixabay Content License.

@@ -366,6 +366,8 @@ func back_to_menu() -> void:
 
 ## Floating combat text for hits the player lands or takes.
 func _on_shell_hit(info: Dictionary) -> void:
+	if info.target != null:
+		Sfx.play_hit(arena, info)
 	if info.target == null or has_node("Intro"):
 		return
 	if info.shooter != player and info.target != player:
