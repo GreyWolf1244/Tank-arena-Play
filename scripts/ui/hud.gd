@@ -28,6 +28,12 @@ var _gun_normal := Vector3.UP
 var _callout := ""
 var _callout_color := Color.WHITE
 var _callout_time := 0.0
+## Incoming-hit icon at the bottom centre (Daniel, 2026-12-15): cracked shield = penetrated,
+## shining shield = armour blocked it, arrow off a plate = ricochet. Newest hit replaces it.
+const HIT_ICON_TIME := 1.1
+var _hit_icon := -1 ## ArmorMath.Result of the last hit taken, -1 = none
+var _hit_icon_time := 0.0
+var _hit_icon_dmg := 0
 var _hit_flash := 0.0
 var _heal_flash := {} ## tank id -> engine-clock second it was last healed (green plate flash)
 var _respawn_at := 0.0
@@ -51,6 +57,7 @@ func reset_state() -> void:
 	_hit_flash = 0.0
 	_callout = ""
 	_callout_time = 0.0
+	_hit_icon_time = 0.0
 	_respawn_at = 0.0
 	_fake_hit = [0, -9.0]
 
@@ -72,6 +79,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_callout_time = maxf(_callout_time - delta, 0.0)
+	_hit_icon_time = maxf(_hit_icon_time - delta, 0.0)
 	_hit_flash = maxf(_hit_flash - delta * 2.5, 0.0)
 	if tank:
 		_gun_point = _trace_gun()
@@ -116,10 +124,10 @@ func _on_shell_hit(info: Dictionary) -> void:
 			_hit_flash = 1.0
 			if info.get("fake", false):
 				_fake_hit = [int(info.damage), Time.get_ticks_msec() / 1000.0]
-		elif info.result == ArmorMath.Result.RICOCHET:
-			_set_callout("ARMOR HELD - RICOCHET", CYAN)
-		elif info.result == ArmorMath.Result.NO_PENETRATION:
-			_set_callout("ARMOR HELD", CYAN)
+		if info.result in [ArmorMath.Result.PENETRATION, ArmorMath.Result.RICOCHET, ArmorMath.Result.NO_PENETRATION]:
+			_hit_icon = info.result
+			_hit_icon_time = HIT_ICON_TIME
+			_hit_icon_dmg = int(info.get("damage", 0))
 
 
 func _on_tank_destroyed(t: Node, killer: Node) -> void:
@@ -171,6 +179,9 @@ func _on_draw() -> void:
 		var c := _callout_color
 		c.a = clampf(_callout_time / 0.5, 0.0, 1.0)
 		_text_centered(Vector2(center.x, center.y + 90), _callout, 26, c)
+
+	if _hit_icon_time > 0.0 and tank.alive:
+		_draw_hit_icon(Vector2(center.x, size.y - 175))
 
 	if not tank.alive:
 		var left := maxf(_respawn_at - Time.get_ticks_msec() / 1000.0, 0.0)
@@ -828,3 +839,120 @@ func _text(pos: Vector2, text: String, font_size: int, col: Color) -> void:
 func _text_centered(pos: Vector2, text: String, font_size: int, col: Color) -> void:
 	var w := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	_text(pos - Vector2(w * 0.5, 0), text, font_size, col)
+
+
+## The incoming-hit icon. Drawn in code (no textures) so it stays crisp at any size.
+## Pops in a little oversized, holds, then fades over its last 0.35 s.
+func _draw_hit_icon(c: Vector2) -> void:
+	var age := HIT_ICON_TIME - _hit_icon_time
+	var pop := 1.0 + 0.4 * clampf(1.0 - age / 0.14, 0.0, 1.0)
+	var a := clampf(_hit_icon_time / 0.35, 0.0, 1.0)
+	var r := 40.0 * pop
+	match _hit_icon:
+		ArmorMath.Result.PENETRATION:
+			_draw_cracked_shield(c, r, age, a)
+		ArmorMath.Result.NO_PENETRATION:
+			_draw_shining_shield(c, r, age, a)
+		ArmorMath.Result.RICOCHET:
+			_draw_ricochet_icon(c, r, age, a)
+
+
+func _shield_points(c: Vector2, r: float, dx := 0.0) -> PackedVector2Array:
+	var unit := [Vector2(-0.9, -0.82), Vector2(0.0, -1.0), Vector2(0.9, -0.82), Vector2(0.88, 0.05),
+		Vector2(0.55, 0.62), Vector2(0.0, 1.0), Vector2(-0.55, 0.62), Vector2(-0.88, 0.05)]
+	var out := PackedVector2Array()
+	for u in unit:
+		out.append(c + Vector2(u.x * r + dx, u.y * r))
+	return out
+
+
+func _poly_outline(pts: PackedVector2Array, col: Color, w: float) -> void:
+	var loop := pts.duplicate()
+	loop.append(pts[0])
+	_canvas.draw_polyline(loop, col, w, true)
+
+
+## Penetrated: a red shield split down a jagged crack, the halves knocked a few pixels apart.
+func _draw_cracked_shield(c: Vector2, r: float, age: float, a: float) -> void:
+	var red := Color(RED, a)
+	var crack: Array = [Vector2(-0.08, -1.0), Vector2(0.12, -0.55), Vector2(-0.14, -0.2), Vector2(0.16, 0.18), Vector2(-0.06, 0.55), Vector2(0.04, 1.0)]
+	var gap := 3.0 + 4.0 * clampf(age / 0.18, 0.0, 1.0)
+	var full := _shield_points(c, r)
+	for side in [-1.0, 1.0]:
+		# Each half: the shield's own points on that side plus the crack line.
+		var half := PackedVector2Array()
+		var off := Vector2(side * gap * 0.5, 0)
+		for k in crack.size():
+			var q: Vector2 = crack[k] if side > 0.0 else crack[crack.size() - 1 - k]
+			half.append(c + Vector2(q.x * r, q.y * r) + off)
+		var idx := [4, 3, 2, 1] if side > 0.0 else [0, 7, 6]
+		for i in idx:
+			half.append(full[i] + off)
+		# fill + outline
+		var poly := half.duplicate()
+		if Geometry2D.triangulate_polygon(poly).size() > 0:
+			_canvas.draw_colored_polygon(poly, Color(0.6, 0.06, 0.08, 0.85 * a))
+		_poly_outline(poly, red, 3.0)
+	# shards flying off the crack
+	for k in 3:
+		var t := clampf(age / 0.5, 0.0, 1.0)
+		var dir := Vector2(1.0 if k % 2 == 0 else -1.0, -0.6 + k * 0.5).normalized()
+		var p := c + dir * (r * 0.4 + t * r * 0.9)
+		_canvas.draw_rect(Rect2(p - Vector2(2, 2), Vector2(4, 4)), Color(RED, a * (1.0 - t)))
+	if _hit_icon_dmg > 0:
+		_text_centered(c + Vector2(0, r + 22), "-%d" % _hit_icon_dmg, 18, red)
+
+
+## Blocked: a steel-blue shield with a white glint sweeping across it and a couple of sparkles.
+func _draw_shining_shield(c: Vector2, r: float, age: float, a: float) -> void:
+	var pts := _shield_points(c, r)
+	_canvas.draw_colored_polygon(pts, Color(0.2, 0.45, 0.8, 0.9 * a))
+	_canvas.draw_colored_polygon(_shield_points(c, r * 0.62), Color(0.3, 0.6, 0.95, 0.35 * a))
+	_poly_outline(pts, Color(0.75, 0.92, 1.0, a), 3.0)
+	# glint: a bright diagonal stripe that slides from upper left to lower right, kept inside
+	var t := clampf(age / 0.45, 0.0, 1.0)
+	var along := lerpf(-0.75, 0.75, t)
+	var g := c + Vector2(along * r, along * r * 0.7)
+	var perp := Vector2(0.55, -0.62) * r * (1.0 - absf(along) * 0.55)
+	_canvas.draw_line(g - perp, g + perp, Color(1, 1, 1, 0.9 * a * (1.0 - t * 0.4)), 5.0, true)
+	_canvas.draw_line(g - perp + Vector2(8, 6), g + perp + Vector2(8, 6), Color(1, 1, 1, 0.4 * a), 2.0, true)
+	# sparkles
+	var tw := 0.5 + 0.5 * sin(age * 18.0)
+	for sp in [[Vector2(r * 0.95, -r * 0.95), 7.0], [Vector2(-r * 1.05, -r * 0.2), 5.0]]:
+		var p: Vector2 = c + sp[0]
+		var l: float = sp[1] * (0.6 + 0.6 * tw)
+		_canvas.draw_line(p - Vector2(l, 0), p + Vector2(l, 0), Color(1, 1, 1, a), 2.0)
+		_canvas.draw_line(p - Vector2(0, l), p + Vector2(0, l), Color(1, 1, 1, a), 2.0)
+
+
+## Ricochet: an angled armour plate with an arrow coming in and glancing back off it.
+func _draw_ricochet_icon(c: Vector2, r: float, age: float, a: float) -> void:
+	var col := Color(CYAN, a)
+	# the plate
+	var p0 := c + Vector2(-r * 1.2, r * 0.75)
+	var p1 := c + Vector2(r * 1.2, r * 0.45)
+	_canvas.draw_line(p0, p1, Color(0.75, 0.85, 0.95, a), 5.0, true)
+	for k in 5:
+		var q := p0.lerp(p1, 0.1 + k * 0.2)
+		_canvas.draw_line(q, q + Vector2(-6, 8), Color(0.75, 0.85, 0.95, 0.6 * a), 2.0, true)
+	# the path: in from the upper left, bounce point on the plate, out to the upper right
+	var start := c + Vector2(-r * 1.1, -r * 0.9)
+	var hit := p0.lerp(p1, 0.42) + Vector2(0, -4)
+	var end := c + Vector2(r * 1.15, -r * 0.75)
+	var t := clampf(age / 0.3, 0.0, 1.0)
+	var tip: Vector2
+	if t < 0.5:
+		tip = start.lerp(hit, t * 2.0)
+		_canvas.draw_line(start, tip, col, 4.0, true)
+	else:
+		tip = hit.lerp(end, (t - 0.5) * 2.0)
+		_canvas.draw_line(start, hit, Color(CYAN, a * 0.5), 3.0, true)
+		_canvas.draw_line(hit, tip, col, 4.0, true)
+		# impact flash at the bounce point
+		_canvas.draw_circle(hit, 5.0 * (1.0 - (t - 0.5)), Color(1, 1, 1, a))
+	# arrowhead at the moving tip
+	var from := start if t < 0.5 else hit
+	var dir := (tip - from).normalized()
+	if dir.length() > 0.0:
+		var side := Vector2(-dir.y, dir.x)
+		_canvas.draw_colored_polygon(PackedVector2Array([tip + dir * 9.0, tip - dir * 5.0 + side * 7.0, tip - dir * 5.0 - side * 7.0]), col)
