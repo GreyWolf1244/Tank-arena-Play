@@ -281,8 +281,7 @@ static func scatter_blast(parent: Node, at: Vector3, radius: float) -> void:
 		return
 	if Net.is_host():
 		Net.fx("scatter_blast", null, at, radius)
-	Effects.flash(parent, at, Color(1.0, 0.55, 0.15, 0.85), radius * 0.75, 0.28)
-	Effects.flash(parent, at, Color(1.0, 0.92, 0.7), radius * 0.4, 0.12)
+	ExplosionFx.spawn(parent, at, clampf(radius * 0.12, 0.25, 0.45))
 	var sp := CPUParticles3D.new()
 	sp.one_shot = true
 	sp.amount = 14
@@ -319,77 +318,11 @@ static func mine_blast(parent: Node, at: Vector3, radius: float) -> void:
 	if Net.is_host():
 		Net.fx("mine", null, at, radius)
 	var col: Color = COLORS["vehement"]
-	Effects.flash(parent, at, Color(1.0, 0.5, 0.12, 0.8), 5.5, 0.4)
-	Effects.flash(parent, at, Color(1.0, 0.95, 0.75), 3.2, 0.18)
-	# Fireball: a burst of flame billboards thrown out in every direction (Burn's material).
-	var fb := CPUParticles3D.new()
-	fb.one_shot = true
-	fb.amount = 44
-	fb.lifetime = 0.75
-	fb.explosiveness = 1.0
-	fb.local_coords = false
-	fb.direction = Vector3.UP
-	fb.spread = 180.0
-	fb.initial_velocity_min = 4.0
-	fb.initial_velocity_max = 11.0
-	fb.gravity = Vector3(0, 3.0, 0)
-	fb.damping_min = 6.0
-	fb.damping_max = 9.0
-	var fq := QuadMesh.new()
-	fq.size = Vector2(1, 1)
-	fb.mesh = fq
-	fb.material_override = Burn._flame_material()
-	fb.scale_amount_min = 2.2
-	fb.scale_amount_max = 3.8
-	var fc := Curve.new()
-	fc.add_point(Vector2(0, 0.6))
-	fc.add_point(Vector2(0.3, 1.0))
-	fc.add_point(Vector2(1, 0.5))
-	fb.scale_amount_curve = fc
-	var fg := Gradient.new()
-	fg.offsets = PackedFloat32Array([0.0, 0.25, 0.65, 1.0])
-	fg.colors = PackedColorArray([Color(1.0, 0.95, 0.65, 1.0), Color(1.0, 0.6, 0.12, 1.0), Color(0.85, 0.22, 0.04, 0.75), Color(0.2, 0.08, 0.04, 0.0)])
-	fb.color_ramp = fg
-	parent.add_child(fb)
-	fb.global_position = at
-	fb.emitting = true
-	fb.finished.connect(fb.queue_free)
+	ExplosionFx.spawn(parent, at, 1.0)
 	var ground := Vector3(at.x, at.y - 0.4, at.z)
 	_ring(parent, ground + Vector3(0, 0.15, 0), col, radius, 0.55)
 	_ring(parent, ground + Vector3(0, 0.25, 0), col.lerp(Color.WHITE, 0.6), radius * 0.55, 0.35)
 	_sparks(parent, at, col)
-	# Smoke column: one one-shot CPUParticles3D.
-	var p := CPUParticles3D.new()
-	p.one_shot = true
-	p.amount = 18
-	p.lifetime = 2.2
-	p.explosiveness = 0.9
-	p.local_coords = false
-	p.direction = Vector3.UP
-	p.spread = 60.0
-	p.initial_velocity_min = 2.5
-	p.initial_velocity_max = 6.0
-	p.gravity = Vector3(0, 1.2, 0)
-	p.damping_min = 1.5
-	p.damping_max = 2.5
-	var q := QuadMesh.new()
-	q.size = Vector2(1, 1)
-	p.mesh = q
-	p.material_override = smoke_material()
-	p.scale_amount_min = 2.0
-	p.scale_amount_max = 3.2
-	var sc := Curve.new()
-	sc.add_point(Vector2(0, 0.6))
-	sc.add_point(Vector2(1, 2.4))
-	p.scale_amount_curve = sc
-	var g := Gradient.new()
-	g.offsets = PackedFloat32Array([0.0, 0.12, 1.0])
-	g.colors = PackedColorArray([Color(1.0, 0.55, 0.2, 0.9), Color(0.2, 0.18, 0.16, 0.75), Color(0.3, 0.29, 0.28, 0.0)])
-	p.color_ramp = g
-	parent.add_child(p)
-	p.global_position = at
-	p.emitting = true
-	p.finished.connect(p.queue_free)
 	Sfx.play_at(parent, Sfx.MINE_BLAST, at, 6.0, 0.95, 30.0, 420.0)
 	Sfx.play_at(parent, Sfx.EXPLOSION, at, 4.0, 0.8, 26.0, 360.0)
 	Events.explosion.emit(at, 0.85)
@@ -611,6 +544,7 @@ static func paradox_blast(parent: Node, at: Vector3, radius: float) -> void:
 		Net.fx("paradox_blast", null, at, radius)
 	Effects.flash(parent, at, Color(PARADOX_PURPLE.r, PARADOX_PURPLE.g, PARADOX_PURPLE.b, 0.85), radius * 1.3, 0.45)
 	Effects.flash(parent, at, Color(0.85, 0.97, 1.0), radius * 0.6, 0.18)
+	ExplosionFx.spawn(parent, at, clampf(radius * 0.14, 0.6, 1.1))
 	var ground := Vector3(at.x, at.y - 1.0, at.z)
 	_ring(parent, ground + Vector3(0, 0.15, 0), PARADOX_PURPLE, radius, 0.55)
 	_ring(parent, ground + Vector3(0, 0.25, 0), PARADOX_CYAN, radius * 0.6, 0.4)

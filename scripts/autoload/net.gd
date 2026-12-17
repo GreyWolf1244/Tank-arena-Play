@@ -1364,7 +1364,7 @@ func _client_interp(delta: float) -> void:
 		if rec[0] == "missile" or rec[0] == "rocket" or rec[0] == "guided":
 			p.scale = Vector3.ONE * (0.7 if rec[0] == "rocket" else 1.0)
 			if trail and p.visible:
-				Effects.flash(p.get_parent(), p.global_position + p.global_basis.z * (1.6 if rec[0] == "guided" else 0.8), Color(0.78, 0.75, 0.72, 0.5), 1.2 if rec[0] == "guided" else 0.9, 0.5)
+				Effects.flash(p.get_parent(), p.global_position + p.global_basis.z * (2.6 if rec[0] == "guided" else 0.9), Color(0.68, 0.5, 0.95, 0.45), 1.2 if rec[0] == "guided" else 0.9, 0.5)
 		elif rec[0] == "skyguard":
 			if p._rotor != null:
 				p._rotor.rotate_y(delta * 36.0)

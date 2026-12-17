@@ -142,8 +142,7 @@ func _explode() -> void:
 	if is_queued_for_deletion():
 		return
 	var c := global_position
-	Effects.flash(get_parent(), c, Color(1.0, 0.7, 0.15), 6.0, 0.45)
-	Effects.flash(get_parent(), c, Color(1.0, 0.95, 0.7), 2.5, 0.25)
+	ExplosionFx.spawn(get_parent(), c, 0.5)
 	Sfx.play_at(get_parent(), Sfx.CANNON_LIGHT, c, 2.0, 0.7, 18.0)
 	if owner_tank != null and is_instance_valid(owner_tank) and not net_visual:
 		for n in get_tree().get_nodes_in_group("tanks"):

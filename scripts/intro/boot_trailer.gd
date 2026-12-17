@@ -668,9 +668,7 @@ func _fire(tk: Tank, size: float) -> void:
 
 
 func _explode(pos: Vector3) -> void:
-	Effects.flash(self, pos, Color(1.0, 0.85, 0.45, 1.0), 6.0, 0.35)
-	Effects.flash(self, pos + Vector3(0, 1.0, 0), Color(1.0, 0.4, 0.1, 0.85), 9.0, 0.6)
-	Effects.flash(self, pos + Vector3(0.6, 2.0, 0), Color(0.25, 0.2, 0.18, 0.7), 8.0, 1.1)
+	ExplosionFx.spawn(self, pos, 1.2)
 	_smoke.global_position = pos
 	_smoke.emitting = true
 	if DisplayServer.get_name() != "headless":

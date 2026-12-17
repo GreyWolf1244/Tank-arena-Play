@@ -173,7 +173,8 @@ func _on_draw() -> void:
 	if tank.alive and not guiding:
 		_draw_gun_marker(camera)
 
-	_draw_status(size)
+	if not (not tank.alive and cam.is_spectating()):
+		_draw_status(size)
 
 	if _callout_time > 0.0:
 		var c := _callout_color
@@ -185,8 +186,11 @@ func _on_draw() -> void:
 
 	if not tank.alive:
 		var left := maxf(_respawn_at - Time.get_ticks_msec() / 1000.0, 0.0)
-		_text_centered(center + Vector2(0, -40), "DESTROYED", 54, RED)
-		_text_centered(center + Vector2(0, 10), "Respawning in %.1f s" % left, 24, Color.WHITE)
+		if cam.is_spectating():
+			_draw_killer_banner(size, cam.spectate, left)
+		else:
+			_text_centered(center + Vector2(0, -40), "DESTROYED", 54, RED)
+			_text_centered(center + Vector2(0, 10), "Respawning in %.1f s" % left, 24, Color.WHITE)
 
 	if game != null:
 		_draw_match_bar(size)
@@ -197,6 +201,49 @@ func _on_draw() -> void:
 
 	if not GameInput.is_live() and (game == null or not game.over):
 		_draw_start_overlay(size, center)
+
+
+## While the camera watches the tank that killed us (Daniel, 2026-12-17): a banner along the
+## bottom with who they are, their tank and tier, and their live match stats (kills, assists,
+## score), plus the respawn countdown above it. Slides up as it appears.
+func _draw_killer_banner(size: Vector2, k: Tank, left: float) -> void:
+	var age := Time.get_ticks_msec() / 1000.0 - (cam._spec_at)
+	var e := 1.0 - pow(1.0 - clampf(age / 0.35, 0.0, 1.0), 3.0)
+	var w := minf(860.0, size.x - 32.0)
+	var h := 104.0
+	var x := (size.x - w) * 0.5
+	var y := size.y - 24.0 - h + (1.0 - e) * (h + 40.0)
+	var team_col := RED_UI if k.team != tank.team else BLUE_UI
+	var tier_col := Tiers.color(k.data.tier) if Tiers.valid(k.data.tier) else Color(0.8, 0.85, 0.9)
+	# Panel: dark glass, team-coloured edge on the left, tier-coloured line along the top.
+	_canvas.draw_rect(Rect2(x, y, w, h), Color(0.02, 0.02, 0.07, 0.82))
+	_canvas.draw_rect(Rect2(x, y, 8, h), team_col)
+	_canvas.draw_rect(Rect2(x, y, w, 3), Color(tier_col.r, tier_col.g, tier_col.b, 0.9))
+	# Respawn countdown and the DESTROYED tag sit just above the panel.
+	_text_centered(Vector2(size.x * 0.5, y - 46), "DESTROYED", 34, Color(RED.r, RED.g, RED.b, e))
+	_text_centered(Vector2(size.x * 0.5, y - 16), "Respawning in %.1f s" % left, 20, Color(1, 1, 1, e))
+	# Left: who.
+	var lx := x + 28.0
+	_text(Vector2(lx, y + 28), "KILLED BY", 15, Color(team_col.r, team_col.g, team_col.b, 0.95))
+	_text(Vector2(lx, y + 62), k.tag(), 30, Color.WHITE)
+	var tank_line := k.data.display_name.to_upper()
+	if Tiers.valid(k.data.tier):
+		tank_line += "   " + Tiers.label(k.data.tier)
+	_text(Vector2(lx, y + 90), tank_line, 16, tier_col)
+	# Right: live stats.
+	if game == null:
+		return
+	var st := game.stat_of(k)
+	var cells := [["KILLS", str(st.kills)], ["ASSISTS", str(st.assists)], ["SCORE", str(game.personal_score(k))]]
+	var cw := 120.0
+	var cx := x + w - 24.0 - cw * cells.size()
+	for i in cells.size():
+		var c: Array = cells[i]
+		var mx := cx + cw * i + cw * 0.5
+		if i > 0:
+			_canvas.draw_line(Vector2(cx + cw * i, y + 22), Vector2(cx + cw * i, y + h - 18), Color(1, 1, 1, 0.15), 1.0)
+		_text_centered(Vector2(mx, y + 62), c[1], 38, Color.WHITE)
+		_text_centered(Vector2(mx, y + 88), c[0], 14, Color(1, 1, 1, 0.65))
 
 
 func _draw_aim_cross(c: Vector2, r: float, col: Color) -> void:

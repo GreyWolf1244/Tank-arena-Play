@@ -33,6 +33,16 @@ var aim_zone: ArmorZone = null
 var aim_normal := Vector3.UP
 
 var scope_zoom := 0
+## Death spectate (Daniel, 2026-12-17): when the player dies, after a beat the camera cuts to the
+## tank that killed them and follows it from behind its turret until the player respawns. Not a
+## killcam replay: it watches them live. The HUD draws their stats banner while this is on.
+const SPECTATE_DELAY := 0.9
+const SPECTATE_DISTANCE := 12.0
+const SPECTATE_PITCH := -0.26
+var spectate: Tank
+var _spec_at := 0.0
+var _spec_yaw := 0.0
+var _spec_snap := true
 var _tp_cam: Camera3D
 var _scope_cam: Camera3D
 var _arm: SpringArm3D
@@ -68,6 +78,23 @@ func _ready() -> void:
 	if OS.get_environment("CAM_FX") != "":
 		fx.scale = OS.get_environment("CAM_FX").to_float()
 	fx.connect_signals(self)
+	Events.tank_destroyed.connect(_on_tank_destroyed)
+
+
+func _on_tank_destroyed(victim: Node, killer: Node) -> void:
+	if victim != target or target == null:
+		return
+	spectate = null
+	if killer is Tank and killer != target and is_instance_valid(killer):
+		spectate = killer
+		_spec_at = Time.get_ticks_msec() / 1000.0 + SPECTATE_DELAY
+		_spec_snap = true
+
+
+## True while the camera is on the killer (the player is dead and the cut has happened).
+func is_spectating() -> bool:
+	return spectate != null and is_instance_valid(spectate) and target != null and not target.alive \
+			and Time.get_ticks_msec() / 1000.0 >= _spec_at
 
 
 func get_active_camera() -> Camera3D:
@@ -117,6 +144,11 @@ func _process(delta: float) -> void:
 		return
 	if target.kit != null and target.kit.is_guiding():
 		return # the missile's own camera is live
+	if target.alive:
+		spectate = null
+	elif is_spectating():
+		_process_spectate(delta)
+		return
 	if zoomed:
 		pitch = clampf(pitch, SCOPE_PITCH_MIN, SCOPE_PITCH_MAX)
 	else:
@@ -135,6 +167,25 @@ func _process(delta: float) -> void:
 		_tp_cam.fov = TP_FOV + fx.fov_add
 		_tp_cam.current = true
 	_update_aim()
+
+
+## Follows the killer from behind and above its turret, easing round as it turns.
+func _process_spectate(delta: float) -> void:
+	zoomed = false
+	var t := spectate
+	var want := t.turret.global_rotation.y if t.turret != null else t.global_rotation.y
+	if _spec_snap:
+		_spec_yaw = want
+		_spec_snap = false
+	else:
+		_spec_yaw = lerp_angle(_spec_yaw, want, 1.0 - exp(-2.5 * delta))
+	global_position = t.global_position + Vector3(0, t.get_camera_height(), 0)
+	_arm.rotation = Vector3(SPECTATE_PITCH, _spec_yaw, 0)
+	_arm.spring_length = SPECTATE_DISTANCE
+	_arm.force_update_transform()
+	_tp_cam.global_transform = _socket.global_transform
+	_tp_cam.fov = TP_FOV
+	_tp_cam.current = true
 
 
 ## The camera as it would be with no dynamics (aim ray, tests).

@@ -128,8 +128,8 @@ func _physics_process(delta: float) -> void:
 	_trail_t -= delta
 	if _trail_t <= 0.0:
 		_trail_t = 0.03
-		Effects.flash(get_parent(), global_position + global_basis.z * 1.6, Color(0.8, 0.78, 0.75, 0.5), 1.3, 0.7)
-		Effects.flash(get_parent(), global_position + global_basis.z * 1.3, Color(1.0, 0.6, 0.2), 0.7, 0.08)
+		Effects.flash(get_parent(), global_position + global_basis.z * 2.6, Color(0.68, 0.5, 0.95, 0.45), 1.4, 0.7)
+		Effects.flash(get_parent(), global_position + global_basis.z * 2.4, Color(0.95, 0.5, 1.0), 0.7, 0.08)
 
 
 func _steer_player(delta: float) -> void:
@@ -186,9 +186,7 @@ func _apply_rotation() -> void:
 func _explode(at: Vector3) -> void:
 	if is_queued_for_deletion():
 		return
-	Effects.flash(get_parent(), at, Color(1.0, 0.5, 0.12), 13.0, 0.75)
-	Effects.flash(get_parent(), at, Color(1.0, 0.92, 0.7), 6.0, 0.35)
-	Effects.flash(get_parent(), at + Vector3(0, 3, 0), Color(0.3, 0.28, 0.26, 0.6), 9.0, 1.4)
+	ExplosionFx.spawn(get_parent(), at, 1.6)
 	Sfx.play_at(get_parent(), Sfx.EXPLOSION, at, 8.0, 0.75, 40.0, 500.0)
 	Events.explosion.emit(at, 1.0)
 	if owner_tank != null and is_instance_valid(owner_tank) and not net_visual:
@@ -212,40 +210,10 @@ func _explode(at: Vector3) -> void:
 
 
 func _build_model() -> void:
-	var black := MeshUtil.material(Color(0.1, 0.1, 0.11), 0.0, 0.4, 0.5)
-	var orange := MeshUtil.material(Color(0.93, 0.32, 0.1), 0.0, 0.5, 0.2)
-	var white := MeshUtil.material(Color(0.88, 0.88, 0.86), 0.0, 0.45, 0.2)
-	var flame := MeshUtil.material(Color(1.0, 0.65, 0.25), 4.0)
-	var body := CylinderMesh.new()
-	body.top_radius = 0.32
-	body.bottom_radius = 0.32
-	body.height = 3.2
-	body.radial_segments = 10
-	_part(body, Vector3.ZERO, black, Vector3(PI * 0.5, 0, 0))
-	var band := CylinderMesh.new()
-	band.top_radius = 0.33
-	band.bottom_radius = 0.33
-	band.height = 0.4
-	band.radial_segments = 10
-	_part(band, Vector3(0, 0, -0.9), orange, Vector3(PI * 0.5, 0, 0))
-	_part(band, Vector3(0, 0, 0.3), white, Vector3(PI * 0.5, 0, 0))
-	var nose := CylinderMesh.new()
-	nose.top_radius = 0.0
-	nose.bottom_radius = 0.32
-	nose.height = 0.9
-	nose.radial_segments = 10
-	_part(nose, Vector3(0, 0, -2.05), orange, Vector3(-PI * 0.5, 0, 0))
-	for k in 4:
-		var fin := BoxMesh.new()
-		fin.size = Vector3(0.05, 0.6, 0.7)
-		var a := k * PI * 0.5
-		_part(fin, Vector3(cos(a), sin(a), 0) * 0.5 + Vector3(0, 0, 1.25), black, Vector3(0, 0, a))
-	var glow := CylinderMesh.new()
-	glow.top_radius = 0.22
-	glow.bottom_radius = 0.3
-	glow.height = 0.3
-	glow.radial_segments = 8
-	_part(glow, Vector3(0, 0, 1.7), flame, Vector3(PI * 0.5, 0, 0))
+	var m := MissileModel.new()
+	m.length = 4.6
+	m.flame_scale = 1.3
+	add_child(m)
 
 
 func _part(mesh: Mesh, pos: Vector3, mat: Material, rot := Vector3.ZERO) -> void:

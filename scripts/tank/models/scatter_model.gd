@@ -366,6 +366,8 @@ static func _door(tank: Tank, turret: Node3D, m: Dictionary) -> void:
 		tank.add_mesh(pod, _cyl(0.085, 0.02, 10), Vector3(tb.x, POD_TOP + 0.065, tb.y), m.bore)
 	tank.add_box(pod, Vector3(0.03, 0.05, 0.8), Vector3(0.3, 0.2, 0), m.blue)
 	var rockets: Array = []
+	var r_body := MeshUtil.material(MissileModel.BODY, 0.0, 0.35, 0.6)
+	var r_nose := MeshUtil.material(MissileModel.NOSE, 0.9, 0.2, 0.5)
 	for i in TUBES.size():
 		var tb: Vector2 = TUBES[i]
 		var r := Node3D.new()
@@ -373,10 +375,10 @@ static func _door(tank: Tank, turret: Node3D, m: Dictionary) -> void:
 		pod.add_child(r)
 		r.position = Vector3(tb.x, POD_TOP, tb.y)
 		tank.extra_parts.append(r)
-		tank.add_mesh(r, _cyl(0.075, 0.36, 8), Vector3(0, 0.1, 0), m.white)
-		var nose := _cyl(0.0, 0.2, 8)
+		tank.add_mesh(r, _cyl(0.075, 0.36, 6), Vector3(0, 0.1, 0), r_body)
+		var nose := _cyl(0.0, 0.2, 6)
 		nose.bottom_radius = 0.075
-		tank.add_mesh(r, nose, Vector3(0, 0.38, 0), m.paint)
+		tank.add_mesh(r, nose, Vector3(0, 0.38, 0), r_nose)
 		rockets.append(r)
 	tank.set_meta("scatter_door", [door, pod, rockets])
 
