@@ -731,12 +731,13 @@ func _host_snapshot() -> void:
 				1 if k.passive_used else 0, k.speed_marks.size(), 1 if k.volley_loaded else 0, 1 if k.targeting else 0,
 				k.locked.net_id if (k.locked != null and is_instance_valid(k.locked)) else -1, k._fast_hits, k._hit_times.size(),
 				_r(t.reload_left), _r(t.reload_total), t.ammo, 1 if t.clip_reloading else 0, k.holo_count(),
-				_r3(k.rf_charge), _r(k.rf_hold)])
+				_r3(k.rf_charge), _r(k.rf_hold), AbilityKit.class_index(k.mm_next), _r(k.mm_dur)])
 	# Statuses, only for tanks that have one: [nid, flags, clamped, stunned, shock, cloak, emp]
 	# flags: 1 burning, 2 cloaked, 4 Vehement round charged, 8 Mirage The real me, 16 Lockdown
 	# stabilized (deploying or locked), 32 Lockdown Shoot and move, 64 Lockdown legs retracting,
 	# 128 Scatter rocket door open (salvo running, before the pod goes back in), 256 Paradox
-	# timestamp set, 512 Titan Hold the Line (walls out).
+	# timestamp set, 512 Titan Hold the Line (walls out), 1024 Mimic Adaptability (x[8] class
+	# index into AbilityKit.ADAPT_CLASSES, x[9] its max HP now).
 	# x[7]: seconds left on the perk flag 8 or 32 stands for, on the Paradox timestamp (256), or on
 	# Hold the Line (512).
 	var x := []
@@ -774,8 +775,13 @@ func _host_snapshot() -> void:
 		if k != null and k.id == "titan" and k.tt_left > 0.0:
 			fl |= 512
 			rm = k.tt_left
+		var mx := []
+		if k != null and k.id == "mimic" and k.mm_left > 0.0:
+			fl |= 1024
+			rm = k.mm_left
+			mx = [AbilityKit.class_index(k.mm_class), t.data.max_hp]
 		if fl != 0 or t.clamped_left > 0.0 or t.stunned_left > 0.0 or t.shock > 0.0 or cl > 0.0 or em > 0.0:
-			x.append([t.net_id, fl, _r(t.clamped_left), _r(t.stunned_left), _r(t.shock), _r(cl), _r(em), _r(rm)])
+			x.append([t.net_id, fl, _r(t.clamped_left), _r(t.stunned_left), _r(t.shock), _r(cl), _r(em), _r(rm)] + mx)
 	# Mirage holograms: [nid, owner nid, plate hp, pos, quat, turret, gun, speed, firing].
 	var ho := []
 	for nid in holos.keys():
@@ -954,6 +960,11 @@ func _client_snapshot(m: Dictionary) -> void:
 		if k.size() > 19:
 			kit.rf_charge = float(k[18])
 			kit.rf_hold = float(k[19])
+		if k.size() > 21 and kit.id == "mimic":
+			var ni := int(k[20])
+			if ni >= 0 and ni < AbilityKit.ADAPT_CLASSES.size():
+				kit.mm_next = AbilityKit.ADAPT_CLASSES[ni]
+			kit.mm_dur = float(k[21])
 	_client_status(m.get("x", []))
 	for f in m.get("fx", []):
 		_client_fx(f)
@@ -1029,6 +1040,9 @@ func _client_status(list: Array) -> void:
 			t.kit.rw_net_state((int(x[1]) & 256) != 0, float(x[7]) if x.size() > 7 else 0.0)
 		if t.kit != null and t.kit.id == "titan":
 			t.kit.tt_net_state((int(x[1]) & 512) != 0, float(x[7]) if x.size() > 7 else 0.0)
+		if t.kit != null and t.kit.id == "mimic":
+			var mon: bool = (int(x[1]) & 1024) != 0 and x.size() > 9
+			t.kit.mm_net_state(mon, float(x[7]) if mon else 0.0, int(x[8]) if mon else -1, int(x[9]) if mon else 0)
 		if t.kit != null and t.kit.id == "lockdown":
 			t.kit.ld_net_state((int(x[1]) & 16) != 0, (int(x[1]) & 64) != 0)
 			if t.net_id != my_nid:
@@ -1044,6 +1058,8 @@ func _client_status(list: Array) -> void:
 				t.kit.rw_net_state(false, 0.0)
 			if t.kit != null and t.kit.id == "titan":
 				t.kit.tt_net_state(false, 0.0)
+			if t.kit != null and t.kit.id == "mimic":
+				t.kit.mm_net_state(false, 0.0, -1, 0)
 			if t.kit != null and t.kit.id == "lockdown":
 				t.kit.ld_net_state(false, false)
 				if t.net_id != my_nid:

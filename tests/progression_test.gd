@@ -76,9 +76,12 @@ func _ready() -> void:
 		later_ok = later_ok and c.kind == "later" and c.keys.size() <= 3 and not "scatter" in c.keys
 	_check(later_ok, "the rest in sets of up to 3")
 	var last: Dictionary = cl[cl.size() - 1]
-	_check(last.kind == "branch" and last.keys == ["scatter", "titan", "demolisher", "paradox"] and last.lanes == [["scatter", "titan"], ["demolisher", "paradox"]] \
+	_check(last.kind == "branch" and last.keys == ["scatter", "titan", "mimic", "demolisher", "paradox"] and last.lanes == [["scatter", "titan", "mimic"], ["demolisher", "paradox"]] \
 		and (last.get("soon", []) as Array).is_empty(),
-		"the last card is the split: Scatter then Titan in lane A, Demolisher then Paradox in lane B, no COMING SOON (%s)" % [last])
+		"the last card is the split: Scatter, Titan, Mimic in lane A, Demolisher then Paradox in lane B, no COMING SOON (%s)" % [last])
+	_check(Progression.status("mimic") == "locked" and Progression.lock_reason("mimic").contains("TITAN") and Progression.tier_of("mimic") == "legendary" \
+		and Progression.xp_cost("mimic") == 7000 and Progression.shop_price("mimic") == 14000,
+		"Mimic behind the Titan in lane A, Legendary 7000 XP / 14000 credits: %s" % Progression.lock_reason("mimic"))
 	_check(Progression.status("titan") == "locked" and Progression.lock_reason("titan").contains("SCATTER") and Progression.tier_of("titan") == "legendary" \
 		and Progression.xp_cost("titan") == 7000 and Progression.shop_price("titan") == 14000,
 		"Titan behind Scatter in lane A, Legendary 7000 XP / 14000 credits: %s" % Progression.lock_reason("titan"))
@@ -275,6 +278,7 @@ func _ready() -> void:
 	_check(Progression.pending_offer() == ["demolisher", "titan"], "Scatter owned, Demolisher not: Demolisher still offered, and the Titan behind Scatter %s" % [Progression.pending_offer()])
 	_reset()
 	s2.owned.append("titan") # (behind Scatter in lane A)
+	s2.owned.append("mimic") # (behind the Titan in lane A)
 	s2.owned.append("demolisher")
 	s2.owned.append("paradox") # (behind the Demolisher in lane B)
 	Progression._save(s2)

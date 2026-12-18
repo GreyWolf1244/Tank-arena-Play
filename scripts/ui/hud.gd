@@ -430,6 +430,14 @@ func _draw_ability(c: Vector2) -> void:
 	var fill_col := GREEN if ready else CYAN
 	if kit.active_left > 0.0:
 		fill_col = YELLOW
+	var mimic_col := Color(0, 0, 0, 0)
+	if kit.id == "mimic":
+		# Adaptability: the ring in the colour of the class it will copy (or is copying), with a
+		# class badge in the middle.
+		mimic_col = MimicModel.CLASS_COLORS.get(kit.mm_class if kit.adapting() else kit.mm_next, GREEN)
+		fill_col = mimic_col
+		if kit.adapting():
+			_canvas.draw_arc(c, r, -PI * 0.5, -PI * 0.5 + TAU * clampf(kit.mm_left / maxf(kit.mm_total, 0.1), 0.0, 1.0), 64, mimic_col, 6.0, true)
 	if kit.uses_marks() and kit.active_left <= 0.0:
 		# Mark pips: one quarter of the ring per Relentless Mark.
 		var n := kit.mark_goal()
@@ -445,6 +453,13 @@ func _draw_ability(c: Vector2) -> void:
 	if ready:
 		var pulse := 0.5 + 0.5 * sin(t * 6.0)
 		_canvas.draw_arc(c, r + 5.0, 0.0, TAU, 48, Color(GREEN, 0.35 + 0.4 * pulse), 3.0, true)
+	if kit.id == "mimic":
+		# Hexagon badge behind the F in the class colour (the card's honeycomb).
+		var hex := PackedVector2Array()
+		for i in 7:
+			var a := TAU * i / 6.0
+			hex.append(c + Vector2(cos(a), sin(a)) * 20.0)
+		_canvas.draw_polyline(hex, Color(mimic_col, 0.9 if (ready or kit.adapting()) else 0.45), 2.5, true)
 	_text_centered(c + Vector2(0, 2), "F", 26, Color.WHITE if ready else Color(1, 1, 1, 0.55))
 	var sub := kit.get_active_status()
 	_text_centered(c + Vector2(0, 20), "READY" if ready else ("" if kit.uses_marks() and kit.active_left <= 0.0 else sub), 13, fill_col)
@@ -539,6 +554,22 @@ func _draw_own_status(origin: Vector2, size: Vector2) -> void:
 				_canvas.draw_line(Vector2(r9.position.x + r9.size.x * k, y), Vector2(r9.position.x + r9.size.x * k, y + 10), Color(0, 0.02, 0.06, 0.9), 2.0)
 			_text(Vector2(origin.x, y - 8), "RETURN FIRE  %d%%   RELOAD -%d%%" % [roundi(kt.rf_charge * 100.0), roundi(kt.return_fire_cut() * 100.0)], 15, RF_UI)
 			y -= 34.0
+	if tank.kit != null and tank.kit.id == "mimic":
+		var kmm := tank.kit
+		var cls: String = kmm.mm_class if kmm.adapting() else kmm.mm_next
+		var mc: Color = MimicModel.CLASS_COLORS.get(cls, GREEN)
+		if kmm.adapting():
+			var rA := Rect2(Vector2(origin.x, y), Vector2(310, 10))
+			_canvas.draw_rect(rA.grow(4.0), Color(0, 0.03, 0.02, 0.6))
+			_canvas.draw_rect(rA, Color(1, 1, 1, 0.1))
+			_canvas.draw_rect(Rect2(rA.position, Vector2(rA.size.x * clampf(kmm.mm_left / maxf(kmm.mm_total, 0.1), 0.0, 1.0), rA.size.y)), mc)
+			var eff := {"light": "+50% SPEED", "medium": "+25% SPEED  +25% ARMOUR", "heavy": "+75% MAX HP  HEALING",
+				"assault": "20% FASTER RELOAD", "support": "HEALING 7%/s"}
+			_text(Vector2(origin.x, y - 8), "ADAPT: %s  %.1f s   %s" % [cls.to_upper(), kmm.mm_left, eff.get(cls, "")], 15, mc)
+			_text_centered(size * 0.5 + Vector2(0, 150), "ADAPT: " + cls.to_upper(), 28, Color(mc, 0.82 + 0.15 * sin(now * 5.0)))
+		else:
+			_text(Vector2(origin.x, y - 8), "NEXT ADAPT: %s   %.1f s" % [cls.to_upper(), kmm.mm_dur], 15, Color(mc, 0.85))
+		y -= 34.0
 	if tank.alive and AbilityKit.titan_damage_mult(tank) < 1.0:
 		_text(Vector2(origin.x, y), "COVERED BY HOLD THE LINE  -35% DAMAGE TAKEN", 15, TITAN_UI)
 		y -= 26.0

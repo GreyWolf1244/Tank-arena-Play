@@ -10,6 +10,10 @@ extends Resource
 @export var tank_id := ""
 @export var role := ""
 @export_enum("rare", "epic", "legendary", "mythic") var tier := "rare" ## visual rank only (Tiers: colour + badge)
+## Which of the five broad classes the tank counts as (Mimic's Adaptability reads the last
+## attacker's): "light", "medium", "heavy", "assault" or "support". From the "Name | class"
+## lines of Daniel's units doc; "" counts as medium.
+@export_enum("light", "medium", "heavy", "assault", "support") var role_class := "medium"
 @export_multiline var quote := "" ## garage idle bubble line, from Daniel's units doc (no outer quote marks)
 
 @export_group("Body")

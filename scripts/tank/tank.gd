@@ -169,6 +169,10 @@ var warp := 0
 func _ready() -> void:
 	if data == null:
 		data = TankData.new()
+	if data.model == "mimic" and not data.resource_local_to_scene:
+		# Mimic: Adaptability (Heavy) changes max HP on this tank only, so it gets its own copy.
+		data = data.duplicate()
+		data.resource_local_to_scene = true
 	collision_layer = LAYER_TANK
 	collision_mask = LAYER_WORLD | LAYER_TANK
 	floor_snap_length = 0.9
@@ -1175,6 +1179,8 @@ func _build() -> void:
 				mats = DemolisherModel.build(self, visual, tvis, gvis)
 			"titan":
 				mats = TitanModel.build(self, visual, tvis, gvis)
+			"mimic":
+				mats = MimicModel.build(self, visual, tvis, gvis)
 		_body_mat = mats.body
 		_trim_mat = mats.trim
 		_accent_mat = mats.accent

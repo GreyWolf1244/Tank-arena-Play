@@ -44,6 +44,12 @@ extends Node
 ##          out at 12 s (slow driving here, walls on both screens); at 14 s a host shell lands on
 ##          the client's wall: absorbed, and the client's own Return Fire meter fills (12%). Both
 ##          sides see the walls fold back in after 8 s.
+##   mimic: host + 1 client, both in Mimics (NET_TANK=mimic), bots off. The client's tank hits the
+##          host's (an assault: the host's NEXT is Assault) and the host adapts at 6 s (reload
+##          x1/1.2); the client sees flag 1024, the class, the flipped panels and the red glow.
+##          The host then marks the client's last attacker as heavy (the client's HUD reads NEXT
+##          HEAVY from the kit list) and the client adapts at 12 s: Heavy on both screens (max HP
+##          2800, orange), Evolution 7.5 s next; both end and flip back, max HP back to 1600.
 ## The harness lives under the root (main.tscn replaces this scene), drives "your" tank itself
 ## (NET_TEST_BOT=drive: no PlayerController) and quits when done.
 
@@ -322,6 +328,9 @@ func _host_match() -> void:
 		return
 	if scenario == "titan":
 		_titan_host(me, ct)
+		return
+	if scenario == "mimic":
+		_mimic_host(me, ct)
 		return
 	if _rec.has("placed") and not _hit_seen and me.hp < _host_tank_max:
 		_hit_seen = true
@@ -757,6 +766,70 @@ func _titan_client(me: Tank, host: Tank) -> void:
 		phase = "after"
 
 
+func _mm_col(t: Tank) -> Color:
+	var mats: Array = t.get_meta("mimic_mats", [])
+	return (mats[0] as StandardMaterial3D).albedo_color if not mats.is_empty() else Color.BLACK
+
+
+## Mimic scenario, host side.
+func _mimic_host(me: Tank, ct: Tank) -> void:
+	if tm > 5.5 and not _rec.has("hit"):
+		_rec["hit"] = true
+		me.apply_hit(10, ct)
+		me.kit.charge = 1.0
+	if tm > 6.0 and tm < 6.3:
+		me.intent.ability = me.kit.mm_uses == 0
+	elif tm >= 6.3 and tm < 6.5:
+		me.intent.ability = false
+	if tm > 7.2 and not _rec.has("on"):
+		_rec["on"] = true
+		ok("host: adapted to the client's class (assault), reload x1/1.2, panels flipped", me.kit.adapting() and me.kit.mm_class == "assault" \
+			and absf(me.reload_mult - 1.0 / 1.2) < 0.001 and me.kit.mm_flip == 1.0, "class %s reload x%.3f flip %.2f" % [me.kit.mm_class, me.reload_mult, me.kit.mm_flip])
+	if tm > 10.5 and not _rec.has("mark"):
+		_rec["mark"] = true
+		ct.kit.mm_next = "heavy"
+		ct.kit.charge = 1.0
+	if tm > 13.4 and not _rec.has("c_on"):
+		_rec["c_on"] = true
+		ok("host: the client's F adapted it Heavy (max HP 2800, +1200 HP)", ct.kit.adapting() and ct.kit.mm_class == "heavy" and ct.data.max_hp == 2800 \
+			and ct.hp > 1600 and is_equal_approx(ct.kit.mm_dur, 7.5), "class %s max %d hp %d next %.1f" % [ct.kit.mm_class, ct.data.max_hp, ct.hp, ct.kit.mm_dur])
+		ok("host: my own Adaptability ended and flipped back", not me.kit.adapting() and me.kit.mm_flip == 0.0 and is_equal_approx(me.reload_mult, 1.0) \
+			and me.kit.mm_ends.get("time", 0) == 1, "flip %.2f reload x%.2f" % [me.kit.mm_flip, me.reload_mult])
+	if tm > 19.5 and not _rec.has("end"):
+		_rec["end"] = true
+		ok("host: the client's Heavy ended, max HP back to 1600", not ct.kit.adapting() and ct.data.max_hp == 1600 and ct.hp <= 1600 and ct.alive,
+			"max %d hp %d" % [ct.data.max_hp, ct.hp])
+		_end_t = t
+		phase = "after"
+
+
+## Mimic scenario, client side.
+func _mimic_client(me: Tank, host: Tank) -> void:
+	if tm > 7.4 and not _rec.has("seen_on"):
+		_rec["seen_on"] = true
+		ok("client: the host's Adaptability shows here (flag 1024, assault, flipped, red)", host.kit._mm_net_on and host.kit.mm_class == "assault" \
+			and host.kit.mm_flip == 1.0 and _mm_col(host).r > 0.9 and _mm_col(host).g < 0.4, "on %s class %s flip %.2f col %s" % [host.kit._mm_net_on, host.kit.mm_class, host.kit.mm_flip, _mm_col(host)])
+	if tm > 11.6 and not _rec.has("next"):
+		_rec["next"] = true
+		ok("client: my HUD's next class came from the host (HEAVY)", me.kit.mm_next == "heavy" and me.kit.get_active_status() == "NEXT: HEAVY", me.kit.get_active_status())
+	if tm > 12.0 and tm < 12.5:
+		me.intent.ability = not me.kit._mm_net_on
+	elif tm >= 12.5 and tm < 12.7:
+		me.intent.ability = false
+	if tm > 13.6 and not _rec.has("my_on"):
+		_rec["my_on"] = true
+		ok("client: my own Heavy here (max HP 2800, orange, flipped, next 7.5 s)", me.kit._mm_net_on and me.kit.mm_class == "heavy" and me.data.max_hp == 2800 \
+			and me.kit.mm_flip == 1.0 and _mm_col(me).r > 0.9 and _mm_col(me).g > 0.2 and _mm_col(me).g < 0.6 and is_equal_approx(me.kit.mm_dur, 7.5),
+			"class %s max %d flip %.2f col %s next %.1f" % [me.kit.mm_class, me.data.max_hp, me.kit.mm_flip, _mm_col(me), me.kit.mm_dur])
+		ok("client: the host's ended here and flipped back", not host.kit._mm_net_on and host.kit.mm_flip == 0.0, "flip %.2f" % host.kit.mm_flip)
+	if tm > 19.7 and not _rec.has("end"):
+		_rec["end"] = true
+		ok("client: my Heavy ended, max HP back to 1600, flipped back", not me.kit._mm_net_on and me.data.max_hp == 1600 and me.kit.mm_flip == 0.0 and me.hp <= 1600,
+			"max %d hp %d flip %.2f" % [me.data.max_hp, me.hp, me.kit.mm_flip])
+		_end_t = t
+		phase = "after"
+
+
 ## Paradox scenario, host side.
 func _paradox_host(me: Tank, ct: Tank) -> void:
 	if tm > 5.8 and not _rec.has("charged"):
@@ -967,6 +1040,9 @@ func _client_match() -> void:
 		return
 	if scenario == "titan":
 		_titan_client(me, host)
+		return
+	if scenario == "mimic":
+		_mimic_client(me, host)
 		return
 	if tm > 7.0:
 		me.intent.aim_point = host.global_position + Vector3(0, 1.3, 0)

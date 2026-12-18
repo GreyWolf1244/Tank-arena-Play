@@ -37,7 +37,7 @@ const TREE := {
 	"mirage": ["ripoff", "relentless_tank"],
 	"duo": ["lockdown", "relentless_tank"],
 	"vehement": [], "demolisher": ["paradox"], "lockdown": [], "relentless_tank": [], "enforcer": [], "ripoff": [],
-	"scatter": ["titan"], "paradox": [], "titan": [],
+	"scatter": ["titan"], "paradox": [], "titan": ["mimic"], "mimic": [],
 }
 ## Extra tanks that must be owned before a tank can be offered (Daniel's example: Vehement).
 const REQUIRES := {"vehement": ["hamr-9", "commander"]}
@@ -60,7 +60,8 @@ const LANE_B_MORE := ["paradox"]
 ## Hark's pick (2026-12-18): the Titan sits behind Scatter in lane A, the way Paradox sits behind
 ## the Demolisher in lane B: offered once Scatter is owned (TREE "scatter" -> "titan"), second in
 ## lane A on the split card, not a tree tank and not offered with the split.
-const LANE_A_MORE := ["titan"]
+## Hark's pick (2026-12-18): the Mimic sits behind the Titan in lane A (TREE "titan" -> "mimic").
+const LANE_A_MORE := ["titan", "mimic"]
 const BRANCH_SOON := "coming_soon"
 
 ## Research cost in XP and shop price in credits, by tier (Hark's picks).
@@ -96,6 +97,7 @@ const BLURB := {
 	"ripoff": "Minigun light. Steers a 1000-damage missile.",
 	"scatter": "Shotgun suppressor. Five pellets a shot, four diving rockets.",
 	"titan": "Superheavy. Folds out walls that soak hits and shield allies; absorbed hits speed up its reload.",
+	"mimic": "Adaptive assault. Copies the class of the last tank that hit it; each use lasts longer.",
 	"demolisher": "Assault. Rides a missile swarm down from a bomber; shells set targets ablaze.",
 	"paradox": "Mythic medium. Rewinds to a timestamp and leaves an exploding afterimage.",
 }

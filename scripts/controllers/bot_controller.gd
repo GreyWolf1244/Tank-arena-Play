@@ -101,7 +101,7 @@ func _ready() -> void:
 			_preferred_range = 38.0
 		"flanker":
 			_preferred_range = 36.0
-		"striker":
+		"striker", "assault/adaptive":
 			_preferred_range = 34.0
 			_angle_offset = deg_to_rad(20.0)
 		"support":
@@ -776,6 +776,13 @@ func _want_ability() -> bool:
 			return target != null or (foe != null and is_instance_valid(foe) and foe.alive) # the swarm finds its way
 		"duo":
 			return true # the Skyguard finds its own targets
+		"mimic":
+			# Adaptability (Hark's pick): adapt when an enemy hit landed in the last 3 s and HP is
+			# under 70% (the copy of whoever is hurting it), or under 35% whatever hit it last. It
+			# keeps driving and fighting meanwhile (no parking).
+			if tank.kit._clock - tank.kit.hit_taken_t < 3.0 and hp_frac < 0.7:
+				return true
+			return hp_frac < 0.35 and (target != null or tank.kit._clock - tank.kit.hit_taken_t < 6.0)
 		"titan":
 			# Hold the Line (Hark's pick): fold the walls out when taking fire in a fight, or with
 			# an enemy in view within 120 m. It still drives (at 40%), so no parking.

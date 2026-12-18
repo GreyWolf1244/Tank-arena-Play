@@ -173,7 +173,7 @@ func _physics_process(_delta: float) -> void:
 				for k in tk.kit.cloak_breaks:
 					ghost[k] = int(ghost.get(k, 0)) + int(tk.kit.cloak_breaks[k])
 		print("GHOST cloaks ended by: ", ghost)
-		print("SIM DONE over=", g.over, " winner=", g.winner, " abilities=", abilities, " heals=", heals, " vehement=", vehement, " burn_dmg=", Burn.total_damage, " enforcer=", enforcer, " clamps fired/latched=%d/%d" % [TreadClamp.fired, TreadClamp.latched], " relentless=", relentless, " mirage=", mirage, " lockdown=", lockdown, " scatter=", scatter, " paradox=", _paradox_report(), " titan=", _titan_report())
+		print("SIM DONE over=", g.over, " winner=", g.winner, " abilities=", abilities, " heals=", heals, " vehement=", vehement, " burn_dmg=", Burn.total_damage, " enforcer=", enforcer, " clamps fired/latched=%d/%d" % [TreadClamp.fired, TreadClamp.latched], " relentless=", relentless, " mirage=", mirage, " lockdown=", lockdown, " scatter=", scatter, " paradox=", _paradox_report(), " titan=", _titan_report(), " mimic=", _mimic_report())
 		get_tree().quit()
 
 
@@ -199,4 +199,18 @@ func _titan_report() -> Dictionary:
 			out.absorbed_dmg += t.kit.tt_absorbed_dmg
 			for k in t.kit.tt_ends:
 				out.ends[k] = int(out.ends.get(k, 0)) + int(t.kit.tt_ends[k])
+	return out
+
+
+## Mimic: Adaptabilities fired, by class, how they ended, HP healed.
+func _mimic_report() -> Dictionary:
+	var out := {"tanks": 0, "adapts": 0, "ends": {}, "healed": 0}
+	for n in get_tree().get_nodes_in_group("tanks"):
+		var t := n as Tank
+		if t != null and t.kit != null and t.kit.id == "mimic" and not (t is MirageHologram):
+			out.tanks += 1
+			out.adapts += t.kit.mm_uses
+			out.healed += t.kit.mm_healed
+			for k in t.kit.mm_ends:
+				out.ends[k] = int(out.ends.get(k, 0)) + int(t.kit.mm_ends[k])
 	return out

@@ -34,6 +34,7 @@ const COLORS := {
 	"scatter": Color(1.0, 0.72, 0.12),
 	"paradox": Color(0.55, 0.38, 1.0),
 	"titan": Color(0.35, 0.9, 1.0),
+	"mimic": Color(0.38, 1.0, 0.06),
 }
 
 static var _ring_mesh: TorusMesh
@@ -51,6 +52,10 @@ static func activate(tank: Tank, id: String) -> void:
 		Net.power_play(tank, id)
 	var parent := tank.get_parent()
 	var col: Color = COLORS.get(id, Color(1, 0.8, 0.4))
+	if id == "mimic" and tank.kit != null:
+		# Adaptability: everything in the colour of the class it adapted to.
+		var mc: String = tank.kit.mm_class if tank.kit.mm_class != "" else tank.kit.mm_next
+		col = MimicModel.CLASS_COLORS.get(mc, col)
 	var base := tank.global_position + Vector3(0, 0.15, 0)
 	if id == "pulse":
 		# The ring goes out with the heal, when the canisters slam down (heal_pulse).
@@ -64,6 +69,23 @@ static func activate(tank: Tank, id: String) -> void:
 		flares(tank)
 	if id == "titan":
 		titan_walls(tank)
+	if id == "mimic":
+		mimic_adapt(tank, col)
+
+
+## Mimic's Adaptability: as the armour panels flip over (~0.3 s in), a burst of class-coloured
+## light off each panel and a second tight ring, so everyone can read which class it copied.
+static func mimic_adapt(tank: Tank, col: Color) -> void:
+	var parent := tank.get_parent()
+	var later := func() -> void:
+		if not is_instance_valid(tank) or not tank.is_inside_tree() or not tank.alive:
+			return
+		for e in tank.get_meta("mimic_panels", []):
+			if is_instance_valid(e.node): # (untyped first: freed nodes)
+				Effects.flash(parent, (e.node as Node3D).global_position, Color(col, 0.8), 1.6, 0.25)
+		_ring(parent, tank.global_position + Vector3(0, 0.3, 0), col.lerp(Color.WHITE, 0.3), 5.5, 0.5)
+		_sparks(parent, tank.get_center() + Vector3(0, 0.4, 0), col)
+	tank.get_tree().create_timer(0.3, false).timeout.connect(later)
 
 
 ## Titan's Hold the Line: a dust burst where each wall slams out (once they are out, ~0.6 s in),

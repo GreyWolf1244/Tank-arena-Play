@@ -7,6 +7,7 @@ script = ExtResource("1_data")
 display_name = "Mirage"
 role = "Light"
 tier = "epic"
+role_class = "light"
 quote = "Doin’ what I do best… making the enemy team REGRET joining!"
 hull_size = Vector3(3.9, 1.1, 7.4)
 turret_size = Vector3(2.9, 0.78, 3.8)

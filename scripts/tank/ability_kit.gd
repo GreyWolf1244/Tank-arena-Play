@@ -190,6 +190,22 @@ extends Node
 ##              charge. It holds for RF_HOLD (8 s) after Hold the Line ends, then drains (RF_DECAY
 ##              a second). Death clears it. (Hark's picks.)
 ##
+##   Mimic      Adaptability (Daniel's doc, 2026-12-18): charges over time only (25 s, Hark's pick;
+##   (assault/  the doc says over time). F adapts to the class of the last enemy tank that hit it
+##   adaptive)  (mm_next: TankData.role_class of the shooter; a Mirage hologram or Paradox
+##              afterimage counts as its owner's class, missiles / mines / burn / drones as the
+##              firing tank's; medium when nothing has hit it yet, Hark's pick) for mm_dur:
+##                Light   +50% speed
+##                Medium  +25% speed, +25% armour
+##                Heavy   +75% max HP (the same HP added now, taken back in proportion at the end,
+##                        never below 1) and a slow heal (1.5% of base max HP a second, Hark's pick)
+##                Assault 20% faster reload (reload time / 1.2)
+##                Support heals 7% of max HP a second (never past max HP)
+##              The armour panels flip into a class shape and the hex panels / strips take the
+##              class colour (MimicModel), and flip back when it ends. An enemy EMP ends it.
+##              Evolution: every activation makes the next one MIMIC_STEP (1.5 s) longer, from 6 s
+##              to at most 15 s; it carries through deaths and resets each match (Hark's picks).
+##
 ## Power Plays that charge over time use charge_time; mark-based ones fill `charge` from marks.
 ## Drone rounds (info.source == "drone") don't earn marks.
 
@@ -211,6 +227,7 @@ const INFO := {
 	"paradox": ["Rewind", "Temporal residue", 28.0],
 	"demolisher": ["Missile rain", "Burning sensation", 28.0],
 	"titan": ["Hold the Line", "Return Fire", 30.0],
+	"mimic": ["Adaptability", "Evolution", 25.0],
 }
 ## Short Power Play / Perk lines for the Collection page cards (Hark's wording, 2026-12-09,
 ## condensed from the garage blurbs, which follow Daniel's units doc): [power play, perk].
@@ -230,9 +247,22 @@ const SHORT := {
 	"lockdown": ["After 4 hits, lock the stabilizer legs: your next shot deals 2.5x, always pens and goes through walls.", "When the legs fold back in: +30% driving speed for 5 s."],
 	"scatter": ["A turret door opens and 4 rockets launch skyward, then dive onto your targets: 500 damage each.", "Pellets that would ricochet explode instead, hurting every enemy close by."],
 	"titan": ["Fold out two huge side walls for 8 s: they soak up hits. You slow down; allies within 14 m take 35% less damage.", "Every hit your walls soak up builds charge that cuts your reload by up to 60%."],
+	"mimic": ["Copy the class of the last tank that hit you for 6 s: speed, armour, max HP, reload or healing.", "Every Adaptability lasts 1.5 s longer than the last, up to 15 s."],
 	"paradox": ["Place a timestamp, then press again within 10 s to snap back to it: position, HP and reload.", "Rewinding leaves an afterimage that soaks enemy fire for 3 s, then explodes for 500."],
 	"demolisher": ["Drop from a bomber's bay and steer the lead of a missile swarm for 3 s. You can't be hurt until it lands.", "Hits build Fire Charge. At 100 the target takes Burn II: 7% of its max HP a second for 3 s."],
 }
+const MIMIC_BASE_TIME := 6.0 ## Mimic: first Adaptability (Daniel's doc)
+const MIMIC_STEP := 1.5 ## Mimic: Evolution, +s per activation (Hark's pick)
+const MIMIC_MAX_TIME := 15.0 ## Mimic: Evolution cap (Daniel's doc)
+const MIMIC_FLIP := 0.6 ## Mimic: s for the panels to flip (either way)
+const ADAPT_LIGHT_SPEED := 1.5
+const ADAPT_MED_SPEED := 1.25
+const ADAPT_MED_ARMOR := 1.25
+const ADAPT_HEAVY_HP := 1.75
+const ADAPT_HEAVY_HEAL := 0.015 ## of base max HP a second (Hark's pick: "heals slowly")
+const ADAPT_ASSAULT_RELOAD := 1.0 / 1.2 ## 20% faster reload
+const ADAPT_SUPPORT_HEAL := 0.07 ## of max HP a second
+const ADAPT_CLASSES := ["light", "medium", "heavy", "assault", "support"]
 const HOLD_TIME := 8.0 ## Titan: s of Hold the Line (Hark's pick)
 const HOLD_SPEED := 0.4 ## Titan: speed while the walls are out (Hark's pick)
 const HOLD_DEPLOY := 0.9 ## s for the walls to fold out
@@ -435,6 +465,19 @@ var rw_ends := {} ## Paradox: how each timestamp ended ("rewind", "expired", "em
 var afterimage: Node ## Paradox: the last afterimage (untyped use: it gets freed)
 var _rw_marker: Node ## Paradox: the driver's timestamp marker (untyped use: it gets freed)
 var _rw_net_on := false ## online client: the host says a timestamp is set
+var mm_left := 0.0 ## Mimic: seconds of Adaptability left (0 = not adapted)
+var mm_total := 0.0 ## Mimic: length of the running Adaptability (HUD bar)
+var mm_class := "" ## Mimic: the class it adapted to ("" = none running)
+var mm_next := "medium" ## Mimic: class of the last enemy that hit it (what F adapts to)
+var mm_dur := MIMIC_BASE_TIME ## Mimic: Evolution, how long the next Adaptability lasts
+var mm_flip := 0.0 ## Mimic: panel flip 0 stowed .. 1 flipped
+var mm_shape := "medium" ## Mimic: class pose the panels flip into (kept while flipping back)
+var mm_uses := 0 ## Mimic: Adaptabilities started (tests)
+var mm_ends := {} ## Mimic: how each ended ("time", "emp", "death") -> count (tests)
+var mm_healed := 0 ## Mimic: HP its Heavy/Support heals gave back (tests)
+var _mm_heal_acc := 0.0
+var _mm_base_hp := 0 ## Mimic: max HP before a Heavy boost (0 = none applied)
+var _mm_net_on := false ## online client: the host says it is adapted
 var tt_left := 0.0 ## Titan: seconds of Hold the Line left (0 = walls not held out)
 var tt_wall := 0.0 ## Titan: wall pose, 0 stowed .. 1 out
 var tt_holds := 0 ## Titan: Hold the Lines started (tests)
@@ -473,12 +516,16 @@ func _ready() -> void:
 			break_cloak("hit"))
 	tank.destroyed.connect(_on_destroyed)
 	tank.respawned.connect(_on_respawned)
+	if id == "mimic":
+		Events.tank_damaged.connect(_mm_on_damaged)
 
 
 func is_ready() -> bool:
 	if dummy or holo_live or ld_state != LD_IDLE or sc_t >= 0.0 or rw_left > 0.0 or _rw_net_on:
 		return false
 	if tt_left > 0.0 or tt_wall > 0.0 or _tt_net_on:
+		return false
+	if mm_left > 0.0 or _mm_net_on:
 		return false
 	return charge >= 1.0 and active_left <= 0.0 and not volley_loaded and not is_guiding() and not rain_live() and not skyguard_up() \
 		and not clamp_flying() and cloak_left <= 0.0 and emp_left <= 0.0 and aps_left <= 0
@@ -596,6 +643,8 @@ func _physics_process(delta: float) -> void:
 		_apply_modifiers()
 		if id == "titan":
 			_tt_net_tick(delta)
+		if id == "mimic":
+			_mm_net_tick(delta)
 		if id == "mirage":
 			_clock += delta
 			_real_me_fx(passive_left > 0.0 and tank.alive)
@@ -609,7 +658,8 @@ func _physics_process(delta: float) -> void:
 		return
 	if not tank.alive:
 		return
-	if charge_time > 0.0 and cloak_left <= 0.0 and not holo_live and sc_t < 0.0 and rw_left <= 0.0 and not rain_live() and tt_left <= 0.0:
+	if charge_time > 0.0 and cloak_left <= 0.0 and not holo_live and sc_t < 0.0 and rw_left <= 0.0 and not rain_live() and tt_left <= 0.0 \
+			and mm_left <= 0.0:
 		charge = minf(charge + delta / charge_time, 1.0)
 	elif uses_marks():
 		charge = float(marks) / mark_goal()
@@ -700,6 +750,8 @@ func _activate() -> void:
 			_call_rain()
 		"titan":
 			_tt_start()
+		"mimic":
+			_mm_start()
 	PowerPlayFx.activate(tank, id)
 	Events.ability_used.emit(tank, active_name)
 
@@ -1481,6 +1533,11 @@ func _running_states(stop: bool) -> PackedStringArray:
 				out.append("missile rain") # the point missile goes off where it is
 				if stop:
 					guiding._detonate = true
+		"mimic":
+			if mm_left > 0.0:
+				out.append("adapt:" + mm_class) # the boost ends at once, panels flip back
+				if stop:
+					_mm_end("emp")
 		"titan":
 			if tt_left > 0.0:
 				out.append("walls") # fold back in at once; Return Fire charge kept (Hark's pick)
@@ -1908,6 +1965,8 @@ func _tick_passive(delta: float) -> void:
 			_tick_lockdown(delta)
 		"titan":
 			_tick_titan(delta)
+		"mimic":
+			_tick_mimic(delta)
 		"ghost":
 			if cloak_left > 0.0:
 				cloak_left = maxf(cloak_left - delta, 0.0)
@@ -1987,6 +2046,16 @@ func _apply_modifiers() -> void:
 		reload *= 1.0 - RF_MAX_CUT * clampf(rf_charge, 0.0, 1.0)
 		if rf_charge > 0.0:
 			glow = maxf(glow, 1.0 + 1.6 * rf_charge)
+	if id == "mimic" and (mm_left > 0.0 or _mm_net_on):
+		match mm_class:
+			"light":
+				speed *= ADAPT_LIGHT_SPEED
+			"medium":
+				speed *= ADAPT_MED_SPEED
+				armor *= ADAPT_MED_ARMOR
+			"assault":
+				reload *= ADAPT_ASSAULT_RELOAD
+		glow = 1.7
 	if id == "lockdown":
 		if passive_left > 0.0:
 			speed *= SHOOT_MOVE_BONUS
@@ -2010,6 +2079,8 @@ func _on_shell_hit(info: Dictionary) -> void:
 	if info.target == tank and info.get("result", -1) != -1 and info.shooter is Node and is_instance_valid(info.shooter) \
 			and info.shooter.get("team") != tank.team:
 		hit_taken_t = _clock # bots: "taking fire"
+		if id == "mimic":
+			_mm_note(info.shooter) # a bounce counts as an attack too
 	if cloak_left > 0.0 and info.target == tank and info.get("result", -1) != -1 and info.shooter is Node \
 			and is_instance_valid(info.shooter) and info.shooter.get("team") != tank.team:
 		break_cloak("hit") # The Unseen: anything that lands on the Ghost gives it away
@@ -2061,6 +2132,8 @@ func _on_shell_hit(info: Dictionary) -> void:
 		if tt_left <= 0.0:
 			charge = minf(charge + info.damage * DAMAGE_CHARGE, 1.0) # (held while EMP'D)
 		return
+	if id == "mimic":
+		return # Adaptability charges over time only
 	if id == "lockdown":
 		# Locked and loaded: 4 penetrating main-gun hits. Not while stabilized, and the pierce
 		# round's own hit doesn't count.
@@ -2168,6 +2241,7 @@ func _on_destroyed() -> void:
 	if rw_left > 0.0:
 		_rw_end("death")
 	_tt_clear()
+	_mm_clear("death", false)
 	if repair_drone_up():
 		repair_drone.leave()
 	_hit_times.clear()
@@ -2176,6 +2250,8 @@ func _on_destroyed() -> void:
 
 func _on_respawned() -> void:
 	passive_used = false
+	if id == "mimic":
+		_mm_clear("", false) # stowed and lit again; Evolution and the last attacker carry over
 	if id == "pulse":
 		PulseModel.set_lit(tank, true)
 		passive_cooldown = 0.0
@@ -2255,6 +2331,7 @@ func reset_all() -> void:
 	sc_rockets.clear()
 	_rw_clear()
 	_tt_clear()
+	_mm_clear("", true)
 	hit_taken_t = -99.0
 	if id == "ghost":
 		tank.set_cloaked(false, false)
@@ -2273,7 +2350,8 @@ func is_fresh() -> bool:
 		and not clamp_flying() and (_barrel_arcs == null or not is_instance_valid(_barrel_arcs)) \
 		and cloak_left == 0.0 and not tank.is_cloaked() and emp_left == 0.0 and aps_left == 0 \
 		and holos.is_empty() and not holo_live and ld_state == LD_IDLE and ld_leg == 0.0 and sc_t < 0.0 and rw_left <= 0.0 \
-		and tt_left <= 0.0 and tt_wall == 0.0 and rf_charge == 0.0
+		and tt_left <= 0.0 and tt_wall == 0.0 and rf_charge == 0.0 \
+		and mm_left <= 0.0 and mm_flip == 0.0 and mm_dur == MIMIC_BASE_TIME and mm_next == "medium"
 
 
 ## Short status for the HUD's Power Play line ("2/4 MARKS", "READY", "3.2 s").
@@ -2292,6 +2370,10 @@ func get_active_status() -> String:
 		return "HOLOGRAMS %d  %.1fs" % [holo_count(), active_left]
 	if cloak_left > 0.0:
 		return "CLOAKED %.1fs" % cloak_left
+	if id == "mimic" and (mm_left > 0.0 or _mm_net_on):
+		return "%s  %.1fs" % [mm_class.to_upper(), mm_left]
+	if id == "mimic":
+		return "NEXT: %s" % mm_next.to_upper()
 	if id == "titan" and (tt_left > 0.0 or _tt_net_on):
 		return "WALLS UP  %.1fs" % tt_left
 	if id == "titan" and tt_wall > 0.0:
@@ -2328,6 +2410,8 @@ func get_active_status() -> String:
 
 
 func get_passive_status() -> String:
+	if id == "mimic":
+		return "NEXT %.1fs%s" % [mm_dur, "  (MAX)" if mm_dur >= MIMIC_MAX_TIME else ""]
 	if id == "titan":
 		if rf_charge > 0.0:
 			var cut := roundi(RF_MAX_CUT * 100.0 * rf_charge)
@@ -2574,3 +2658,194 @@ func _tick_shield_ring() -> void:
 
 func _exit_tree() -> void:
 	_titan_register(false)
+
+
+# ---------------------------------------------------------------- Mimic: Adaptability / Evolution
+
+## The class a hit from `n` counts as: a Mirage hologram / Paradox afterimage counts as its
+## owner; any tank its TankData.role_class (medium when unset). "" for no tank.
+static func class_of(n) -> String:
+	if n == null or not is_instance_valid(n):
+		return ""
+	if n is MirageHologram and n.source != null and is_instance_valid(n.source):
+		n = n.source
+	if not (n is Tank) or (n as Tank).data == null:
+		return ""
+	var c := String((n as Tank).data.role_class)
+	return c if c in ADAPT_CLASSES else "medium"
+
+
+## Mimic: an enemy attacked it (a hit landed, bounces too, or damage from anything it fired).
+func _mm_note(by) -> void:
+	if by == null or not is_instance_valid(by) or by == tank:
+		return
+	var src = by
+	if by is MirageHologram and by.source != null and is_instance_valid(by.source):
+		src = by.source
+	if src.get("team") == tank.team:
+		return
+	var c := class_of(by)
+	if c != "":
+		mm_next = c
+
+
+func _mm_on_damaged(t: Node, _amount: int, attacker: Node) -> void:
+	if t == tank and not net_passive:
+		_mm_note(attacker)
+
+
+## Adaptability is running (here on the host, or as the host reports it online).
+func adapting() -> bool:
+	return id == "mimic" and (mm_left > 0.0 or _mm_net_on) and tank.alive
+
+
+func _mm_start() -> void:
+	mm_class = mm_next
+	mm_shape = mm_class
+	mm_total = mm_dur
+	mm_left = mm_dur
+	mm_uses += 1
+	mm_dur = minf(mm_dur + MIMIC_STEP, MIMIC_MAX_TIME) # Evolution: the next one lasts longer
+	_mm_heal_acc = 0.0
+	if mm_class == "heavy":
+		_mm_heavy_on()
+	if tank.is_inside_tree():
+		var col: Color = MimicModel.CLASS_COLORS.get(mm_class, Color.WHITE)
+		Effects.flash(tank.get_parent(), tank.get_center(), Color(col, 0.75), 6.0, 0.4)
+		Effects.floating_text(tank.get_parent(), tank.get_center() + Vector3(0, 2.6, 0), "ADAPT: " + mm_class.to_upper(), col, 96)
+		Sfx.play_at(tank.get_parent(), Sfx.CLAMP_LATCH, tank.get_center(), 0.0 if tank.is_player else -3.0, 0.8, 16.0, 180.0)
+		Sfx.play_at(tank.get_parent(), Sfx.CANISTER_RISE, tank.get_center(), -4.0 if tank.is_player else -7.0, 1.15, 14.0, 140.0)
+	_apply_modifiers()
+
+
+## Heavy: max HP x1.75 on this tank's own TankData copy (Tank duplicates it for the Mimic), and
+## the same HP added now.
+func _mm_heavy_on() -> void:
+	if _mm_base_hp > 0:
+		return
+	_mm_base_hp = tank.data.max_hp
+	var boosted := roundi(_mm_base_hp * ADAPT_HEAVY_HP)
+	tank.data.max_hp = boosted
+	tank.hp = mini(tank.hp + (boosted - _mm_base_hp), boosted)
+	tank.hp_changed.emit(tank.hp, tank.data.max_hp)
+
+
+## Heavy ends: max HP back, current HP scaled down in proportion (never to 0 here).
+func _mm_heavy_off(scale_hp: bool) -> void:
+	if _mm_base_hp <= 0:
+		return
+	var boosted := tank.data.max_hp
+	tank.data.max_hp = _mm_base_hp
+	if scale_hp and tank.alive:
+		tank.hp = clampi(roundi(float(tank.hp) * float(_mm_base_hp) / float(maxi(boosted, 1))), 1, _mm_base_hp)
+	else:
+		tank.hp = mini(tank.hp, _mm_base_hp)
+	_mm_base_hp = 0
+	tank.hp_changed.emit(tank.hp, tank.data.max_hp)
+
+
+## Adaptability ends (time ran out, or an EMP): the boost goes, the panels flip back.
+func _mm_end(why: String) -> void:
+	if mm_left <= 0.0 and mm_class == "":
+		return
+	mm_left = 0.0
+	mm_ends[why] = int(mm_ends.get(why, 0)) + 1
+	_mm_heavy_off(true)
+	mm_class = ""
+	if tank.is_inside_tree():
+		Sfx.play_at(tank.get_parent(), Sfx.CLAMP_LATCH, tank.get_center(), -3.0 if tank.is_player else -6.0, 0.95, 14.0, 140.0)
+	_apply_modifiers()
+
+
+## Death / new match: boost off at once, panels stowed. Evolution and the last attacker carry
+## over a death; a new match (`full`) resets them.
+func _mm_clear(why: String, full: bool) -> void:
+	if id != "mimic":
+		return
+	if mm_left > 0.0 and why != "":
+		mm_ends[why] = int(mm_ends.get(why, 0)) + 1
+	mm_left = 0.0
+	mm_class = ""
+	_mm_heavy_off(false)
+	_mm_net_on = false
+	_mm_heal_acc = 0.0
+	mm_flip = 0.0
+	if full:
+		mm_dur = MIMIC_BASE_TIME
+		mm_next = "medium"
+		mm_shape = "medium"
+	MimicModel.pose_adapt(tank, 0.0, mm_shape)
+	if tank.alive:
+		MimicModel.set_adapt_color(tank, MimicModel.CLASS_COLORS[MimicModel.IDLE], 1.0)
+	else:
+		MimicModel.set_dead(tank)
+
+
+func _tick_mimic(delta: float) -> void:
+	if mm_left > 0.0:
+		mm_left = maxf(mm_left - delta, 0.0)
+		var heal_rate := 0.0
+		if mm_class == "heavy":
+			heal_rate = ADAPT_HEAVY_HEAL * float(_mm_base_hp if _mm_base_hp > 0 else tank.data.max_hp)
+		elif mm_class == "support":
+			heal_rate = ADAPT_SUPPORT_HEAL * float(tank.data.max_hp)
+		if heal_rate > 0.0 and tank.hp < tank.data.max_hp:
+			_mm_heal_acc += heal_rate * delta
+			var whole := int(_mm_heal_acc)
+			if whole > 0:
+				_mm_heal_acc -= whole
+				mm_healed += tank.heal(whole, tank)
+		if mm_left <= 0.0:
+			mm_left = 0.001 # let _mm_end run
+			_mm_end("time")
+	_mm_pose(delta, mm_left > 0.0)
+	passive_left = 0.0
+
+
+## Panels and colour follow the boost (host and offline: the kit's own state; clients: the flag).
+func _mm_pose(delta: float, on: bool) -> void:
+	mm_flip = move_toward(mm_flip, 1.0 if on else 0.0, delta / MIMIC_FLIP)
+	MimicModel.pose_adapt(tank, mm_flip, mm_shape)
+	if not tank.alive:
+		return
+	var idle: Color = MimicModel.CLASS_COLORS[MimicModel.IDLE]
+	var col: Color = MimicModel.CLASS_COLORS.get(mm_shape, idle)
+	var pulse := 1.0 + (0.25 * sin(_clock * 6.0) if on else 0.0)
+	MimicModel.set_adapt_color(tank, idle.lerp(col, mm_flip), lerpf(1.0, 1.5, mm_flip) * pulse)
+
+
+## Online client: the boost and its look follow the host's flag (1024) and class.
+func _mm_net_tick(delta: float) -> void:
+	_clock += delta
+	if _mm_net_on:
+		mm_left = maxf(mm_left - delta, 0.0)
+	_mm_pose(delta, _mm_net_on and tank.alive)
+
+
+## Net: the host's view of this Mimic (status flag 1024, seconds left in x[7], class index in
+## x[8], max HP in x[9]).
+func mm_net_state(on: bool, left: float, cls: int, max_hp: int) -> void:
+	if on and cls >= 0 and cls < ADAPT_CLASSES.size():
+		mm_class = ADAPT_CLASSES[cls]
+		mm_shape = mm_class
+	if on != _mm_net_on:
+		_mm_net_on = on
+		if on and tank.is_inside_tree():
+			Sfx.play_at(tank.get_parent(), Sfx.CLAMP_LATCH, tank.get_center(), 0.0 if tank.is_player else -3.0, 0.8, 16.0, 180.0)
+		if not on:
+			mm_class = ""
+	mm_left = left if on else 0.0
+	var want := max_hp if (on and max_hp > 0) else (tank.data.max_hp if _mm_base_hp <= 0 else _mm_base_hp)
+	if on and max_hp > 0 and _mm_base_hp <= 0 and max_hp != tank.data.max_hp:
+		_mm_base_hp = tank.data.max_hp
+	if not on and _mm_base_hp > 0:
+		want = _mm_base_hp
+		_mm_base_hp = 0
+	if want != tank.data.max_hp:
+		tank.data.max_hp = want
+		tank.hp_changed.emit(tank.hp, tank.data.max_hp)
+	_apply_modifiers()
+
+
+static func class_index(c: String) -> int:
+	return ADAPT_CLASSES.find(c)

@@ -7,6 +7,7 @@ script = ExtResource("1_data")
 display_name = "Lockdown"
 role = "Support/Sniper"
 tier = "legendary"
+role_class = "support"
 quote = "Locking down and loading up…"
 hull_size = Vector3(4.2, 1.05, 8.0)
 turret_size = Vector3(2.0, 1.65, 2.8)

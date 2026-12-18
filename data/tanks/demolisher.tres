@@ -7,6 +7,7 @@ script = ExtResource("1_data")
 display_name = "Demolisher"
 role = "Assault"
 tier = "legendary"
+role_class = "assault"
 quote = "Go boom, go win"
 hull_size = Vector3(4.4, 1.35, 7.6)
 turret_size = Vector3(3.1, 1.2, 4.0)

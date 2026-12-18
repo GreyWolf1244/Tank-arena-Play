@@ -8,6 +8,7 @@ display_name = "Relentless"
 tank_id = "relentless_tank"
 role = "Heavy Modern"
 tier = "legendary"
+role_class = "heavy"
 quote = "Sorry, did I interrupt your little victory plan?"
 hull_size = Vector3(4.3, 1.25, 8.0)
 turret_size = Vector3(3.2, 1.16, 4.6)
