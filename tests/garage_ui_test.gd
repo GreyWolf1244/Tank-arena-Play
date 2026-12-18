@@ -264,13 +264,13 @@ func _ready() -> void:
 	var lb_txt := ""
 	for l in lb.find_children("*", "Label", true, false):
 		lb_txt += (l as Label).text + " "
-	_check(lb_txt.contains("BRANCH B") and lb_txt.contains("PARADOX") and lb_txt.contains("MYTHIC") and not lb_txt.contains("COMING SOON"), "lane B: BRANCH B heading, PARADOX, MYTHIC (%s)" % lb_txt.strip_edges())
+	_check(lb_txt.contains("BRANCH B") and lb_txt.contains("DEMOLISHER") and lb_txt.contains("PARADOX") and not lb_txt.contains("COMING SOON"), "lane B: BRANCH B heading, DEMOLISHER then PARADOX (%s)" % lb_txt.strip_edges())
 	var lpic := lb.find_child("Group", true, false)
 	var lpics := 0
 	for ch in lpic.get_children():
 		if ch is TextureRect and String(ch.name).begins_with("Pic_") and ch.texture != null:
 			lpics += 1
-	_check(lpics == 1, "lane B has Paradox's card art")
+	_check(lpics == 2, "lane B has the Demolisher and Paradox card art (%d)" % lpics)
 	_check(states.get("strongarm") == "owned" and states.get("ghost") == "research" and states.get("mirage") == "shop" and states.get("vehement") == "locked", "states: owned / research / shop / locked")
 	var scroll := page.find_child("Line", true, false) as ScrollContainer
 	_check(scroll != null and scroll.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED and scroll.get_h_scroll_bar().max_value > scroll.size.x, "cards scroll sideways (%d px of cards)" % (scroll.get_h_scroll_bar().max_value if scroll else 0))

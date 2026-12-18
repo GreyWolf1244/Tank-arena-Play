@@ -109,7 +109,7 @@ func _run() -> void:
 	_check(MainMenu.TANK_BLURB.has("paradox") and AbilityKit.SHORT.has("paradox") and Progression.BLURB.has("paradox"), "garage blurb, collection lines, offer blurb")
 	_check(ResourceLoader.exists("res://textures/loading/paradox.jpg") and ResourceLoader.exists("res://textures/cards/paradox.png"), "loading art + card cut-out")
 	_check(ResourceLoader.exists("res://textures/ui/collection/paradox.webp") and ResourceLoader.exists("res://textures/ui/collection/icon_paradox.webp"), "collection art + icon")
-	_check(Progression.BRANCH.size() == 2 and Progression.BRANCH[1] == "paradox", "Progression: Paradox in branch B (for now)")
+	_check(Progression.LANE_B_MORE.has("paradox") and Progression.TREE["demolisher"].has("paradox"), "Progression: Paradox behind the Demolisher in lane B")
 	_check(P.get_meta("paradox_glow", null) != null and is_equal_approx((P.get_meta("paradox_glow") as StandardMaterial3D).emission_energy_multiplier, ParadoxModel.RING_E), "model: drum rings, idle glow")
 	_check(P.global_position.y > -1.0, "standing")
 

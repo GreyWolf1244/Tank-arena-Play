@@ -1612,7 +1612,7 @@ func _open_offer(unlocked := "") -> void:
 		lockb.name = "Pick_%s" % Progression.BRANCH_SOON
 		sv.add_child(lockb)
 	elif branch:
-		# The split with a tank in each branch (Scatter in A, Paradox in B for now): pick one,
+		# The split with a tank in each branch (Scatter in A, Demolisher in B): pick one,
 		# the other goes to the SHOP like any skipped offer.
 		h.text = "THE TREE SPLITS - CHOOSE A BRANCH"
 		sub.text = "You've been through every offer in the tree. Pick the branch to research next.\nThe other branch's tank goes to the SHOP."

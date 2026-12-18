@@ -9,7 +9,7 @@ extends Control
 ## the page opens. A READY tank pulses with an UNLOCK button: clicking it unlocks it (cinematic,
 ## then the next offer). The row scrolls sideways: drag (touch or mouse) or the wheel.
 ## The last card is the split after the full tree (Daniel, 2026-12-09): two lanes stacked, the
-## track forks into both; lane A holds Scatter, lane B Paradox (for now, Daniel 2026-12-15; with
+## track forks into both; lane A holds Scatter, lane B Demolisher then Paradox (Daniel 2026-12-17; with
 ## no tank it is a locked COMING SOON slot whose lane is dashed and never fills). The track fills
 ## the lane being researched (or owned); the other lane is drawn plain.
 
@@ -463,7 +463,7 @@ func _card(i: int, c: Dictionary) -> Control:
 
 
 ## The split after the full tree: a title strip, then two stacked lanes, one per branch. A lane
-## with a tank (Scatter in A; Paradox in B for now, Daniel 2026-12-15) gets a small group shot and a
+## with a tank (Scatter in A; Demolisher then Paradox in B, Daniel 2026-12-17) gets a small group shot and a
 ## column per tank with the same states as any card. A branch with no tank yet (c.soon) shows the
 ## COMING SOON slot (a dark silhouette, never unlockable).
 func _branch_card(i: int, c: Dictionary) -> Control:

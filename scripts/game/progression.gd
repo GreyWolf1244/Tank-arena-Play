@@ -12,7 +12,7 @@ extends RefCounted
 ##    (tanks with an owned parent and their extra prereqs met, not owned, not in the shop),
 ##    children of the tank just unlocked first. The one picked becomes the research target,
 ##    the others go to the SHOP, where they cost GSL Credits (more than researching).
-##  - When the tree's regular offers run out, the branch tanks (Scatter, Paradox) are offered
+##  - When the tree's regular offers run out, the branch tanks (Scatter, Demolisher) are offered
 ##    together, one per branch (see BRANCH).
 ##  - No target and nothing left to offer (all owned, Scatter included, or the rest are in the
 ##    shop): XP turns into credits at XP_TO_CREDITS.
@@ -36,7 +36,7 @@ const TREE := {
 	"ghost": ["enforcer", "ripoff"],
 	"mirage": ["ripoff", "relentless_tank"],
 	"duo": ["lockdown", "relentless_tank"],
-	"vehement": ["demolisher"], "demolisher": [], "lockdown": [], "relentless_tank": [], "enforcer": [], "ripoff": [],
+	"vehement": [], "demolisher": ["paradox"], "lockdown": [], "relentless_tank": [], "enforcer": [], "ripoff": [],
 	"scatter": [], "paradox": [],
 }
 ## Extra tanks that must be owned before a tank can be offered (Daniel's example: Vehement).
@@ -51,11 +51,12 @@ const REQUIRES := {"vehement": ["hamr-9", "commander"]}
 ## (Scatter is Legendary: 7000 XP / 14000 credits; Hark's pick).
 ## BRANCH[0] fills lane A of the split card, BRANCH[1] lane B; with only one tank here lane B is
 ## the locked COMING SOON slot (BRANCH_SOON).
-## Paradox sits in lane B TEMPORARILY (Daniel, 2026-12-15): it gets bumped out once Daniel designs
-## a new Legendary for that slot (a Mythic shouldn't sit next to Scatter long-term). To swap: put
-## the new tank's key in place of "paradox" here (or drop "paradox" to bring COMING SOON back),
-## and give Paradox its new home (TREE / a new branch). Nothing else keys off Paradox being here.
-const BRANCH := ["scatter", "paradox"]
+## Daniel, 2026-12-17: the Demolisher is branch B and Paradox is bumped back behind it: Paradox
+## is offered once the Demolisher is owned (TREE "demolisher" -> "paradox") and sits second in
+## lane B on the split card (LANE_B_MORE). It is not a tree tank (tree_keys) and not offered with
+## the split.
+const BRANCH := ["scatter", "demolisher"]
+const LANE_B_MORE := ["paradox"]
 const BRANCH_SOON := "coming_soon"
 
 ## Research cost in XP and shop price in credits, by tier (Hark's picks).
@@ -117,7 +118,7 @@ static func all_keys() -> Array:
 static func tree_keys() -> Array:
 	var out := []
 	for k in all_keys():
-		if not k in BRANCH:
+		if not k in BRANCH and not k in LANE_B_MORE:
 			out.append(k)
 	return out
 
@@ -627,6 +628,7 @@ static func cards() -> Array:
 	var out: Array = [{"kind": "starter", "after": "", "keys": [START]}, {"kind": "first", "after": START, "keys": [FIRST_TARGET]}]
 	var seen: Array = [START, FIRST_TARGET]
 	seen.append_array(BRANCH) # the branch tanks always sit on the split card at the end
+	seen.append_array(LANE_B_MORE) # ...and the tanks behind them in lane B
 	for e in st.sets:
 		var keys: Array = []
 		for k in e.tanks:
@@ -657,7 +659,7 @@ static func cards() -> Array:
 		i += 3
 	# The split after the full tree: one card with a lane per branch (the page draws the track
 	# forking into them). keys = the branch tanks that exist; soon = branches still to come.
-	out.append({"kind": "branch", "after": "", "keys": BRANCH.duplicate(), "soon": branch_soon()})
+	out.append({"kind": "branch", "after": "", "keys": BRANCH.duplicate() + LANE_B_MORE, "soon": branch_soon()})
 	return out
 
 

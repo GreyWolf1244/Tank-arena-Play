@@ -86,8 +86,8 @@ func _run() -> void:
 		"data: 1700 HP, 200, 2.5 s, %d km/h" % roundi(d.forward_speed * 3.6))
 	_check(d.quote == "Go boom, go win", "quote")
 	_check(GameConfig.TANKS.has("res://data/tanks/demolisher.tres") and MainMenu.TANK_BLURB.has("demolisher") \
-		and AbilityKit.SHORT.has("demolisher") and Progression.BLURB.has("demolisher") and Progression.TREE["vehement"].has("demolisher"),
-		"tank list, blurbs, tree (after Vehement)")
+		and AbilityKit.SHORT.has("demolisher") and Progression.BLURB.has("demolisher") and Progression.BRANCH[1] == "demolisher",
+		"tank list, blurbs, branch B")
 	_check(P.global_position.y > -1.0, "standing")
 
 	# ---------------------------------------------------------------- Burning sensation

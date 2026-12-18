@@ -76,14 +76,16 @@ func _ready() -> void:
 		later_ok = later_ok and c.kind == "later" and c.keys.size() <= 3 and not "scatter" in c.keys
 	_check(later_ok, "the rest in sets of up to 3")
 	var last: Dictionary = cl[cl.size() - 1]
-	_check(last.kind == "branch" and last.keys == ["scatter", "paradox"] and (last.get("soon", []) as Array).is_empty(),
-		"the last card is the split: Scatter in lane A, Paradox in lane B (for now), no COMING SOON (%s)" % [last])
-	_check(Progression.status("paradox") == "locked" and Progression.lock_reason("paradox").contains("1/14"),
-		"Paradox locked on a fresh profile: %s" % Progression.lock_reason("paradox"))
-	_check(Progression.xp_cost("paradox") == 10000 and Progression.shop_price("paradox") == 20000 and Progression.tier_of("paradox") == "mythic",
-		"Paradox: Mythic 10000 XP / 20000 credits")
-	_check(not "paradox" in Progression.tree_keys() and Progression.tree_keys().size() == 14, "Paradox is a branch tank, not a tree tank")
-	_check(Progression.status("scatter") == "locked" and Progression.lock_reason("scatter").contains("1/14"),
+	_check(last.kind == "branch" and last.keys == ["scatter", "demolisher", "paradox"] and (last.get("soon", []) as Array).is_empty(),
+		"the last card is the split: Scatter in lane A, Demolisher in lane B (for now), no COMING SOON (%s)" % [last])
+	_check(Progression.status("demolisher") == "locked" and Progression.lock_reason("demolisher").contains("1/13"),
+		"Demolisher locked on a fresh profile: %s" % Progression.lock_reason("demolisher"))
+	_check(Progression.xp_cost("demolisher") == 7000 and Progression.shop_price("demolisher") == 14000 and Progression.tier_of("demolisher") == "legendary",
+		"Demolisher: Legendary 7000 XP / 14000 credits")
+	_check(Progression.status("paradox") == "locked" and Progression.lock_reason("paradox").contains("DEMOLISHER") and not "paradox" in Progression.tree_keys(),
+		"Paradox bumped behind the Demolisher in lane B: %s" % Progression.lock_reason("paradox"))
+	_check(not "demolisher" in Progression.tree_keys() and Progression.tree_keys().size() == 13, "Demolisher is a branch tank, not a tree tank")
+	_check(Progression.status("scatter") == "locked" and Progression.lock_reason("scatter").contains("1/13"),
 		"Scatter locked on a fresh profile: %s" % Progression.lock_reason("scatter"))
 	_check(is_equal_approx(Progression.track_progress(cl), 1.0), "track at the start of the Wasp card (%.2f)" % Progression.track_progress(cl))
 
@@ -181,8 +183,8 @@ func _ready() -> void:
 			for k in Progression.tree_keys():
 				scatter_in_shop_seen += int(k in st.shop)
 			_check(Progression.tree_exhausted(st) and st.target == "", "Scatter offered once the tree's offers ran out")
-			_check(st.offer == ["scatter", "paradox"], "the split offer: Scatter (branch A) and Paradox (branch B) %s" % [st.offer])
-			_check(Progression.status("paradox") == "offer", "Paradox offered on the split card")
+			_check(st.offer == ["scatter", "demolisher"], "the split offer: Scatter (branch A) and Demolisher (branch B) %s" % [st.offer])
+			_check(Progression.status("demolisher") == "offer", "Demolisher offered on the split card")
 			var clb := Progression.cards()
 			_check(clb[clb.size() - 1].kind == "branch" and Progression.status("scatter") == "offer", "Scatter offered on the split card")
 			_check(absf(Progression.track_progress(clb) - float(clb.size() - 1)) < 0.001, "track at the start of the split card (%.2f of %d)" % [Progression.track_progress(clb), clb.size()])
@@ -204,9 +206,9 @@ func _ready() -> void:
 		else:
 			break
 	st = Progression.state()
-	_check(Progression.tree_keys().size() == 14 and scatter_seen_at > 0 and scatter_seen_at < 14 and scatter_in_shop_seen > 0, "Scatter offered once the offers ran out, shop tanks not bought (%d owned + %d in shop, the rest out of reach behind them)" % [scatter_seen_at, scatter_in_shop_seen])
+	_check(Progression.tree_keys().size() == 13 and scatter_seen_at > 0 and scatter_seen_at < 13 and scatter_in_shop_seen > 0, "Scatter offered once the offers ran out, shop tanks not bought (%d owned + %d in shop, the rest out of reach behind them)" % [scatter_seen_at, scatter_in_shop_seen])
 	_check(not scatter_in_shop and "scatter" in st.owned, "Scatter never went to the shop; researched and owned")
-	_check("paradox" in st.owned, "Paradox (skipped into the shop at the split) bought and owned")
+	_check("demolisher" in st.owned, "Demolisher (skipped into the shop at the split) bought and owned")
 	_check(not Progression.owns(Progression.BRANCH_SOON) and not Progression.BRANCH_SOON in Progression.frontier(), "COMING SOON still locked with everything owned")
 	_check("lockdown" in st.owned, "Lockdown reachable")
 	_check(st.owned.size() == GameConfig.TANKS.size(), "every tank reachable (%d/%d)" % [st.owned.size(), GameConfig.TANKS.size()])
@@ -259,16 +261,17 @@ func _ready() -> void:
 	_reset()
 	var s2 := {"owned": ["strongarm", "wasp", "pulse"], "target": "", "xp": 0, "shop": ["hamr-9", "commander", "ghost", "duo", "lockdown"], "offer": []}
 	Progression._save(s2)
-	_check(Progression.pending_offer() == ["scatter", "paradox"], "no regular offer left (children in the shop): the split offered %s" % [Progression.pending_offer()])
+	_check(Progression.pending_offer() == ["scatter", "demolisher"], "no regular offer left (children in the shop): the split offered %s" % [Progression.pending_offer()])
 	var c1 := Progression.add_xp(400)
 	_check(c1.converted == 0 and Progression.xp() == 400, "its XP banks while the split offer waits")
 	# Same with Scatter already owned: nothing to research, XP converts.
 	_reset()
 	s2.owned.append("scatter")
 	Progression._save(s2)
-	_check(Progression.pending_offer() == ["paradox"], "Scatter owned, Paradox not: Paradox still offered %s" % [Progression.pending_offer()])
+	_check(Progression.pending_offer() == ["demolisher"], "Scatter owned, Demolisher not: Demolisher still offered %s" % [Progression.pending_offer()])
 	_reset()
-	s2.owned.append("paradox")
+	s2.owned.append("demolisher")
+	s2.owned.append("paradox") # (behind the Demolisher in lane B)
 	Progression._save(s2)
 	_check(Progression.frontier().is_empty() and Progression.pending_offer().is_empty(), "frontier empty (all children in shop, both branch tanks owned)")
 	var c2 := Progression.add_xp(400)
@@ -307,24 +310,24 @@ func _ready() -> void:
 	_check(not "scatter" in Progression.frontier() and Progression.pending_offer() == ["ghost"] and Progression.status("scatter") == "locked", "Ghost still on offer: Scatter not offered")
 	# Picked: Ghost researching -> still no Scatter.
 	_check(Progression.pick("ghost") and not "scatter" in Progression.frontier() and Progression.status("scatter") == "locked", "Ghost researching: Scatter not offered")
-	_check(Progression.lock_reason("scatter").contains("13/14"), "lock text: %s" % Progression.lock_reason("scatter"))
+	_check(Progression.lock_reason("scatter").contains("12/13"), "lock text: %s" % Progression.lock_reason("scatter"))
 	Progression.add_xp(maxi(Progression.xp_cost("ghost"), 0))
 	var cg := Progression.add_xp(0)
 	_check(cg.converted == 0, "no conversion while Ghost waits READY")
-	_check(Progression.unlock_ready() == "ghost" and Progression.pending_offer() == ["scatter", "paradox"], "Ghost unlocked, Duo + Lockdown still in the shop -> the split offer %s" % [Progression.pending_offer()])
-	_check(Progression.lock_reason("paradox").contains("14/14"), "Paradox lock text: %s" % Progression.lock_reason("paradox"))
+	_check(Progression.unlock_ready() == "ghost" and Progression.pending_offer() == ["scatter", "demolisher"], "Ghost unlocked, Duo + Lockdown still in the shop -> the split offer %s" % [Progression.pending_offer()])
+	_check(Progression.lock_reason("demolisher").contains("13/13"), "Demolisher lock text: %s" % Progression.lock_reason("demolisher"))
 	_check(Progression.shop() == ["duo", "lockdown"] and Progression.status("duo") == "shop", "shop tanks stay buyable, not required")
 	_check(Progression.pick("scatter") and Progression.target() == "scatter", "pick Scatter: researching it")
 	Progression.add_xp(7000)
 	_check(Progression.status("scatter") == "ready" and Progression.unlock_ready() == "scatter" and Progression.owns("scatter"), "Scatter ready at 7000, unlocked by hand")
 	_check(Progression.pending_offer().is_empty() and Progression.target() == "", "nothing after Scatter yet")
-	_check(Progression.status("paradox") == "shop" and "paradox" in Progression.shop(), "the branch not picked (Paradox) went to the shop")
+	_check(Progression.status("demolisher") == "shop" and "demolisher" in Progression.shop(), "the branch not picked (Demolisher) went to the shop")
 	Credits._save_total(Progression.shop_price("duo"))
 	_check(Progression.buy("duo") and Progression.owns("duo") and Progression.pending_offer().is_empty(), "shop tank bought after Scatter: owned, nothing new to offer")
 	# 12 owned + Ghost in the shop, no target or offer (the old rule's dead end): Scatter on load.
 	_reset()
 	Progression._save({"owned": twelve, "target": "", "xp": 0, "shop": ["ghost"], "offer": [], "sets": []})
-	_check(Progression.pending_offer() == ["scatter", "paradox"] and Progression.status("scatter") == "offer", "old save, 13/14 with Ghost in the shop: the split offered on load")
+	_check(Progression.pending_offer() == ["scatter", "demolisher"] and Progression.status("scatter") == "offer", "old save, 12/13 with Ghost in the shop: the split offered on load")
 	_check(Progression.lock_reason("ghost") != "" and Progression.status("ghost") == "shop", "Ghost still in the shop")
 	# Old save without sets, offers run out with tanks in the shop: rebuilt sets + the split offer.
 	_reset()
@@ -337,7 +340,7 @@ func _ready() -> void:
 	cfgo.set_value("progress", "offer", [])
 	cfgo.save(Credits.file)
 	st = Progression.state()
-	_check(st.offer == ["scatter", "paradox"] and st.xp == 1500, "old save (no sets), 3 tanks in the shop: the split offered on load, XP kept")
+	_check(st.offer == ["scatter", "demolisher"] and st.xp == 1500, "old save (no sets), 3 tanks in the shop: the split offered on load, XP kept")
 	_check(Progression.pick("scatter") and Progression.xp() == 1500 and Progression.status("scatter") == "research", "picked: 1500 banked toward Scatter")
 	# Enforcer never offered (its only parent Ghost is in the shop): no offer can come, so the
 	# split is offered anyway.
@@ -345,7 +348,7 @@ func _ready() -> void:
 	var eleven := twelve.duplicate()
 	eleven.erase("enforcer")
 	Progression._save({"owned": eleven, "target": "", "xp": 0, "shop": ["ghost"], "offer": [], "sets": []})
-	_check(Progression.pending_offer() == ["scatter", "paradox"] and Progression.status("enforcer") == "locked", "Enforcer out of reach behind the shop: the split still offered")
+	_check(Progression.pending_offer() == ["scatter", "demolisher"] and Progression.status("enforcer") == "locked", "Enforcer out of reach behind the shop: the split still offered")
 	_reset()
 	var cfgm := ConfigFile.new()
 	cfgm.load(Credits.file)
@@ -356,27 +359,28 @@ func _ready() -> void:
 	cfgm.set_value("progress", "offer", [])
 	cfgm.set_value("progress", "sets", [])
 	cfgm.save(Credits.file)
-	_check(Progression.pending_offer() == ["scatter", "paradox"], "a finished tree from before the split gets the split offer on load")
+	_check(Progression.pending_offer() == ["scatter", "demolisher"], "a finished tree from before the split gets the split offer on load")
 	var cv := Progression.add_xp(400)
 	_check(cv.converted == 0 and Progression.xp() == 400, "its XP banks (no conversion) while the offer waits")
 	_reset()
 
-	# Branch B picked (Paradox, for now): researched at 10000 XP, unlocked by hand; Scatter to the shop.
-	Progression._save({"owned": all13, "target": "", "xp": 0, "shop": [], "offer": ["scatter", "paradox"], "sets": []})
-	_check(Progression.pick("paradox") and Progression.target() == "paradox" and Progression.status("scatter") == "shop", "pick Paradox: researching it, Scatter to the shop")
+	# Branch B picked (Demolisher, for now): researched at 7000 XP, unlocked by hand; Scatter to the shop.
+	Progression._save({"owned": all13, "target": "", "xp": 0, "shop": [], "offer": ["scatter", "demolisher"], "sets": []})
+	_check(Progression.pick("demolisher") and Progression.target() == "demolisher" and Progression.status("scatter") == "shop", "pick Demolisher: researching it, Scatter to the shop")
 	var clp := Progression.cards()
-	_check(absf(Progression.track_progress(clp) - float(clp.size() - 1)) < 0.001, "track at the start of the split card while Paradox researches (%.3f)" % Progression.track_progress(clp))
-	Progression.add_xp(9999)
-	_check(Progression.status("paradox") == "research", "9999 XP: Paradox still researching")
+	_check(absf(Progression.track_progress(clp) - float(clp.size() - 1)) < 0.001, "track at the start of the split card while Demolisher researches (%.3f)" % Progression.track_progress(clp))
+	Progression.add_xp(6999)
+	_check(Progression.status("demolisher") == "research", "6999 XP: Demolisher still researching")
 	Progression.add_xp(1)
-	_check(Progression.status("paradox") == "ready" and Progression.unlock_ready() == "paradox" and Progression.owns("paradox"), "Paradox ready at 10000, unlocked by hand")
+	_check(Progression.status("demolisher") == "ready" and Progression.unlock_ready() == "demolisher" and Progression.owns("demolisher"), "Demolisher ready at 7000, unlocked by hand")
+	_check(Progression.pending_offer() == ["paradox"] and Progression.status("paradox") == "offer", "Demolisher owned: Paradox offered next %s" % [Progression.pending_offer()])
 	Credits._save_total(Progression.shop_price("scatter"))
 	_check(Progression.buy("scatter") and Progression.owns("scatter") and Credits.total() == 0, "Scatter bought from the shop for 14000")
 	_reset()
 
 	# Dev override.
 	Progression.set_unlock_all(1)
-	_check(Progression.owns("lockdown") and Progression.owns("scatter") and Progression.owns("paradox") and Progression.status("ripoff") == "owned" and Progression.target() == "" and Progression.shop().is_empty(), "unlockall owns everything")
+	_check(Progression.owns("lockdown") and Progression.owns("scatter") and Progression.owns("demolisher") and Progression.status("ripoff") == "owned" and Progression.target() == "" and Progression.shop().is_empty(), "unlockall owns everything")
 	_check(not Progression.owns(Progression.BRANCH_SOON) and Progression.status(Progression.BRANCH_SOON) == "locked", "unlockall: COMING SOON still locked")
 	Progression.set_unlock_all(0)
 	_check(not Progression.owns("lockdown"), "override off again")
