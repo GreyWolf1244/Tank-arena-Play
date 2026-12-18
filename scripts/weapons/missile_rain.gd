@@ -14,7 +14,7 @@ extends Node3D
 ## is complete and the camera is back on the tank): an orange shield shimmers round it. This node
 ## clears it when it leaves the tree.
 ##
-## Numbers are Hark's picks: lead 700 (full within 3.5 m, 30% at 10 m), SWARM x 180 (full within
+## Numbers are Hark's picks: lead 700 (full within 3.5 m, 30% at 10 m), SWARM x 300 (Daniel) (full within
 ## 2.5 m, splash 7 m), swarm spread 9 m round the impact.
 
 const INTRO_TIME := 3.0 ## s of bomb-bay cinematic before the driver takes over
@@ -28,7 +28,7 @@ const SWARM := 8
 const LEAD_DAMAGE := 700
 const LEAD_SPEED := 34.0 ## slower than Ripoff's (42/58) so the 3 s of steering mean something
 const LEAD_BOOST := 46.0
-const SWARM_DAMAGE := 180
+const SWARM_DAMAGE := 300 ## Daniel 2026-12-18 (was 180)
 const SWARM_SPREAD := 9.0
 const PLANE_HEIGHT := 86.0
 const PLANE_BACK := 36.0
