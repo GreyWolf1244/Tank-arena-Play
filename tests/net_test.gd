@@ -37,6 +37,13 @@ extends Node
 ##          The client stamps at 14 s holding F for 0.6 s (one press only: no rewind), drives off
 ##          and presses F at 16.5 s: the host rewinds it (warp 1), the client's own tank jumps back
 ##          on its screen, the host follows it again and the client's afterimage shows up.
+##   titan: host + 1 client, both in Titans (NET_TANK=titan), bots off. The host folds its walls
+##          out at 6 s (the client sees flag 512 and the host's walls swing out and turn solid
+##          there too); at 8 s a shell from the client's tank lands on the host's wall on the host:
+##          absorbed (no damage, reported absorbed to the client). The client folds its own walls
+##          out at 12 s (slow driving here, walls on both screens); at 14 s a host shell lands on
+##          the client's wall: absorbed, and the client's own Return Fire meter fills (12%). Both
+##          sides see the walls fold back in after 8 s.
 ## The harness lives under the root (main.tscn replaces this scene), drives "your" tank itself
 ## (NET_TEST_BOT=drive: no PlayerController) and quits when done.
 
@@ -312,6 +319,9 @@ func _host_match() -> void:
 		return
 	if scenario == "paradox":
 		_paradox_host(me, ct)
+		return
+	if scenario == "titan":
+		_titan_host(me, ct)
 		return
 	if _rec.has("placed") and not _hit_seen and me.hp < _host_tank_max:
 		_hit_seen = true
@@ -652,6 +662,101 @@ func _scatter_client(me: Tank, host: Tank) -> void:
 		phase = "after"
 
 
+## A shell from `shooter` straight into the middle of one of `t`'s deployed walls (side +1 / -1).
+func _titan_wall_shot(shooter: Tank, t: Tank, side: float) -> void:
+	for e in t.get_meta("titan_walls", []):
+		if not is_equal_approx(float(e.side), side):
+			continue
+		var w: Node3D = e.node
+		var c: Vector3 = w.global_transform * TitanModel.WALL_BOX_AT
+		var n: Vector3 = (w.global_basis.x * side).normalized()
+		var sh := Shell.new()
+		sh.setup(shooter, -n * 300.0, shooter.data)
+		shooter.get_parent().add_child(sh)
+		sh.global_position = c + n * 4.0
+
+
+## Titan scenario, host side.
+func _titan_host(me: Tank, ct: Tank) -> void:
+	if tm > 5.8 and not _rec.has("charged"):
+		_rec["charged"] = true
+		me.kit.charge = 1.0
+	if tm > 6.0 and tm < 6.3:
+		me.intent.ability = me.kit.tt_holds == 0
+	elif tm >= 6.3 and tm < 6.5:
+		me.intent.ability = false
+	if tm > 7.4 and not _rec.has("out"):
+		_rec["out"] = true
+		ok("host: Hold the Line, walls out and solid", me.kit.holding() and me.kit.tt_wall >= 1.0 and TitanModel.walls_solid(me), "left %.1f wall %.2f" % [me.kit.tt_left, me.kit.tt_wall])
+		_rec["hp0"] = me.hp
+	if tm > 8.0 and not _rec.has("shot1"):
+		_rec["shot1"] = true
+		_titan_wall_shot(ct, me, 1.0)
+	if tm > 8.6 and not _rec.has("abs1"):
+		_rec["abs1"] = true
+		ok("host: the client's shell on my wall absorbed, no damage, Return Fire 12%", me.kit.tt_absorbed == 1 and me.hp == int(_rec["hp0"]) \
+			and absf(me.kit.rf_charge - AbilityKit.RF_PER_HIT) < 0.001, "absorbed %d hp %d -> %d rf %.2f" % [me.kit.tt_absorbed, _rec["hp0"], me.hp, me.kit.rf_charge])
+		ct.kit.charge = 1.0
+	if tm > 13.4 and not _rec.has("c_out"):
+		_rec["c_out"] = true
+		ok("host: the client's F folded its walls out", ct.kit.holding() and TitanModel.walls_solid(ct), "left %.1f wall %.2f" % [ct.kit.tt_left, ct.kit.tt_wall])
+		_rec["c_hp0"] = ct.hp
+	if tm > 14.0 and not _rec.has("shot2"):
+		_rec["shot2"] = true
+		_titan_wall_shot(me, ct, -1.0)
+	if tm > 14.6 and not _rec.has("abs2"):
+		_rec["abs2"] = true
+		ok("host: my shell on the client's wall absorbed", ct.kit.tt_absorbed == 1 and ct.hp == int(_rec["c_hp0"]) and ct.kit.rf_charge > 0.1,
+			"absorbed %d hp %d -> %d rf %.2f" % [ct.kit.tt_absorbed, _rec["c_hp0"], ct.hp, ct.kit.rf_charge])
+	if tm > 22.5 and not _rec.has("in"):
+		_rec["in"] = true
+		ok("host: both Titans' walls folded back in", not me.kit.holding() and me.kit.tt_wall == 0.0 and not ct.kit.holding() and ct.kit.tt_wall == 0.0,
+			"me %.2f client %.2f" % [me.kit.tt_wall, ct.kit.tt_wall])
+		_end_t = t
+		phase = "after"
+
+
+## Titan scenario, client side.
+func _titan_client(me: Tank, host: Tank) -> void:
+	if not _rec.has("watch"):
+		_rec["watch"] = true
+		_rec["abs_seen"] = 0
+		Events.shell_hit.connect(func(i: Dictionary) -> void:
+			if i.target == host and i.shooter == me and i.get("absorbed", false):
+				_rec["abs_seen"] = int(_rec["abs_seen"]) + 1)
+	if tm > 7.6 and not _rec.has("seen_out"):
+		_rec["seen_out"] = true
+		ok("client: the host's walls are out here (flag 512, posed, solid)", host.kit._tt_net_on and host.kit.tt_wall >= 1.0 and TitanModel.walls_solid(host) \
+			and host.kit.get_active_status().begins_with("WALLS UP"), "net_on %s wall %.2f" % [host.kit._tt_net_on, host.kit.tt_wall])
+		_rec["host_hp"] = host.hp
+	if tm > 9.0 and not _rec.has("abs1"):
+		_rec["abs1"] = true
+		ok("client: my shell on the host's wall reported absorbed, the host's HP unchanged", int(_rec["abs_seen"]) == 1 and host.hp == int(_rec["host_hp"]),
+			"absorbed hits %d host hp %d" % [_rec["abs_seen"], host.hp])
+	if tm > 12.0 and tm < 12.5:
+		me.intent.ability = not me.kit._tt_net_on
+	elif tm >= 12.5 and tm < 12.7:
+		me.intent.ability = false
+	if tm > 13.0 and tm < 15.5:
+		me.intent.throttle = -1.0
+	elif tm >= 15.5 and tm < 15.7:
+		me.intent.throttle = 0.0
+	if tm > 14.0 and not _rec.has("my_out"):
+		_rec["my_out"] = true
+		ok("client: my own walls out here, slow drive", me.kit._tt_net_on and me.kit.tt_wall >= 1.0 and is_equal_approx(me.speed_mult, AbilityKit.HOLD_SPEED),
+			"wall %.2f speed x%.2f" % [me.kit.tt_wall, me.speed_mult])
+	if tm > 15.2 and not _rec.has("rf"):
+		_rec["rf"] = true
+		ok("client: my Return Fire meter filled from the absorbed hit", absf(me.kit.rf_charge - AbilityKit.RF_PER_HIT) < 0.01 and absf(me.reload_mult - (1.0 - AbilityKit.RF_MAX_CUT * me.kit.rf_charge)) < 0.01,
+			"rf %.2f reload x%.2f" % [me.kit.rf_charge, me.reload_mult])
+	if tm > 22.5 and not _rec.has("in"):
+		_rec["in"] = true
+		ok("client: both Titans' walls folded back in here", not host.kit._tt_net_on and host.kit.tt_wall == 0.0 and not me.kit._tt_net_on and me.kit.tt_wall == 0.0,
+			"host %.2f me %.2f" % [host.kit.tt_wall, me.kit.tt_wall])
+		_end_t = t
+		phase = "after"
+
+
 ## Paradox scenario, host side.
 func _paradox_host(me: Tank, ct: Tank) -> void:
 	if tm > 5.8 and not _rec.has("charged"):
@@ -859,6 +964,9 @@ func _client_match() -> void:
 		return
 	if scenario == "paradox":
 		_paradox_client(me, host)
+		return
+	if scenario == "titan":
+		_titan_client(me, host)
 		return
 	if tm > 7.0:
 		me.intent.aim_point = host.global_position + Vector3(0, 1.3, 0)

@@ -133,6 +133,8 @@ func _fly(delta: float) -> void:
 		_exclude.append(hit.rid)
 		global_position = hit.position + velocity.normalized() * 0.05
 		return
+	if zone != null and zone.absorbs:
+		zone = null # a Titan's wall: it sticks there like on any wall, not to the hull
 	_stick(hit.position, hit.normal, zone)
 
 

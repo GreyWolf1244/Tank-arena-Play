@@ -169,6 +169,21 @@ func _handle_hit(hit: Dictionary) -> void:
 		Effects.flash(get_parent(), pos, Color(1.0, 0.75, 0.4) if zone == null else Color(1.0, 0.55, 0.2), 1.4 if zone == null else 2.0, 0.2)
 		queue_free()
 		return
+	if zone != null and zone.absorbs and zone.tank != null and zone.tank.alive:
+		# A Titan's Hold the Line wall: it soaks the shell, nothing reaches the hull. Reported as a
+		# blocked hit on the Titan (info.absorbed) so the shooter sees it stopped.
+		info.target = zone.tank
+		info.zone = "wall"
+		info.result = ArmorMath.Result.NO_PENETRATION
+		info.effective = zone.thickness
+		info.absorbed = true
+		Effects.flash(get_parent(), pos, Color(0.45, 0.95, 1.0), 2.2, 0.25)
+		Effects.flash(get_parent(), pos - dir * 0.2, Color(1.0, 1.0, 1.0, 0.8), 1.0, 0.12)
+		if not fake and zone.tank.kit != null:
+			zone.tank.kit.absorb_hit(damage, shooter)
+		Events.shell_hit.emit(info)
+		queue_free()
+		return
 	if zone == null and hit.collider is Node and hit.collider.has_meta("aircraft"):
 		# An aircraft (Duo's Skyguard): enemies' shells damage it, friendly ones pass through.
 		var air: Node = hit.collider.get_meta("aircraft")
@@ -258,6 +273,8 @@ func _pierce_through(hit: Dictionary, zone: ArmorZone, pos: Vector3, dir: Vector
 		through = true
 	elif zone.tank == null or not zone.tank.alive:
 		through = true # a wreck
+	elif zone.absorbs:
+		through = true # a Titan's wall: the pierce round goes through it like any shield wall
 	elif zone.tank is MirageHologram:
 		through = true
 		if not ghost and not fake and not (zone.tank as MirageHologram).gone:
@@ -265,7 +282,7 @@ func _pierce_through(hit: Dictionary, zone: ArmorZone, pos: Vector3, dir: Vector
 	if not through:
 		return false
 	_exclude.append(hit.collider.get_rid())
-	if zone != null and zone.tank != null:
+	if zone != null and zone.tank != null and not zone.absorbs:
 		for rid in zone.tank.armor_rids: # the whole hull, not plate by plate
 			_exclude.append(rid)
 	Effects.flash(get_parent(), pos, Color(1.0, 0.4, 0.25), 2.2, 0.25)

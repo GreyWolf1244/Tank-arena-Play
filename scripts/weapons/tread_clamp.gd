@@ -100,7 +100,7 @@ func _physics_process(delta: float) -> void:
 		_exclude.append(hit.rid)
 		global_position = hit.position + velocity.normalized() * 0.05
 		return
-	if zone != null and zone.tank != null and zone.tank.alive:
+	if zone != null and zone.tank != null and zone.tank.alive and not zone.absorbs:
 		_latch(zone.tank, hit.position)
 	else:
 		_miss(hit.position)

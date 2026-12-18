@@ -40,7 +40,7 @@ func _ready() -> void:
 		var tree: Array = []
 		for tp in GameConfig.TANKS:
 			var k := (load(tp) as TankData).key()
-			if not k in Progression.BRANCH:
+			if not k in Progression.BRANCH and not k in Progression.LANE_A_MORE and not k in Progression.LANE_B_MORE:
 				tree.append(k)
 		# TREE_TARGET=paradox: branch B researching instead, Scatter skipped into the shop.
 		var tt := OS.get_environment("TREE_TARGET") if OS.get_environment("TREE_TARGET") != "" else "scatter"
@@ -49,7 +49,7 @@ func _ready() -> void:
 		cfg.set_value("progress", "xp", 2400 if tt == "scatter" else 6100)
 		cfg.set_value("progress", "shop", [] if tt == "scatter" else ["scatter"])
 	cfg.save(Credits.file)
-	GameConfig.tank_path = "res://data/tanks/hamr-9.tres"
+	GameConfig.tank_path = "res://data/tanks/%s.tres" % (OS.get_environment("TANK") if OS.get_environment("TANK") != "" else "hamr-9")
 	var want := OS.get_environment("SHOT")
 	shots = (want.split(",") if want != "" else ["clean", "neon", "collection", "progression", "progression_mid", "ready", "xpwindow", "xpwindow_ready", "mode", "shop"]) as Array
 	menu = load("res://scenes/menu.tscn").instantiate()

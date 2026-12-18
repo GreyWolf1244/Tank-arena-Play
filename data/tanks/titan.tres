@@ -1,0 +1,44 @@
+[gd_resource type="Resource" script_class="TankData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/tank/tank_data.gd" id="1_data"]
+
+[resource]
+script = ExtResource("1_data")
+display_name = "Titan"
+role = "Superheavy"
+tier = "legendary"
+quote = "'Impenetrable' does seem to solve the problem a lot of the time"
+hull_size = Vector3(5.4, 1.55, 8.2)
+turret_size = Vector3(3.5, 1.7, 4.6)
+turret_offset_z = 0.55
+barrel_length = 5.4
+barrel_radius = 0.38
+body_color = Color(0.9, 0.9, 0.88, 1)
+model = "titan"
+gun_pivot = Vector3(0, 0.85, -2.3)
+max_hp = 2200
+forward_speed = 12.5
+reverse_speed = 6.0
+acceleration = 10.0
+hull_turn_rate = 34.0
+turret_traverse = 32.0
+gun_elevation = 15.0
+gun_depression = 6.0
+reload_time = 3.0
+shell_damage = 200
+shell_penetration = 240.0
+shell_caliber = 130.0
+shell_speed = 280.0
+base_dispersion = 0.36
+aim_time = 2.3
+move_bloom = 1.6
+traverse_bloom = 1.0
+armor_hull_front = 195.0
+armor_hull_lower = 160.0
+armor_hull_side = 120.0
+armor_hull_rear = 60.0
+armor_hull_roof = 45.0
+armor_turret_front = 285.0
+armor_turret_side = 170.0
+armor_turret_rear = 95.0
+armor_turret_roof = 50.0

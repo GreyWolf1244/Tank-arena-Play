@@ -174,6 +174,22 @@ extends Node
 ##              15 a bounce or non-pen; Hark's picks); at 100 it clears and Burn II starts: 7% of
 ##              max HP per second for 3 s (Tank.add_fire_charge).
 ##
+##   Titan      Hold the Line (Daniel's doc, 2026-12-18): charges over time (30 s) and with damage
+##   (super-    dealt by penetrating gun hits (1/1000 per point; Hark's picks); nothing builds while
+##   heavy)     it runs. F folds the two huge side walls out (TitanModel.pose_walls: they swing out
+##              round their front hinges and their upper slabs slide up, ~0.9 s) and holds them for
+##              HOLD_TIME (8 s, Hark's pick). The walls are real armour on the flanks and front
+##              quarters: shells and missiles that land on them are absorbed (ArmorZone.absorbs,
+##              no hull damage), and physical blockers on the tank's body. Meanwhile the Titan
+##              drives at HOLD_SPEED (40%), and every ally within HOLD_ALLY_RADIUS (14 m) takes 35%
+##              less damage (Tank.scaled_damage; a faint shield ring shows under them). Then the
+##              walls fold back in (0.7 s). An enemy EMP folds them at once (Return Fire kept).
+##              Return Fire: every hit the walls absorb while Hold the Line runs adds RF_PER_HIT
+##              (12%) of Return Fire charge, scaled by the hit's damage against a 200 shell
+##              (x0.25..x2.5); the charge cuts the Titan's reload by up to RF_MAX_CUT (60%) at full
+##              charge. It holds for RF_HOLD (8 s) after Hold the Line ends, then drains (RF_DECAY
+##              a second). Death clears it. (Hark's picks.)
+##
 ## Power Plays that charge over time use charge_time; mark-based ones fill `charge` from marks.
 ## Drone rounds (info.source == "drone") don't earn marks.
 
@@ -194,6 +210,7 @@ const INFO := {
 	"scatter": ["Hit the nail on the head", "Explosive ammo", 30.0],
 	"paradox": ["Rewind", "Temporal residue", 28.0],
 	"demolisher": ["Missile rain", "Burning sensation", 28.0],
+	"titan": ["Hold the Line", "Return Fire", 30.0],
 }
 ## Short Power Play / Perk lines for the Collection page cards (Hark's wording, 2026-12-09,
 ## condensed from the garage blurbs, which follow Daniel's units doc): [power play, perk].
@@ -212,9 +229,21 @@ const SHORT := {
 	"mirage": ["Deploy two holograms that drive and fire like you for 10 s. Their hits look real but do nothing.", "Once both holograms are gone: +40% damage and +40% speed for 8 s."],
 	"lockdown": ["After 4 hits, lock the stabilizer legs: your next shot deals 2.5x, always pens and goes through walls.", "When the legs fold back in: +30% driving speed for 5 s."],
 	"scatter": ["A turret door opens and 4 rockets launch skyward, then dive onto your targets: 500 damage each.", "Pellets that would ricochet explode instead, hurting every enemy close by."],
+	"titan": ["Fold out two huge side walls for 8 s: they soak up hits. You slow down; allies within 14 m take 35% less damage.", "Every hit your walls soak up builds charge that cuts your reload by up to 60%."],
 	"paradox": ["Place a timestamp, then press again within 10 s to snap back to it: position, HP and reload.", "Rewinding leaves an afterimage that soaks enemy fire for 3 s, then explodes for 500."],
 	"demolisher": ["Drop from a bomber's bay and steer the lead of a missile swarm for 3 s. You can't be hurt until it lands.", "Hits build Fire Charge. At 100 the target takes Burn II: 7% of its max HP a second for 3 s."],
 }
+const HOLD_TIME := 8.0 ## Titan: s of Hold the Line (Hark's pick)
+const HOLD_SPEED := 0.4 ## Titan: speed while the walls are out (Hark's pick)
+const HOLD_DEPLOY := 0.9 ## s for the walls to fold out
+const HOLD_RETRACT := 0.7 ## s for the walls to fold back in
+const HOLD_ALLY_RADIUS := 14.0 ## m (Hark's pick)
+const HOLD_ALLY_MULT := 0.65 ## allies near the Titan take 35% less damage (Hark's pick)
+const RF_PER_HIT := 0.12 ## Return Fire charge per absorbed 200-damage hit (Hark's pick)
+const RF_REF_DAMAGE := 200.0
+const RF_MAX_CUT := 0.6 ## Daniel's doc: reload cut by up to 60%
+const RF_HOLD := 8.0 ## s the charge holds after Hold the Line ends (Hark's pick)
+const RF_DECAY := 0.25 ## charge lost per second after that (Hark's pick)
 const FIRE_PEN := 35.0 ## Demolisher: Fire Charge per penetrating main-gun hit (Hark's pick)
 const FIRE_GLANCE := 15.0 ## per bounce or non-pen (Hark's pick)
 # Lockdown (Hark's picks 2026-12-08 unless marked).
@@ -280,6 +309,9 @@ const MARK_BONUS := 1.5
 
 ## "You can't hide" marks: tank instance id -> engine-clock second the mark ends.
 static var marked_until := {}
+## Titan kits with Hold the Line running (host), or shown running (online clients): untyped,
+## kits get freed with their tanks.
+static var titans: Array = []
 
 
 static func is_marked(t: Node) -> bool:
@@ -403,6 +435,17 @@ var rw_ends := {} ## Paradox: how each timestamp ended ("rewind", "expired", "em
 var afterimage: Node ## Paradox: the last afterimage (untyped use: it gets freed)
 var _rw_marker: Node ## Paradox: the driver's timestamp marker (untyped use: it gets freed)
 var _rw_net_on := false ## online client: the host says a timestamp is set
+var tt_left := 0.0 ## Titan: seconds of Hold the Line left (0 = walls not held out)
+var tt_wall := 0.0 ## Titan: wall pose, 0 stowed .. 1 out
+var tt_holds := 0 ## Titan: Hold the Lines started (tests)
+var tt_absorbed := 0 ## Titan: hits the walls absorbed (tests)
+var tt_absorbed_dmg := 0 ## Titan: damage the walls absorbed (tests)
+var tt_ends := {} ## Titan: how each Hold the Line ended ("time", "emp", "death") -> count (tests)
+var rf_charge := 0.0 ## Titan: Return Fire charge 0..1 (reload cut = RF_MAX_CUT x this)
+var rf_hold := 0.0 ## Titan: seconds before the Return Fire charge starts draining
+var _tt_net_on := false ## online client: the host says the walls are out
+var hit_taken_t := -99.0 ## any kit: _clock of the last enemy hit that landed on this tank (bots)
+var _shield_ring: MeshInstance3D ## any tank: the faint ring while a Titan's Hold the Line covers it
 var _ab_prev := false ## Lockdown: the ability button last frame (a fresh press cancels)
 var _sm_fx: CPUParticles3D ## Lockdown: Shoot and move exhaust streaks
 ## A Mirage hologram's own kit: nothing runs (no Power Play, no perk, no charge).
@@ -434,6 +477,8 @@ func _ready() -> void:
 
 func is_ready() -> bool:
 	if dummy or holo_live or ld_state != LD_IDLE or sc_t >= 0.0 or rw_left > 0.0 or _rw_net_on:
+		return false
+	if tt_left > 0.0 or tt_wall > 0.0 or _tt_net_on:
 		return false
 	return charge >= 1.0 and active_left <= 0.0 and not volley_loaded and not is_guiding() and not rain_live() and not skyguard_up() \
 		and not clamp_flying() and cloak_left <= 0.0 and emp_left <= 0.0 and aps_left <= 0
@@ -546,8 +591,11 @@ func blocks_gun() -> bool:
 func _physics_process(delta: float) -> void:
 	if dummy:
 		return
+	_tick_shield_ring()
 	if net_passive:
 		_apply_modifiers()
+		if id == "titan":
+			_tt_net_tick(delta)
 		if id == "mirage":
 			_clock += delta
 			_real_me_fx(passive_left > 0.0 and tank.alive)
@@ -561,7 +609,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if not tank.alive:
 		return
-	if charge_time > 0.0 and cloak_left <= 0.0 and not holo_live and sc_t < 0.0 and rw_left <= 0.0 and not rain_live():
+	if charge_time > 0.0 and cloak_left <= 0.0 and not holo_live and sc_t < 0.0 and rw_left <= 0.0 and not rain_live() and tt_left <= 0.0:
 		charge = minf(charge + delta / charge_time, 1.0)
 	elif uses_marks():
 		charge = float(marks) / mark_goal()
@@ -650,6 +698,8 @@ func _activate() -> void:
 			_rw_place()
 		"demolisher":
 			_call_rain()
+		"titan":
+			_tt_start()
 	PowerPlayFx.activate(tank, id)
 	Events.ability_used.emit(tank, active_name)
 
@@ -1431,6 +1481,11 @@ func _running_states(stop: bool) -> PackedStringArray:
 				out.append("missile rain") # the point missile goes off where it is
 				if stop:
 					guiding._detonate = true
+		"titan":
+			if tt_left > 0.0:
+				out.append("walls") # fold back in at once; Return Fire charge kept (Hark's pick)
+				if stop:
+					_tt_end("emp")
 		"duo":
 			if skyguard_up() and skyguard._phase != Skyguard.Phase.EXIT:
 				out.append("skyguard")
@@ -1851,6 +1906,8 @@ func _tick_passive(delta: float) -> void:
 			_tick_mirage(delta)
 		"lockdown":
 			_tick_lockdown(delta)
+		"titan":
+			_tick_titan(delta)
 		"ghost":
 			if cloak_left > 0.0:
 				cloak_left = maxf(cloak_left - delta, 0.0)
@@ -1923,6 +1980,13 @@ func _apply_modifiers() -> void:
 		speed *= 1.0 + 0.1 * n
 		reload *= 1.0 - 0.1 * n
 		glow = 1.0 + 0.4 * n
+	if id == "titan":
+		if tt_left > 0.0 or _tt_net_on:
+			speed *= HOLD_SPEED
+			glow = 1.6
+		reload *= 1.0 - RF_MAX_CUT * clampf(rf_charge, 0.0, 1.0)
+		if rf_charge > 0.0:
+			glow = maxf(glow, 1.0 + 1.6 * rf_charge)
 	if id == "lockdown":
 		if passive_left > 0.0:
 			speed *= SHOOT_MOVE_BONUS
@@ -1943,6 +2007,9 @@ func _apply_modifiers() -> void:
 func _on_shell_hit(info: Dictionary) -> void:
 	if net_passive or dummy or info.get("fake", false):
 		return # a hologram's fake shell: nothing real happens
+	if info.target == tank and info.get("result", -1) != -1 and info.shooter is Node and is_instance_valid(info.shooter) \
+			and info.shooter.get("team") != tank.team:
+		hit_taken_t = _clock # bots: "taking fire"
 	if cloak_left > 0.0 and info.target == tank and info.get("result", -1) != -1 and info.shooter is Node \
 			and is_instance_valid(info.shooter) and info.shooter.get("team") != tank.team:
 		break_cloak("hit") # The Unseen: anything that lands on the Ghost gives it away
@@ -1989,6 +2056,10 @@ func _on_shell_hit(info: Dictionary) -> void:
 	if id == "paradox":
 		if rw_left <= 0.0:
 			charge = minf(charge + info.damage * PARADOX_DAMAGE_CHARGE, 1.0) # (held while EMP'D)
+		return
+	if id == "titan":
+		if tt_left <= 0.0:
+			charge = minf(charge + info.damage * DAMAGE_CHARGE, 1.0) # (held while EMP'D)
 		return
 	if id == "lockdown":
 		# Locked and loaded: 4 penetrating main-gun hits. Not while stabilized, and the pierce
@@ -2096,6 +2167,7 @@ func _on_destroyed() -> void:
 	_sc_clear()
 	if rw_left > 0.0:
 		_rw_end("death")
+	_tt_clear()
 	if repair_drone_up():
 		repair_drone.leave()
 	_hit_times.clear()
@@ -2182,6 +2254,8 @@ func reset_all() -> void:
 	_sc_clear()
 	sc_rockets.clear()
 	_rw_clear()
+	_tt_clear()
+	hit_taken_t = -99.0
 	if id == "ghost":
 		tank.set_cloaked(false, false)
 	if id == "pulse":
@@ -2198,7 +2272,8 @@ func is_fresh() -> bool:
 		and not skyguard_up() and not repair_drone_up() and not rain_live() and (mine == null or not is_instance_valid(mine)) \
 		and not clamp_flying() and (_barrel_arcs == null or not is_instance_valid(_barrel_arcs)) \
 		and cloak_left == 0.0 and not tank.is_cloaked() and emp_left == 0.0 and aps_left == 0 \
-		and holos.is_empty() and not holo_live and ld_state == LD_IDLE and ld_leg == 0.0 and sc_t < 0.0 and rw_left <= 0.0
+		and holos.is_empty() and not holo_live and ld_state == LD_IDLE and ld_leg == 0.0 and sc_t < 0.0 and rw_left <= 0.0 \
+		and tt_left <= 0.0 and tt_wall == 0.0 and rf_charge == 0.0
 
 
 ## Short status for the HUD's Power Play line ("2/4 MARKS", "READY", "3.2 s").
@@ -2217,6 +2292,10 @@ func get_active_status() -> String:
 		return "HOLOGRAMS %d  %.1fs" % [holo_count(), active_left]
 	if cloak_left > 0.0:
 		return "CLOAKED %.1fs" % cloak_left
+	if id == "titan" and (tt_left > 0.0 or _tt_net_on):
+		return "WALLS UP  %.1fs" % tt_left
+	if id == "titan" and tt_wall > 0.0:
+		return "WALLS FOLDING IN"
 	if id == "paradox" and (rw_left > 0.0 or _rw_net_on):
 		return "REWIND READY  %.1fs" % rw_left
 	if id == "scatter" and (sc_t >= 0.0 or _sc_net_on):
@@ -2249,6 +2328,13 @@ func get_active_status() -> String:
 
 
 func get_passive_status() -> String:
+	if id == "titan":
+		if rf_charge > 0.0:
+			var cut := roundi(RF_MAX_CUT * 100.0 * rf_charge)
+			if tt_left > 0.0 or _tt_net_on or rf_hold > 0.0:
+				return "RELOAD -%d%%" % cut
+			return "RELOAD -%d%%  fading" % cut
+		return "absorb hits during Hold the Line"
 	if id == "paradox":
 		if afterimage != null and is_instance_valid(afterimage) and not afterimage.gone:
 			return "RESIDUE  %.1fs" % afterimage.life_left
@@ -2320,3 +2406,171 @@ func get_passive_status() -> String:
 	if passive_cooldown > 0.0:
 		return "%ds" % int(ceil(passive_cooldown))
 	return "armed"
+
+
+# ---------------------------------------------------------------- Titan: Hold the Line / Return Fire
+
+## Titan: Hold the Line is running (here on the host, or as the host reports it online).
+func holding() -> bool:
+	return id == "titan" and (tt_left > 0.0 or _tt_net_on) and tank.alive
+
+
+func _tt_start() -> void:
+	tt_left = HOLD_TIME
+	tt_holds += 1
+	rf_hold = 0.0
+	_titan_register(true)
+	if tank.is_inside_tree():
+		Effects.flash(tank.get_parent(), tank.get_center(), Color(0.35, 0.9, 1.0, 0.7), 7.0, 0.4)
+		Sfx.play_at(tank.get_parent(), Sfx.CLAMP_LATCH, tank.get_center(), 1.0 if tank.is_player else -2.0, 0.55, 18.0, 200.0)
+		Sfx.play_at(tank.get_parent(), Sfx.CANISTER_RISE, tank.get_center(), -3.0 if tank.is_player else -6.0, 0.6, 16.0, 160.0)
+
+
+## Hold the Line ends: the walls fold back in, Return Fire holds then drains.
+func _tt_end(why: String) -> void:
+	if tt_left <= 0.0:
+		return
+	tt_left = 0.0
+	rf_hold = RF_HOLD
+	tt_ends[why] = int(tt_ends.get(why, 0)) + 1
+	_titan_register(false)
+	if tank.is_inside_tree():
+		Sfx.play_at(tank.get_parent(), Sfx.CLAMP_LATCH, tank.get_center(), -2.0 if tank.is_player else -5.0, 0.7, 16.0, 160.0)
+	_apply_modifiers()
+
+
+## Death / reset: walls in at once, Return Fire gone.
+func _tt_clear() -> void:
+	if id != "titan":
+		return
+	if tt_left > 0.0:
+		tt_ends["death"] = int(tt_ends.get("death", 0)) + 1
+	tt_left = 0.0
+	tt_wall = 0.0
+	rf_charge = 0.0
+	rf_hold = 0.0
+	_tt_net_on = false
+	_titan_register(false)
+	TitanModel.pose_walls(tank, 0.0)
+
+
+func _tick_titan(delta: float) -> void:
+	if tt_left > 0.0:
+		tt_left = maxf(tt_left - delta, 0.0)
+		if tt_left <= 0.0:
+			tt_left = 0.001 # let _tt_end run
+			_tt_end("time")
+	var want := 1.0 if tt_left > 0.0 else 0.0
+	tt_wall = move_toward(tt_wall, want, delta / (HOLD_DEPLOY if want > 0.0 else HOLD_RETRACT))
+	TitanModel.pose_walls(tank, tt_wall)
+	if tt_left <= 0.0 and rf_charge > 0.0:
+		if rf_hold > 0.0:
+			rf_hold = maxf(rf_hold - delta, 0.0)
+		else:
+			rf_charge = maxf(rf_charge - RF_DECAY * delta, 0.0)
+	passive_left = rf_charge
+
+
+## Online client: walls follow the host's flag.
+func _tt_net_tick(delta: float) -> void:
+	var want := 1.0 if _tt_net_on and tank.alive else 0.0
+	tt_wall = move_toward(tt_wall, want, delta / (HOLD_DEPLOY if want > 0.0 else HOLD_RETRACT))
+	TitanModel.pose_walls(tank, tt_wall)
+	if _tt_net_on:
+		tt_left = maxf(tt_left - delta, 0.0)
+
+
+## Net: the host's view of this Titan (status flag 512, seconds left in x[7]).
+func tt_net_state(on: bool, left: float) -> void:
+	if on != _tt_net_on:
+		_tt_net_on = on
+		_titan_register(on)
+		if on and tank.is_inside_tree():
+			Sfx.play_at(tank.get_parent(), Sfx.CLAMP_LATCH, tank.get_center(), 1.0 if tank.is_player else -2.0, 0.55, 18.0, 200.0)
+	tt_left = left if on else 0.0
+
+
+## A hit landed on a deployed wall (Shell / Missile): nothing reaches the hull. While Hold the Line
+## runs it charges Return Fire, scaled by the hit's damage.
+func absorb_hit(damage: int, _by: Node) -> void:
+	if not tank.alive:
+		return
+	tt_absorbed += 1
+	tt_absorbed_dmg += maxi(damage, 0)
+	hit_taken_t = _clock
+	if tt_left > 0.0 and not net_passive:
+		var was := rf_charge
+		rf_charge = minf(rf_charge + RF_PER_HIT * clampf(float(damage) / RF_REF_DAMAGE, 0.25, 2.5), 1.0)
+		if was <= 0.0 and rf_charge > 0.0:
+			Events.ability_used.emit(tank, passive_name)
+		_apply_modifiers()
+
+
+## Return Fire reload cut right now (0..RF_MAX_CUT).
+func return_fire_cut() -> float:
+	return RF_MAX_CUT * clampf(rf_charge, 0.0, 1.0)
+
+
+func _titan_register(on: bool) -> void:
+	for i in range(titans.size() - 1, -1, -1):
+		var k = titans[i]
+		if k == null or not is_instance_valid(k) or k == self:
+			titans.remove_at(i)
+	if on:
+		titans.append(self)
+
+
+## Damage share a hit on `t` keeps: HOLD_ALLY_MULT when an allied Titan (not `t` itself) holding
+## the line is within HOLD_ALLY_RADIUS, else 1.
+static func titan_damage_mult(t: Node) -> float:
+	if titans.is_empty() or t == null or not is_instance_valid(t) or not (t is Tank):
+		return 1.0
+	var me := t as Tank
+	for k in titans:
+		if k == null or not is_instance_valid(k):
+			continue
+		var kt = k.tank
+		if kt == null or not is_instance_valid(kt) or kt == me or not kt.alive or kt.team != me.team:
+			continue
+		if not k.holding():
+			continue
+		if (kt as Tank).global_position.distance_to(me.global_position) <= HOLD_ALLY_RADIUS:
+			return HOLD_ALLY_MULT
+	return 1.0
+
+
+## Any tank: a faint team-cyan ring under it while an allied Titan's Hold the Line covers it.
+func _tick_shield_ring() -> void:
+	var on := not titans.is_empty() and tank.alive and titan_damage_mult(tank) < 1.0 and not tank.is_cloaked()
+	var have := _shield_ring != null and is_instance_valid(_shield_ring)
+	if on and not have:
+		var mi := MeshInstance3D.new()
+		mi.name = "TitanShield"
+		var tm := TorusMesh.new()
+		var r := maxf(tank.data.hull_size.x, tank.data.hull_size.z) * 0.62
+		tm.inner_radius = r - 0.16
+		tm.outer_radius = r
+		tm.rings = 40
+		tm.ring_segments = 4
+		mi.mesh = tm
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		mat.albedo_color = Color(0.35, 0.9, 1.0, 0.45)
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.scale = Vector3(1, 0.3, 1)
+		mi.position = Vector3(0, 0.18, 0)
+		tank.add_child(mi)
+		_shield_ring = mi
+	elif have and not on:
+		_shield_ring.queue_free()
+		_shield_ring = null
+	elif have:
+		var mat2 := _shield_ring.material_override as StandardMaterial3D
+		mat2.albedo_color.a = 0.32 + 0.14 * sin(_clock * 4.0)
+
+
+func _exit_tree() -> void:
+	_titan_register(false)

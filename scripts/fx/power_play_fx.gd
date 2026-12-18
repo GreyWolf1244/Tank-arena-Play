@@ -33,6 +33,7 @@ const COLORS := {
 	"lockdown": Color(1.0, 0.32, 0.2),
 	"scatter": Color(1.0, 0.72, 0.12),
 	"paradox": Color(0.55, 0.38, 1.0),
+	"titan": Color(0.35, 0.9, 1.0),
 }
 
 static var _ring_mesh: TorusMesh
@@ -61,6 +62,25 @@ static func activate(tank: Tank, id: String) -> void:
 	_sparks(parent, tank.get_center() + Vector3(0, 0.8, 0), col)
 	if id == "duo":
 		flares(tank)
+	if id == "titan":
+		titan_walls(tank)
+
+
+## Titan's Hold the Line: a dust burst where each wall slams out (once they are out, ~0.6 s in),
+## a white-cyan flash down each slab, and a slow pale ring marking the cover radius for allies.
+static func titan_walls(tank: Tank) -> void:
+	var parent := tank.get_parent()
+	var base := tank.global_position + Vector3(0, 0.2, 0)
+	var slow := func() -> void:
+		if not is_instance_valid(tank) or not tank.is_inside_tree():
+			return
+		for c in TitanModel.wall_centers(tank):
+			var at: Vector3 = c
+			Effects.flash(parent, Vector3(at.x, tank.global_position.y + 0.4, at.z), Color(0.75, 0.7, 0.62, 0.55), 4.0, 0.5)
+			Effects.flash(parent, at, Color(0.55, 0.95, 1.0, 0.7), 3.0, 0.3)
+		Sfx.play_at(parent, Sfx.MINE_STICK, tank.get_center(), 1.0 if tank.is_player else -2.0, 0.5, 18.0, 200.0)
+		_ring(parent, base, Color(0.55, 0.95, 1.0), AbilityKit.HOLD_ALLY_RADIUS, 1.4)
+	tank.get_tree().create_timer(0.6, false).timeout.connect(slow)
 
 
 static func _add_mat(c: Color, a := 1.0, additive := true) -> StandardMaterial3D:

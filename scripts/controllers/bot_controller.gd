@@ -92,7 +92,7 @@ func _ready() -> void:
 	match tank.data.role.to_lower():
 		"sniper":
 			_preferred_range = 85.0
-		"heavy", "heavy modern":
+		"heavy", "heavy modern", "superheavy":
 			_preferred_range = 30.0
 			_angle_offset = deg_to_rad(25.0) # angle the hull to bounce shots
 		"brawler":
@@ -776,6 +776,15 @@ func _want_ability() -> bool:
 			return target != null or (foe != null and is_instance_valid(foe) and foe.alive) # the swarm finds its way
 		"duo":
 			return true # the Skyguard finds its own targets
+		"titan":
+			# Hold the Line (Hark's pick): fold the walls out when taking fire in a fight, or with
+			# an enemy in view within 120 m. It still drives (at 40%), so no parking.
+			var tf: Tank = target if target != null else foe
+			if tf == null or not is_instance_valid(tf) or not tf.alive:
+				return false
+			if tank.kit._clock - tank.kit.hit_taken_t < 2.5:
+				return true
+			return target != null and d < 120.0
 		"vehement":
 			# Lob the sticky mine at whoever we're fighting when it can reach them; it sticks
 			# and the 8 m blast catches them even if it lands short.

@@ -37,7 +37,7 @@ const TREE := {
 	"mirage": ["ripoff", "relentless_tank"],
 	"duo": ["lockdown", "relentless_tank"],
 	"vehement": [], "demolisher": ["paradox"], "lockdown": [], "relentless_tank": [], "enforcer": [], "ripoff": [],
-	"scatter": [], "paradox": [],
+	"scatter": ["titan"], "paradox": [], "titan": [],
 }
 ## Extra tanks that must be owned before a tank can be offered (Daniel's example: Vehement).
 const REQUIRES := {"vehement": ["hamr-9", "commander"]}
@@ -57,6 +57,10 @@ const REQUIRES := {"vehement": ["hamr-9", "commander"]}
 ## the split.
 const BRANCH := ["scatter", "demolisher"]
 const LANE_B_MORE := ["paradox"]
+## Hark's pick (2026-12-18): the Titan sits behind Scatter in lane A, the way Paradox sits behind
+## the Demolisher in lane B: offered once Scatter is owned (TREE "scatter" -> "titan"), second in
+## lane A on the split card, not a tree tank and not offered with the split.
+const LANE_A_MORE := ["titan"]
 const BRANCH_SOON := "coming_soon"
 
 ## Research cost in XP and shop price in credits, by tier (Hark's picks).
@@ -91,6 +95,7 @@ const BLURB := {
 	"enforcer": "Medium. Tread clamp and electric shells that stun.",
 	"ripoff": "Minigun light. Steers a 1000-damage missile.",
 	"scatter": "Shotgun suppressor. Five pellets a shot, four diving rockets.",
+	"titan": "Superheavy. Folds out walls that soak hits and shield allies; absorbed hits speed up its reload.",
 	"demolisher": "Assault. Rides a missile swarm down from a bomber; shells set targets ablaze.",
 	"paradox": "Mythic medium. Rewinds to a timestamp and leaves an exploding afterimage.",
 }
@@ -118,7 +123,7 @@ static func all_keys() -> Array:
 static func tree_keys() -> Array:
 	var out := []
 	for k in all_keys():
-		if not k in BRANCH and not k in LANE_B_MORE:
+		if not k in BRANCH and not k in LANE_B_MORE and not k in LANE_A_MORE:
 			out.append(k)
 	return out
 
@@ -628,7 +633,8 @@ static func cards() -> Array:
 	var out: Array = [{"kind": "starter", "after": "", "keys": [START]}, {"kind": "first", "after": START, "keys": [FIRST_TARGET]}]
 	var seen: Array = [START, FIRST_TARGET]
 	seen.append_array(BRANCH) # the branch tanks always sit on the split card at the end
-	seen.append_array(LANE_B_MORE) # ...and the tanks behind them in lane B
+	seen.append_array(LANE_A_MORE) # ...and the tanks behind them in lane A
+	seen.append_array(LANE_B_MORE) # ...and in lane B
 	for e in st.sets:
 		var keys: Array = []
 		for k in e.tanks:
@@ -659,7 +665,10 @@ static func cards() -> Array:
 		i += 3
 	# The split after the full tree: one card with a lane per branch (the page draws the track
 	# forking into them). keys = the branch tanks that exist; soon = branches still to come.
-	out.append({"kind": "branch", "after": "", "keys": BRANCH.duplicate() + LANE_B_MORE, "soon": branch_soon()})
+	# keys: lane A's tanks then lane B's; lanes: the same split per lane.
+	var lane_a: Array = [BRANCH[0]] + LANE_A_MORE
+	var lane_b: Array = (BRANCH.slice(1) + LANE_B_MORE) if BRANCH.size() > 1 else []
+	out.append({"kind": "branch", "after": "", "keys": lane_a + lane_b, "lanes": [lane_a, lane_b], "soon": branch_soon()})
 	return out
 
 

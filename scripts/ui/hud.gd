@@ -43,6 +43,8 @@ var _fake_hit := [0, -9.0]
 const FAKE_FLICKER := 0.45
 const HOLO_UI := Color(0.45, 0.8, 1.0) ## Mirage: holograms / The real me
 const LOCK_UI := Color(1.0, 0.38, 0.26) ## Lockdown: stabilizers / Shoot and move
+const TITAN_UI := Color(0.45, 0.92, 1.0) ## Titan: Hold the Line
+const RF_UI := Color(1.0, 0.68, 0.15) ## Titan: Return Fire meter
 const RAIN_UI := Color(1.0, 0.42, 0.14) ## Demolisher: Missile rain HUD
 const FIRE_UI := Color(1.0, 0.5, 0.12) ## Demolisher: Fire Charge
 
@@ -111,6 +113,8 @@ func _on_shell_hit(info: Dictionary) -> void:
 		_set_callout("EXPLOSIVE AMMO  -%d" % info.damage, YELLOW if info.target.alive else RED)
 	elif info.shooter == tank and info.target != null and info.get("source", "") == "residue":
 		_set_callout("TEMPORAL RESIDUE  -%d" % info.damage, YELLOW if info.target.alive else RED)
+	elif info.shooter == tank and info.target != null and info.get("absorbed", false):
+		_set_callout("ABSORBED BY WALL", GREY)
 	elif info.shooter == tank and info.target != null and info.get("exploded", false):
 		pass # Scatter's pellet went off instead of bouncing; its blast hits set the callout
 	elif info.shooter == tank and info.target != null:
@@ -514,6 +518,30 @@ func _draw_own_status(origin: Vector2, size: Vector2) -> void:
 				_canvas.draw_rect(Rect2(r4.position, Vector2(r4.size.x * km.active_left / MirageHologram.HOLO_LIFE, r4.size.y)), HOLO_UI)
 				_text(Vector2(origin.x, y - 8), "HOLOGRAMS  %d / 2   %.1fs" % [nh, km.active_left], 15, HOLO_UI)
 			y -= 34.0
+	if tank.kit != null and tank.kit.id == "titan":
+		# Hold the Line: a draining wall bar; Return Fire: the reload cut the walls have built up.
+		var kt := tank.kit
+		if kt.holding():
+			var r8 := Rect2(Vector2(origin.x, y), Vector2(310, 10))
+			_canvas.draw_rect(r8.grow(4.0), Color(0, 0.03, 0.06, 0.6))
+			_canvas.draw_rect(r8, Color(1, 1, 1, 0.1))
+			_canvas.draw_rect(Rect2(r8.position, Vector2(r8.size.x * clampf(kt.tt_left / AbilityKit.HOLD_TIME, 0.0, 1.0), r8.size.y)), TITAN_UI)
+			_text(Vector2(origin.x, y - 8), "HOLD THE LINE  %.1fs   WALLS UP   -60%% SPEED" % kt.tt_left, 15, TITAN_UI)
+			_text_centered(size * 0.5 + Vector2(0, 150), "HOLD THE LINE", 28, Color(0.75, 0.95, 1.0, 0.82 + 0.15 * sin(now * 5.0)))
+			y -= 34.0
+		if kt.rf_charge > 0.0 or kt.holding():
+			var r9 := Rect2(Vector2(origin.x, y), Vector2(310, 10))
+			_canvas.draw_rect(r9.grow(4.0), Color(0.06, 0.03, 0.0, 0.6))
+			_canvas.draw_rect(r9, Color(1, 1, 1, 0.1))
+			var rfc := RF_UI if kt.rf_hold > 0.0 or kt.holding() else Color(RF_UI, 0.6 + 0.3 * sin(now * 8.0))
+			_canvas.draw_rect(Rect2(r9.position, Vector2(r9.size.x * kt.rf_charge, r9.size.y)), rfc)
+			for k in [0.25, 0.5, 0.75]:
+				_canvas.draw_line(Vector2(r9.position.x + r9.size.x * k, y), Vector2(r9.position.x + r9.size.x * k, y + 10), Color(0, 0.02, 0.06, 0.9), 2.0)
+			_text(Vector2(origin.x, y - 8), "RETURN FIRE  %d%%   RELOAD -%d%%" % [roundi(kt.rf_charge * 100.0), roundi(kt.return_fire_cut() * 100.0)], 15, RF_UI)
+			y -= 34.0
+	if tank.alive and AbilityKit.titan_damage_mult(tank) < 1.0:
+		_text(Vector2(origin.x, y), "COVERED BY HOLD THE LINE  -35% DAMAGE TAKEN", 15, TITAN_UI)
+		y -= 26.0
 	if tank.kit != null and tank.kit.id == "paradox" and tank.kit.rw_left > 0.0:
 		var kp := tank.kit
 		var r7 := Rect2(Vector2(origin.x, y), Vector2(310, 10))

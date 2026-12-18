@@ -302,15 +302,27 @@ func _branch_lanes() -> Array:
 	var last := _cards[_cards.size() - 1] as Control
 	if String(last.get_meta("kind", "")) != "branch" or bool(last.get_meta("soon", true)):
 		return [true, 0, false]
-	var keys: Array = last.get_meta("keys", [])
-	var sa := Progression.status(keys[0])
-	var sb := Progression.status(keys[1])
+	var lanes: Array = last.get_meta("lanes", [])
+	var sa := _lane_status(lanes[0])
+	var sb := _lane_status(lanes[1])
 	var hot := ["research", "ready"]
 	var act := 0
 	if sb in hot or (sb == "owned" and not sa in hot and sa != "owned"):
 		act = 1
 	var other := sb if act == 0 else sa
 	return [false, act, other == "owned"]
+
+
+## A lane's state for the track: the one being researched or ready if any, else owned if its
+## first tank is, else its first tank's.
+func _lane_status(keys: Array) -> String:
+	if keys.is_empty():
+		return "locked"
+	for k in keys:
+		var st := Progression.status(k)
+		if st == "research" or st == "ready":
+			return st
+	return Progression.status(keys[0])
 
 
 ## The split card's two lanes [lane A, lane B], in strip coordinates ([] without one).
@@ -468,8 +480,9 @@ func _card(i: int, c: Dictionary) -> Control:
 ## COMING SOON slot (a dark silhouette, never unlockable).
 func _branch_card(i: int, c: Dictionary) -> Control:
 	var keys: Array = c.keys
-	var soon_b: bool = not (c.get("soon", []) as Array).is_empty() or keys.size() < 2
-	var lanes: Array = [keys.slice(0, 1)] if soon_b else [keys.slice(0, 1), keys.slice(1)]
+	var given: Array = c.get("lanes", [keys.slice(0, 1), keys.slice(1)])
+	var soon_b: bool = not (c.get("soon", []) as Array).is_empty() or (given[1] as Array).is_empty()
+	var lanes: Array = [given[0]] if soon_b else [given[0], given[1]]
 	var n := 1
 	for lk in lanes:
 		n = maxi(n, (lk as Array).size())
@@ -484,6 +497,7 @@ func _branch_card(i: int, c: Dictionary) -> Control:
 	box.add_theme_constant_override("separation", 22)
 	box.set_meta("kind", "branch")
 	box.set_meta("keys", keys)
+	box.set_meta("lanes", lanes)
 	box.set_meta("soon", soon_b)
 	var title := Label.new()
 	title.name = "SplitTitle"

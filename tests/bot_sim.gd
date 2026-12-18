@@ -173,7 +173,7 @@ func _physics_process(_delta: float) -> void:
 				for k in tk.kit.cloak_breaks:
 					ghost[k] = int(ghost.get(k, 0)) + int(tk.kit.cloak_breaks[k])
 		print("GHOST cloaks ended by: ", ghost)
-		print("SIM DONE over=", g.over, " winner=", g.winner, " abilities=", abilities, " heals=", heals, " vehement=", vehement, " burn_dmg=", Burn.total_damage, " enforcer=", enforcer, " clamps fired/latched=%d/%d" % [TreadClamp.fired, TreadClamp.latched], " relentless=", relentless, " mirage=", mirage, " lockdown=", lockdown, " scatter=", scatter, " paradox=", _paradox_report())
+		print("SIM DONE over=", g.over, " winner=", g.winner, " abilities=", abilities, " heals=", heals, " vehement=", vehement, " burn_dmg=", Burn.total_damage, " enforcer=", enforcer, " clamps fired/latched=%d/%d" % [TreadClamp.fired, TreadClamp.latched], " relentless=", relentless, " mirage=", mirage, " lockdown=", lockdown, " scatter=", scatter, " paradox=", _paradox_report(), " titan=", _titan_report())
 		get_tree().quit()
 
 
@@ -185,3 +185,18 @@ func _paradox_report() -> Dictionary:
 			paradox.expired += int(t.kit.rw_ends.get("expired", 0))
 	paradox.residue_soaked = ParadoxAfterimage.total_absorbed
 	return paradox
+
+
+## Titan: Hold the Lines fired, hits the walls absorbed, how they ended, best Return Fire seen.
+func _titan_report() -> Dictionary:
+	var out := {"tanks": 0, "holds": 0, "absorbed": 0, "absorbed_dmg": 0, "ends": {}}
+	for n in get_tree().get_nodes_in_group("tanks"):
+		var t := n as Tank
+		if t != null and t.kit != null and t.kit.id == "titan" and not (t is MirageHologram):
+			out.tanks += 1
+			out.holds += t.kit.tt_holds
+			out.absorbed += t.kit.tt_absorbed
+			out.absorbed_dmg += t.kit.tt_absorbed_dmg
+			for k in t.kit.tt_ends:
+				out.ends[k] = int(out.ends.get(k, 0)) + int(t.kit.tt_ends[k])
+	return out

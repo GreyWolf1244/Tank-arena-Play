@@ -34,6 +34,7 @@ var aim_fallback := Vector3.INF
 ## on its hull it landed (big tanks are more than direct_radius from their centre at the edges).
 var full_on_contact := false
 var _struck: Tank
+var _walled: Tank ## a Titan whose Hold the Line wall this missile burst on (it soaks the blast)
 
 ## Demolisher's Missile Rain swarm: drop out of the bomb bay (`fall_time` s of free fall), then
 ## fly in formation on `follow` (the lead GuidedMissile) at `follow_offset` in its space. When the
@@ -114,6 +115,9 @@ func _tick_rain(delta: float) -> bool:
 	if not hit.is_empty() and _life > 0.4:
 		if hit.collider is ArmorZone:
 			_struck = (hit.collider as ArmorZone).tank
+			_walled = _struck if (hit.collider as ArmorZone).absorbs else null
+			if _walled != null:
+				_struck = null
 		_explode(hit.position)
 		return true
 	global_position = to
@@ -187,6 +191,9 @@ func _physics_process(delta: float) -> void:
 		else:
 			if hit.collider is ArmorZone:
 				_struck = (hit.collider as ArmorZone).tank
+				_walled = _struck if (hit.collider as ArmorZone).absorbs else null
+				if _walled != null:
+					_struck = null
 			_explode(hit.position)
 			return
 	global_position = to
@@ -215,6 +222,16 @@ func _explode(at: Vector3) -> void:
 		for n in get_tree().get_nodes_in_group("tanks"):
 			var t := n as Tank
 			if not t.alive or t.team == owner_tank.team:
+				continue
+			if t == _walled:
+				# Burst on a Titan's Hold the Line wall: the wall soaks it.
+				if t.kit != null:
+					t.kit.absorb_hit(damage, owner_tank)
+				Events.shell_hit.emit({
+					"shooter": owner_tank, "target": t, "zone": "wall", "position": at,
+					"result": ArmorMath.Result.NO_PENETRATION, "damage": 0, "effective": 0.0, "angle": 0.0,
+					"overmatch": false, "source": source, "absorbed": true,
+				})
 				continue
 			var d := t.get_center().distance_to(at)
 			if d > splash and not (full_on_contact and t == _struck):

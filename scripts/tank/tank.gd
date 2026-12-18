@@ -788,6 +788,7 @@ func _stop_shock_fx() -> void:
 func apply_hit(damage: int, attacker: Node) -> void:
 	if not alive or invulnerable:
 		return
+	damage = scaled_damage(damage)
 	var before := hp
 	hp = maxi(hp - damage, 0)
 	hp_changed.emit(hp, data.max_hp)
@@ -795,6 +796,14 @@ func apply_hit(damage: int, attacker: Node) -> void:
 		Events.tank_damaged.emit(self, before - hp, attacker)
 	if hp <= 0:
 		_die(attacker)
+
+
+## Damage this tank actually takes from a hit of `damage` (Titan's Hold the Line: allies near a
+## Titan with its walls out take 35% less). Shell reports use it so the numbers match.
+func scaled_damage(damage: int) -> int:
+	if damage <= 0 or AbilityKit.titans.is_empty():
+		return damage
+	return maxi(int(round(damage * AbilityKit.titan_damage_mult(self))), 1)
 
 
 ## Gives HP back, never past max HP. Returns how much was actually restored.
@@ -1164,6 +1173,8 @@ func _build() -> void:
 				mats = ParadoxModel.build(self, visual, tvis, gvis)
 			"demolisher":
 				mats = DemolisherModel.build(self, visual, tvis, gvis)
+			"titan":
+				mats = TitanModel.build(self, visual, tvis, gvis)
 		_body_mat = mats.body
 		_trim_mat = mats.trim
 		_accent_mat = mats.accent

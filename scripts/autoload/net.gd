@@ -730,13 +730,15 @@ func _host_snapshot() -> void:
 			kits.append([t.net_id, _r3(k.charge), k.marks, _r(k.active_left), _r(k.passive_left), _r(k.passive_cooldown),
 				1 if k.passive_used else 0, k.speed_marks.size(), 1 if k.volley_loaded else 0, 1 if k.targeting else 0,
 				k.locked.net_id if (k.locked != null and is_instance_valid(k.locked)) else -1, k._fast_hits, k._hit_times.size(),
-				_r(t.reload_left), _r(t.reload_total), t.ammo, 1 if t.clip_reloading else 0, k.holo_count()])
+				_r(t.reload_left), _r(t.reload_total), t.ammo, 1 if t.clip_reloading else 0, k.holo_count(),
+				_r3(k.rf_charge), _r(k.rf_hold)])
 	# Statuses, only for tanks that have one: [nid, flags, clamped, stunned, shock, cloak, emp]
 	# flags: 1 burning, 2 cloaked, 4 Vehement round charged, 8 Mirage The real me, 16 Lockdown
 	# stabilized (deploying or locked), 32 Lockdown Shoot and move, 64 Lockdown legs retracting,
 	# 128 Scatter rocket door open (salvo running, before the pod goes back in), 256 Paradox
-	# timestamp set.
-	# x[7]: seconds left on the perk flag 8 or 32 stands for, or on the Paradox timestamp (256).
+	# timestamp set, 512 Titan Hold the Line (walls out).
+	# x[7]: seconds left on the perk flag 8 or 32 stands for, on the Paradox timestamp (256), or on
+	# Hold the Line (512).
 	var x := []
 	for n in tanks: # untyped: a tank may have been freed
 		if not is_instance_valid(n):
@@ -769,6 +771,9 @@ func _host_snapshot() -> void:
 		if k != null and k.id == "paradox" and k.rw_left > 0.0:
 			fl |= 256
 			rm = k.rw_left
+		if k != null and k.id == "titan" and k.tt_left > 0.0:
+			fl |= 512
+			rm = k.tt_left
 		if fl != 0 or t.clamped_left > 0.0 or t.stunned_left > 0.0 or t.shock > 0.0 or cl > 0.0 or em > 0.0:
 			x.append([t.net_id, fl, _r(t.clamped_left), _r(t.stunned_left), _r(t.shock), _r(cl), _r(em), _r(rm)])
 	# Mirage holograms: [nid, owner nid, plate hp, pos, quat, turret, gun, speed, firing].
@@ -946,6 +951,9 @@ func _client_snapshot(m: Dictionary) -> void:
 		t.ammo = int(k[15])
 		t.clip_reloading = int(k[16]) == 1
 		kit.net_holos = int(k[17]) if k.size() > 17 else 0
+		if k.size() > 19:
+			kit.rf_charge = float(k[18])
+			kit.rf_hold = float(k[19])
 	_client_status(m.get("x", []))
 	for f in m.get("fx", []):
 		_client_fx(f)
@@ -999,6 +1007,7 @@ func _client_hit(h: Array) -> void:
 		"shooter": sh, "target": tg, "zone": str(h[8]), "position": Vector3(float(h[4]), float(h[5]), float(h[6])),
 		"result": res, "damage": int(h[3]), "effective": float(h[9]), "angle": 0.0, "overmatch": false, "source": src,
 		"fake": h.size() > 10 and int(h[10]) == 1,
+		"absorbed": str(h[8]) == "wall", # a Titan's Hold the Line wall soaked it
 	})
 
 
@@ -1018,6 +1027,8 @@ func _client_status(list: Array) -> void:
 			t.kit.sc_net_state((int(x[1]) & 128) != 0)
 		if t.kit != null and t.kit.id == "paradox":
 			t.kit.rw_net_state((int(x[1]) & 256) != 0, float(x[7]) if x.size() > 7 else 0.0)
+		if t.kit != null and t.kit.id == "titan":
+			t.kit.tt_net_state((int(x[1]) & 512) != 0, float(x[7]) if x.size() > 7 else 0.0)
 		if t.kit != null and t.kit.id == "lockdown":
 			t.kit.ld_net_state((int(x[1]) & 16) != 0, (int(x[1]) & 64) != 0)
 			if t.net_id != my_nid:
@@ -1031,6 +1042,8 @@ func _client_status(list: Array) -> void:
 				t.kit.sc_net_state(false)
 			if t.kit != null and t.kit.id == "paradox":
 				t.kit.rw_net_state(false, 0.0)
+			if t.kit != null and t.kit.id == "titan":
+				t.kit.tt_net_state(false, 0.0)
 			if t.kit != null and t.kit.id == "lockdown":
 				t.kit.ld_net_state(false, false)
 				if t.net_id != my_nid:
