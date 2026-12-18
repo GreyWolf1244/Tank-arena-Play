@@ -119,7 +119,7 @@ func _hide_match() -> void:
 	for n in get_tree().get_nodes_in_group("tanks"):
 		(n as Node3D).visible = false
 	for n in arena.get_children():
-		if n is Shell or n is ExplosionFx or n is Missile or n is GuidedMissile or n is Drone or n is Skyguard or n is Label3D or n is CPUParticles3D or n is PowerPlayFx.Flare:
+		if n is Shell or n is ExplosionFx or n is Missile or n is GuidedMissile or n is MissileRain or n is Drone or n is Skyguard or n is Label3D or n is CPUParticles3D or n is PowerPlayFx.Flare:
 			(n as Node3D).visible = false
 	if main != null:
 		for c in ["HUD", "Hud", "TouchControls"]:

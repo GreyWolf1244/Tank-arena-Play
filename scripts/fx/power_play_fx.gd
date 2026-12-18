@@ -22,6 +22,7 @@ const COLORS := {
 	"hamr-9": Color(1.0, 0.22, 0.18),
 	"commander": Color(1.0, 0.62, 0.15),
 	"ripoff": Color(1.0, 0.42, 0.1),
+	"demolisher": Color(1.0, 0.32, 0.12),
 	"duo": Color(0.3, 0.62, 1.0),
 	"pulse": Color(0.25, 1.0, 0.45),
 	"vehement": Color(1.0, 0.45, 0.08),

@@ -21,6 +21,7 @@ const FLAME_HOT := Color(1.0, 0.75, 1.0)
 var length := 1.3
 ## Exhaust length relative to the body (a guided missile's is longer).
 var flame_scale := 1.0
+var unlit := false ## no exhaust (missiles hanging in a bomb bay)
 
 static var _parts: Array = [] ## [mesh, material, transform]
 static var _flame_mesh: Mesh
@@ -44,6 +45,10 @@ func _ready() -> void:
 		mi.transform = p[2]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
+	scale = Vector3.ONE * length
+	if unlit:
+		set_process(false)
+		return
 	var core := MeshInstance3D.new()
 	core.mesh = _core_mesh
 	core.material_override = _core_mat

@@ -18,6 +18,8 @@ static var total_damage := 0
 var target: Tank
 var attacker: Node
 var left := DURATION
+var rate := RATE ## share of max HP per second (Burn I 5%, Burn II 7%)
+var duration := DURATION
 var net_visual := false ## online client: flames only, the host deals the damage and ends it
 var dealt := 0 ## HP this burn has taken off so far
 var _acc := 0.0
@@ -33,13 +35,19 @@ static var _flame_tex: GradientTexture2D
 
 
 ## Sets `t` on fire (or restarts its burn). Returns the Burn.
-static func apply(t: Tank, by: Node) -> Burn:
+## Burn II (Demolisher's Burning sensation, Daniel's doc 2026-12-17): 7% of max HP per second
+## for 3 s; pass p_rate / p_duration / p_label. A tank already burning keeps the hotter rate and
+## the longer time left (Hark's pick).
+static func apply(t: Tank, by: Node, p_rate := RATE, p_duration := DURATION, p_label := "BURN") -> Burn:
 	if t == null or not t.alive:
 		return null
 	var b := t.get_node_or_null(NODE_NAME) as Burn
 	if b != null and not b._ending:
-		b.left = DURATION
+		b.rate = maxf(b.rate, p_rate)
+		b.left = maxf(b.left, p_duration)
 		b.attacker = by
+		if p_label != "BURN":
+			Effects.floating_text(t.get_parent(), t.get_center() + Vector3(0, 1.8, 0), p_label, Color(1.0, 0.35, 0.1), 100)
 		return b
 	if b != null:
 		b.name = "BurnOld"
@@ -47,8 +55,11 @@ static func apply(t: Tank, by: Node) -> Burn:
 	b.name = NODE_NAME
 	b.target = t
 	b.attacker = by
+	b.rate = p_rate
+	b.duration = p_duration
+	b.left = p_duration
 	t.add_child(b)
-	Effects.floating_text(t.get_parent(), t.get_center() + Vector3(0, 1.8, 0), "BURN", Color(1.0, 0.55, 0.15), 90)
+	Effects.floating_text(t.get_parent(), t.get_center() + Vector3(0, 1.8, 0), p_label, Color(1.0, 0.55, 0.15) if p_label == "BURN" else Color(1.0, 0.35, 0.1), 90)
 	return b
 
 
@@ -169,7 +180,7 @@ func _physics_process(delta: float) -> void:
 		return
 	var step := minf(delta, left)
 	left -= delta
-	_acc += target.data.max_hp * RATE * step
+	_acc += target.data.max_hp * rate * step
 	if _acc >= 1.0:
 		var d := int(_acc)
 		_acc -= d

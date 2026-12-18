@@ -78,12 +78,12 @@ func _ready() -> void:
 	var last: Dictionary = cl[cl.size() - 1]
 	_check(last.kind == "branch" and last.keys == ["scatter", "paradox"] and (last.get("soon", []) as Array).is_empty(),
 		"the last card is the split: Scatter in lane A, Paradox in lane B (for now), no COMING SOON (%s)" % [last])
-	_check(Progression.status("paradox") == "locked" and Progression.lock_reason("paradox").contains("1/13"),
+	_check(Progression.status("paradox") == "locked" and Progression.lock_reason("paradox").contains("1/14"),
 		"Paradox locked on a fresh profile: %s" % Progression.lock_reason("paradox"))
 	_check(Progression.xp_cost("paradox") == 10000 and Progression.shop_price("paradox") == 20000 and Progression.tier_of("paradox") == "mythic",
 		"Paradox: Mythic 10000 XP / 20000 credits")
-	_check(not "paradox" in Progression.tree_keys() and Progression.tree_keys().size() == 13, "Paradox is a branch tank, not a tree tank")
-	_check(Progression.status("scatter") == "locked" and Progression.lock_reason("scatter").contains("1/13"),
+	_check(not "paradox" in Progression.tree_keys() and Progression.tree_keys().size() == 14, "Paradox is a branch tank, not a tree tank")
+	_check(Progression.status("scatter") == "locked" and Progression.lock_reason("scatter").contains("1/14"),
 		"Scatter locked on a fresh profile: %s" % Progression.lock_reason("scatter"))
 	_check(is_equal_approx(Progression.track_progress(cl), 1.0), "track at the start of the Wasp card (%.2f)" % Progression.track_progress(cl))
 
@@ -204,7 +204,7 @@ func _ready() -> void:
 		else:
 			break
 	st = Progression.state()
-	_check(Progression.tree_keys().size() == 13 and scatter_seen_at > 0 and scatter_seen_at < 13 and scatter_in_shop_seen > 0, "Scatter offered once the offers ran out, shop tanks not bought (%d owned + %d in shop, the rest out of reach behind them)" % [scatter_seen_at, scatter_in_shop_seen])
+	_check(Progression.tree_keys().size() == 14 and scatter_seen_at > 0 and scatter_seen_at < 14 and scatter_in_shop_seen > 0, "Scatter offered once the offers ran out, shop tanks not bought (%d owned + %d in shop, the rest out of reach behind them)" % [scatter_seen_at, scatter_in_shop_seen])
 	_check(not scatter_in_shop and "scatter" in st.owned, "Scatter never went to the shop; researched and owned")
 	_check("paradox" in st.owned, "Paradox (skipped into the shop at the split) bought and owned")
 	_check(not Progression.owns(Progression.BRANCH_SOON) and not Progression.BRANCH_SOON in Progression.frontier(), "COMING SOON still locked with everything owned")
@@ -307,12 +307,12 @@ func _ready() -> void:
 	_check(not "scatter" in Progression.frontier() and Progression.pending_offer() == ["ghost"] and Progression.status("scatter") == "locked", "Ghost still on offer: Scatter not offered")
 	# Picked: Ghost researching -> still no Scatter.
 	_check(Progression.pick("ghost") and not "scatter" in Progression.frontier() and Progression.status("scatter") == "locked", "Ghost researching: Scatter not offered")
-	_check(Progression.lock_reason("scatter").contains("12/13"), "lock text: %s" % Progression.lock_reason("scatter"))
+	_check(Progression.lock_reason("scatter").contains("13/14"), "lock text: %s" % Progression.lock_reason("scatter"))
 	Progression.add_xp(maxi(Progression.xp_cost("ghost"), 0))
 	var cg := Progression.add_xp(0)
 	_check(cg.converted == 0, "no conversion while Ghost waits READY")
 	_check(Progression.unlock_ready() == "ghost" and Progression.pending_offer() == ["scatter", "paradox"], "Ghost unlocked, Duo + Lockdown still in the shop -> the split offer %s" % [Progression.pending_offer()])
-	_check(Progression.lock_reason("paradox").contains("13/13"), "Paradox lock text: %s" % Progression.lock_reason("paradox"))
+	_check(Progression.lock_reason("paradox").contains("14/14"), "Paradox lock text: %s" % Progression.lock_reason("paradox"))
 	_check(Progression.shop() == ["duo", "lockdown"] and Progression.status("duo") == "shop", "shop tanks stay buyable, not required")
 	_check(Progression.pick("scatter") and Progression.target() == "scatter", "pick Scatter: researching it")
 	Progression.add_xp(7000)
@@ -324,7 +324,7 @@ func _ready() -> void:
 	# 12 owned + Ghost in the shop, no target or offer (the old rule's dead end): Scatter on load.
 	_reset()
 	Progression._save({"owned": twelve, "target": "", "xp": 0, "shop": ["ghost"], "offer": [], "sets": []})
-	_check(Progression.pending_offer() == ["scatter", "paradox"] and Progression.status("scatter") == "offer", "old save, 12/13 with Ghost in the shop: the split offered on load")
+	_check(Progression.pending_offer() == ["scatter", "paradox"] and Progression.status("scatter") == "offer", "old save, 13/14 with Ghost in the shop: the split offered on load")
 	_check(Progression.lock_reason("ghost") != "" and Progression.status("ghost") == "shop", "Ghost still in the shop")
 	# Old save without sets, offers run out with tanks in the shop: rebuilt sets + the split offer.
 	_reset()

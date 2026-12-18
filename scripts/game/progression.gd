@@ -36,7 +36,7 @@ const TREE := {
 	"ghost": ["enforcer", "ripoff"],
 	"mirage": ["ripoff", "relentless_tank"],
 	"duo": ["lockdown", "relentless_tank"],
-	"vehement": [], "lockdown": [], "relentless_tank": [], "enforcer": [], "ripoff": [],
+	"vehement": ["demolisher"], "demolisher": [], "lockdown": [], "relentless_tank": [], "enforcer": [], "ripoff": [],
 	"scatter": [], "paradox": [],
 }
 ## Extra tanks that must be owned before a tank can be offered (Daniel's example: Vehement).
@@ -90,6 +90,7 @@ const BLURB := {
 	"enforcer": "Medium. Tread clamp and electric shells that stun.",
 	"ripoff": "Minigun light. Steers a 1000-damage missile.",
 	"scatter": "Shotgun suppressor. Five pellets a shot, four diving rockets.",
+	"demolisher": "Assault. Rides a missile swarm down from a bomber; shells set targets ablaze.",
 	"paradox": "Mythic medium. Rewinds to a timestamp and leaves an exploding afterimage.",
 }
 

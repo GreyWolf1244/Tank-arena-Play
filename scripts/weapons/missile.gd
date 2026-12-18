@@ -35,7 +35,16 @@ var aim_fallback := Vector3.INF
 var full_on_contact := false
 var _struck: Tank
 
-enum Phase { WAIT, CLIMB, TURN, DIVE }
+## Demolisher's Missile Rain swarm: drop out of the bomb bay (`fall_time` s of free fall), then
+## fly in formation on `follow` (the lead GuidedMissile) at `follow_offset` in its space. When the
+## lead goes off, dive onto MissileRain's impact point + spread.
+var follow: Node3D
+var follow_offset := Vector3.ZERO
+var fall_time := 0.0
+var rain_impact := Vector3.INF
+var life_max := MAX_LIFE
+
+enum Phase { WAIT, CLIMB, TURN, DIVE, FALL, FOLLOW }
 var _phase := Phase.WAIT
 var _vel := Vector3.ZERO
 var _apex := Vector3.ZERO
@@ -60,10 +69,69 @@ func _ready() -> void:
 		_last_target_pos = aim_fallback
 
 
+## Start in the bomb bay (dropping) or straight in formation (bots: no intro).
+func start_rain(lead: Node3D, offset: Vector3, fall: float, vel: Vector3) -> void:
+	follow = lead
+	follow_offset = offset
+	fall_time = fall
+	_vel = vel
+	_phase = Phase.FALL if fall > 0.0 else Phase.FOLLOW
+	delay = 0.0
+	visible = true
+	life_max = 24.0
+
+
+func _tick_rain(delta: float) -> bool:
+	if _phase == Phase.FALL:
+		fall_time -= delta
+		_vel += Vector3(0, -24.0, 0) * delta
+		_vel = _vel.lerp(Vector3(_vel.x, _vel.y, _vel.z) * 0.98, delta)
+		if fall_time <= 0.0:
+			_phase = Phase.FOLLOW
+	elif _phase == Phase.FOLLOW:
+		var lead_ok := follow != null and is_instance_valid(follow) and not follow.is_queued_for_deletion()
+		if lead_ok and follow.get("held") == true:
+			_vel += Vector3(0, -24.0, 0) * delta # the lead is still in the bay: keep falling
+		elif lead_ok:
+			var want: Vector3 = follow.global_transform * follow_offset
+			var lv: Vector3 = -follow.global_basis.z * maxf(float(follow.get("_speed")), 0.0)
+			_vel = _vel.lerp(lv + (want - global_position) * 2.2, 1.0 - exp(-4.0 * delta))
+		else:
+			# The lead went off: dive on where it hit, spread around it.
+			var at := rain_impact if rain_impact != Vector3.INF else global_position + _vel.normalized() * 30.0
+			target = null
+			_last_target_pos = at
+			_phase = Phase.DIVE
+			direct = true
+			return false
+	else:
+		return false
+	var from := global_position
+	var to := from + _vel * delta
+	var q := PhysicsRayQueryParameters3D.create(from, to, Tank.LAYER_WORLD | Tank.LAYER_ARMOR, owner_tank.armor_rids if owner_tank != null and is_instance_valid(owner_tank) else [])
+	q.collide_with_areas = true
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty() and _life > 0.4:
+		if hit.collider is ArmorZone:
+			_struck = (hit.collider as ArmorZone).tank
+		_explode(hit.position)
+		return true
+	global_position = to
+	if _vel.length() > 0.1:
+		look_at(global_position + _vel, Vector3.UP if absf(_vel.normalized().y) < 0.99 else Vector3.FORWARD)
+	_trail_t -= delta
+	if _trail_t <= 0.0 and _phase == Phase.FOLLOW and _life > 0.9:
+		_trail_t = 0.045
+		Effects.flash(get_parent(), global_position - _vel.normalized() * 0.9, Color(0.68, 0.5, 0.95, 0.45), 0.9, 0.5)
+	return true
+
+
 func _physics_process(delta: float) -> void:
 	_life += delta
-	if _life > MAX_LIFE:
+	if _life > life_max:
 		_explode(global_position)
+		return
+	if (_phase == Phase.FALL or _phase == Phase.FOLLOW) and not net_visual and _tick_rain(delta):
 		return
 	if target != null and is_instance_valid(target) and target.alive \
 			and not (owner_tank != null and is_instance_valid(owner_tank) and target.is_hidden_from(owner_tank.team)):
@@ -139,7 +207,7 @@ func _physics_process(delta: float) -> void:
 func _explode(at: Vector3) -> void:
 	if is_queued_for_deletion():
 		return
-	var big := not direct
+	var big := not direct or source == "rain"
 	ExplosionFx.spawn(get_parent(), at, (0.8 if big else 0.5) * clampf(model_scale, 0.7, 1.3))
 	Sfx.play_at(get_parent(), Sfx.EXPLOSION, at, 3.0 if big else -3.0, randf_range(0.9, 1.05) if big else randf_range(1.15, 1.35), 22.0, 300.0)
 	Events.explosion.emit(at, 0.55 if big else 0.3)

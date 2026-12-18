@@ -127,6 +127,8 @@ func _on_drag(i: int, p: Vector2, rel: Vector2) -> void:
 		v.x = 0.0 if absf(v.x) < DEADZONE else signf(v.x) * inverse_lerp(DEADZONE, 1.0, absf(v.x))
 		v.y = 0.0 if absf(v.y) < DEADZONE else signf(v.y) * inverse_lerp(DEADZONE, 1.0, absf(v.y))
 		GameInput.touch_move = v
+	elif (role == "look" or role == "fire") and tank != null and tank.kit != null and tank.kit.in_missile_view():
+		GameInput.touch_look += rel # the guided missile steers from the drag
 	elif (role == "look" or role == "fire") and camera != null:
 		var s := LOOK_SENS
 		if camera.zoomed:

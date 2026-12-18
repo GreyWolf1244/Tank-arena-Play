@@ -164,6 +164,16 @@ extends Node
 ##              from that soaks every hit for 3 s, then explodes for 500 (enemies only, full within
 ##              3 m of a hull, down to 35% at 7 m; see ParadoxAfterimage).
 ##
+##   Demolisher Missile rain (Daniel's doc, 2026-12-17): charges over time (28 s) and with damage
+##   (assault)  dealt (1/1000 per point; Hark's picks). F calls in a bomber: the driver watches from
+##              its dark bomb bay as the doors crack open, the swarm drops out, then drops ahead of
+##              them as the point missile and steers it for at most 3 s; after that it flies on
+##              its course. The swarm (8 x 180) follows and dives onto where it hit (MissileRain).
+##              The Demolisher is invulnerable until it's all over.
+##              Burning sensation: every main-gun hit builds Fire Charge on the target (35 a pen,
+##              15 a bounce or non-pen; Hark's picks); at 100 it clears and Burn II starts: 7% of
+##              max HP per second for 3 s (Tank.add_fire_charge).
+##
 ## Power Plays that charge over time use charge_time; mark-based ones fill `charge` from marks.
 ## Drone rounds (info.source == "drone") don't earn marks.
 
@@ -183,6 +193,7 @@ const INFO := {
 	"lockdown": ["Locked and loaded", "Shoot and move", 0.0],
 	"scatter": ["Hit the nail on the head", "Explosive ammo", 30.0],
 	"paradox": ["Rewind", "Temporal residue", 28.0],
+	"demolisher": ["Missile rain", "Burning sensation", 28.0],
 }
 ## Short Power Play / Perk lines for the Collection page cards (Hark's wording, 2026-12-09,
 ## condensed from the garage blurbs, which follow Daniel's units doc): [power play, perk].
@@ -202,7 +213,10 @@ const SHORT := {
 	"lockdown": ["After 4 hits, lock the stabilizer legs: your next shot deals 2.5x, always pens and goes through walls.", "When the legs fold back in: +30% driving speed for 5 s."],
 	"scatter": ["A turret door opens and 4 rockets launch skyward, then dive onto your targets: 500 damage each.", "Pellets that would ricochet explode instead, hurting every enemy close by."],
 	"paradox": ["Place a timestamp, then press again within 10 s to snap back to it: position, HP and reload.", "Rewinding leaves an afterimage that soaks enemy fire for 3 s, then explodes for 500."],
+	"demolisher": ["Drop from a bomber's bay and steer the lead of a missile swarm for 3 s. You can't be hurt until it lands.", "Hits build Fire Charge. At 100 the target takes Burn II: 7% of its max HP a second for 3 s."],
 }
+const FIRE_PEN := 35.0 ## Demolisher: Fire Charge per penetrating main-gun hit (Hark's pick)
+const FIRE_GLANCE := 15.0 ## per bounce or non-pen (Hark's pick)
 # Lockdown (Hark's picks 2026-12-08 unless marked).
 const REWIND_WINDOW := 10.0 ## Daniel's doc: s to rewind after the timestamp
 const REWIND_MIN := 0.3 ## Hark's pick: s after the stamp before F can rewind (no double-tap accidents)
@@ -335,7 +349,8 @@ var _hold_fire := false ## swallow the rest of the click that launched the missi
 var volley_loaded := false ## Commander: the next shot is a three-shell volley
 var _hit_times: Array[float] = [] ## Commander: times of recent penetrating gun hits
 var _clock := 0.0
-var guiding: GuidedMissile ## Ripoff: the missile this tank is flying
+var guiding: GuidedMissile ## Ripoff / Demolisher: the missile this tank is flying
+var rain: MissileRain ## Demolisher: Missile rain while it runs
 var _fast_hits := 0
 var skyguard: Skyguard ## Duo: the helicopter while it's up
 var pulse_t := -1.0 ## Pulse: seconds into the canister animation (-1 = idle)
@@ -420,7 +435,7 @@ func _ready() -> void:
 func is_ready() -> bool:
 	if dummy or holo_live or ld_state != LD_IDLE or sc_t >= 0.0 or rw_left > 0.0 or _rw_net_on:
 		return false
-	return charge >= 1.0 and active_left <= 0.0 and not volley_loaded and not is_guiding() and not skyguard_up() \
+	return charge >= 1.0 and active_left <= 0.0 and not volley_loaded and not is_guiding() and not rain_live() and not skyguard_up() \
 		and not clamp_flying() and cloak_left <= 0.0 and emp_left <= 0.0 and aps_left <= 0
 
 
@@ -469,7 +484,22 @@ func drain_charge(frac: float) -> void:
 
 
 func is_guiding() -> bool:
-	return guiding != null and is_instance_valid(guiding) and not guiding.is_queued_for_deletion()
+	return guiding != null and is_instance_valid(guiding) and not guiding.is_queued_for_deletion() and not guiding.held
+
+
+## Demolisher: Missile rain is running (bay, flight or the swarm still coming down).
+func rain_live() -> bool:
+	return rain != null and is_instance_valid(rain) and not rain.is_queued_for_deletion()
+
+
+## Demolisher: the bomb-bay cinematic is on screen.
+func rain_intro() -> bool:
+	return rain_live() and rain.intro_running()
+
+
+## The driver's view is a missile's (or the bay's): the tank sits still, input steers the missile.
+func in_missile_view() -> bool:
+	return is_guiding() or rain_intro()
 
 
 ## Tank calls this when it fires: returns how many extra shells to follow (Eat This).
@@ -502,6 +532,9 @@ func skyguard_up() -> bool:
 func blocks_gun() -> bool:
 	if ld_state == LD_DEPLOY or ld_state == LD_RETRACT:
 		return true # Lockdown: legs moving
+	if rain_intro():
+		_hold_fire = _human()
+		return true
 	if is_guiding():
 		_hold_fire = _human()
 		return true
@@ -528,7 +561,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if not tank.alive:
 		return
-	if charge_time > 0.0 and cloak_left <= 0.0 and not holo_live and sc_t < 0.0 and rw_left <= 0.0:
+	if charge_time > 0.0 and cloak_left <= 0.0 and not holo_live and sc_t < 0.0 and rw_left <= 0.0 and not rain_live():
 		charge = minf(charge + delta / charge_time, 1.0)
 	elif uses_marks():
 		charge = float(marks) / mark_goal()
@@ -615,6 +648,8 @@ func _activate() -> void:
 			_nail_start()
 		"paradox":
 			_rw_place()
+		"demolisher":
+			_call_rain()
 	PowerPlayFx.activate(tank, id)
 	Events.ability_used.emit(tank, active_name)
 
@@ -1391,6 +1426,11 @@ func _running_states(stop: bool) -> PackedStringArray:
 				out.append("guided missile") # loses guidance and goes off where it is
 				if stop:
 					guiding._detonate = true
+		"demolisher":
+			if is_guiding():
+				out.append("missile rain") # the point missile goes off where it is
+				if stop:
+					guiding._detonate = true
 		"duo":
 			if skyguard_up() and skyguard._phase != Skyguard.Phase.EXIT:
 				out.append("skyguard")
@@ -1698,6 +1738,25 @@ func _call_missile() -> void:
 	Effects.flash(tank.get_parent(), tank.turret.global_position + Vector3(0, 1.6, 0), Color(0.3, 0.9, 1.0), 2.5, 0.4)
 
 
+## Missile rain: the bomber comes over, aimed where the driver looks (bots: at their target).
+func _call_rain() -> void:
+	var r := MissileRain.new()
+	r.owner_tank = tank
+	r.intro = tank.is_player and tank.net_mode == Tank.NetMode.NONE and tank.get_node_or_null("PlayerController") != null
+	r.remote = tank.net_mode == Tank.NetMode.REMOTE
+	r.target = engaged_target() if not _human() else null
+	if r.target == null and not _human():
+		r.target = nearest_enemy(400.0)
+	tank.get_parent().add_child(r)
+	var aim := tank.global_position - tank.turret.global_basis.z * 60.0
+	if tank.intent.has_aim:
+		aim = tank.intent.aim_point
+	if r.target != null:
+		aim = r.target.get_center()
+	rain = r
+	r.start(aim)
+
+
 ## Who needs a bullseye?: six HE rockets from the roof pods at `t`.
 func _launch_rockets(t: Tank) -> void:
 	passive_left = 2.5 # flash the perk on the HUD
@@ -1904,6 +1963,15 @@ func _on_shell_hit(info: Dictionary) -> void:
 	if from_gun:
 		_engaged = t
 		_engaged_t = 0.0
+	if id == "demolisher" and from_gun and info.result != -1:
+		# Burning sensation: every gun hit builds Fire Charge on the target.
+		var pen: bool = info.result == ArmorMath.Result.PENETRATION
+		if t.add_fire_charge(FIRE_PEN if pen else FIRE_GLANCE, tank):
+			passive_left = Tank.BURN2_TIME
+			Events.ability_used.emit(tank, passive_name)
+		if pen and not rain_live():
+			charge = minf(charge + info.damage * DAMAGE_CHARGE, 1.0) # (held while EMP'D)
+		return
 	if id == "duo" and from_gun and info.result != -1:
 		# You can't hide: any hit on the tank marks it (bounces too).
 		marked_until[t.get_instance_id()] = Time.get_ticks_msec() / 1000.0 + MARK_TIME
@@ -2050,7 +2118,9 @@ func reset_all() -> void:
 	# Untyped on purpose: one of these may already be freed (MatchReset clears mines and
 	# drones first), and a typed loop variable errors on a freed object, which aborted the
 	# whole hand-over on web and left a black screen after the broadcast intro.
-	for v in [guiding, skyguard, _drone, repair_drone, mine, clamp_shot, _barrel_arcs]:
+	if rain_live():
+		tank.invulnerable = false
+	for v in [guiding, rain, skyguard, _drone, repair_drone, mine, clamp_shot, _barrel_arcs]:
 		if v == null or not is_instance_valid(v):
 			continue
 		var n := v as Node
@@ -2058,6 +2128,7 @@ func reset_all() -> void:
 			n.get_parent().remove_child(n)
 		n.queue_free()
 	guiding = null
+	rain = null
 	skyguard = null
 	_drone = null
 	repair_drone = null
@@ -2124,7 +2195,7 @@ func is_fresh() -> bool:
 	return charge == 0.0 and marks == 0 and _fast_hits == 0 and _hit_times.is_empty() \
 		and not overcharged and not volley_loaded and speed_marks.is_empty() and active_left == 0.0 \
 		and passive_left == 0.0 and not targeting and pulse_t < 0.0 and not is_guiding() \
-		and not skyguard_up() and not repair_drone_up() and (mine == null or not is_instance_valid(mine)) \
+		and not skyguard_up() and not repair_drone_up() and not rain_live() and (mine == null or not is_instance_valid(mine)) \
 		and not clamp_flying() and (_barrel_arcs == null or not is_instance_valid(_barrel_arcs)) \
 		and cloak_left == 0.0 and not tank.is_cloaked() and emp_left == 0.0 and aps_left == 0 \
 		and holos.is_empty() and not holo_live and ld_state == LD_IDLE and ld_leg == 0.0 and sc_t < 0.0 and rw_left <= 0.0
@@ -2150,8 +2221,14 @@ func get_active_status() -> String:
 		return "REWIND READY  %.1fs" % rw_left
 	if id == "scatter" and (sc_t >= 0.0 or _sc_net_on):
 		return "ROCKETS AWAY  %d/%d" % [sc_fired, NAIL_ROCKETS] if not net_passive else "ROCKETS AWAY"
+	if rain_intro():
+		return "BOMB BAY"
+	if is_guiding() and guiding.rain:
+		return ("STEERING  %.1f s" % maxf(guiding.control_time - guiding._life, 0.0)) if guiding.in_control() else "ON COURSE"
 	if is_guiding():
 		return "STEERING  %.0f s" % ceil(GuidedMissile.MAX_LIFE - guiding._life)
+	if rain_live():
+		return "SWARM INBOUND  %d" % rain.swarm_alive()
 	if pulse_t >= 0.0:
 		return "BACKUP INBOUND"
 	if targeting:

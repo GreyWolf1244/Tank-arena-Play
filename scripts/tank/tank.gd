@@ -109,6 +109,16 @@ var clamped_left := 0.0
 var shock := 0.0
 ## Seconds left shocked: no driving, no turret or gun movement, no firing, no Power Play.
 var stunned_left := 0.0
+## Demolisher's Burning sensation (Daniel's doc 2026-12-17): its gun hits build Fire Charge on the
+## target; at 100 it clears and Burn II (7%/s, 3 s) starts. Decays 10/s after 4 s without new
+## charge (Hark's picks, like Electric Charge).
+var fire_charge := 0.0
+var _fire_quiet := 0.0
+const FIRE_MAX := 100.0
+const FIRE_DECAY_WAIT := 4.0
+const FIRE_DECAY := 10.0
+const BURN2_RATE := 0.07
+const BURN2_TIME := 3.0
 var _shock_quiet := 0.0 ## seconds since the last Electric Charge landed (decay starts at SHOCK_DECAY_WAIT)
 var _shock_fx: Node3D
 const SHOCK_MAX := 100.0
@@ -301,9 +311,69 @@ func _drive(delta: float) -> void:
 
 	# Bumping into something bleeds off speed instead of grinding at full throttle.
 	if get_slide_collision_count() > 0:
+		_check_ram(fwd * current_speed)
 		var real := get_real_velocity().dot(fwd)
 		if absf(real) < absf(current_speed):
 			current_speed = lerpf(current_speed, real, 0.5)
+
+
+## Ramming (Daniel, 2026-12-17): driving into an enemy tank hurts it, by how fast this tank was
+## closing on it and how big this tank is next to it (Hark's picks): damage = RAM_K x closing
+## speed (m/s) squared x sqrt(this hull's volume / theirs), only above RAM_MIN_SPEED, once per
+## RAM_COOLDOWN per tank pair, enemies only. A Vehement at top speed (12.5 m/s) into a Wasp does
+## about 300; a Wasp crawling into a Vehement does next to nothing. The tank being hit deals
+## nothing back unless it is driving into the rammer too.
+const RAM_K := 1.0
+const RAM_MIN_SPEED := 4.0
+const RAM_COOLDOWN := 1.0
+const RAM_MAX := 600
+var _ram_last := {} ## other tank instance id -> engine second of the last ram
+static var ram_total := 0 ## all ram damage dealt this session (tests)
+
+
+func hull_volume() -> float:
+	var s := data.hull_size
+	return maxf(s.x * s.y * s.z, 1.0)
+
+
+func _check_ram(vel: Vector3) -> void:
+	if net_mode == NetMode.PUPPET or net_mode == NetMode.LOCAL or not alive:
+		return
+	if self is MirageHologram:
+		return # holograms' bumps are fake like their shells
+	for i in get_slide_collision_count():
+		var col := get_slide_collision(i)
+		var other := col.get_collider() as Tank
+		if other == null or not other.alive or other.team == team or other is MirageHologram:
+			continue
+		var to_other := other.global_position - global_position
+		to_other.y = 0.0
+		if to_other.length() < 0.01:
+			continue
+		to_other = to_other.normalized()
+		var closing := (vel - other.velocity).dot(to_other)
+		if closing < RAM_MIN_SPEED:
+			continue
+		var now := Time.get_ticks_msec() / 1000.0
+		var key := other.get_instance_id()
+		if now - float(_ram_last.get(key, -99.0)) < RAM_COOLDOWN:
+			continue
+		_ram_last[key] = now
+		var dmg := mini(int(RAM_K * closing * closing * sqrt(hull_volume() / other.hull_volume())), RAM_MAX)
+		if dmg <= 0:
+			continue
+		var before := other.hp
+		other.apply_hit(dmg, self)
+		ram_total += before - other.hp
+		var at := col.get_position()
+		Effects.flash(get_parent(), at, Color(1.0, 0.75, 0.4), 2.0 + dmg / 150.0, 0.25)
+		Sfx.play_at(get_parent(), Sfx.HIT_BLOCKED[randi() % 2], at, 4.0, 0.7, 20.0, 220.0)
+		Events.explosion.emit(at, clampf(dmg / 600.0, 0.1, 0.6))
+		Events.shell_hit.emit({
+			"shooter": self, "target": other, "zone": "ram", "position": at,
+			"result": ArmorMath.Result.PENETRATION, "damage": before - other.hp, "effective": 0.0, "angle": 0.0,
+			"overmatch": false, "source": "ram",
+		})
 
 
 ## Lean the hull with ramps and slopes; yaw stays under the driver's control.
@@ -636,7 +706,26 @@ func add_shock(amount: float, by: Node = null) -> bool:
 	return true
 
 
+## Adds Fire Charge; at 100 it clears and sets Burn II. Returns true when it ignited.
+func add_fire_charge(amount: float, by: Node = null) -> bool:
+	if not alive or invulnerable or amount <= 0.0:
+		return false
+	fire_charge = minf(fire_charge + amount, FIRE_MAX)
+	_fire_quiet = 0.0
+	if fire_charge < FIRE_MAX:
+		return false
+	fire_charge = 0.0
+	Burn.apply(self, by, BURN2_RATE, BURN2_TIME, "BURN II")
+	Effects.flash(get_parent(), get_center() + Vector3(0, 0.6, 0), Color(1.0, 0.4, 0.1), 5.0, 0.35)
+	Sfx.play_at(get_parent(), Sfx.BURN_FIRE, get_center(), 2.0, 1.0, 18.0, 200.0)
+	return true
+
+
 func _tick_status(delta: float) -> void:
+	if fire_charge > 0.0:
+		_fire_quiet += delta
+		if _fire_quiet >= FIRE_DECAY_WAIT:
+			fire_charge = maxf(fire_charge - FIRE_DECAY * delta, 0.0)
 	clamped_left = maxf(clamped_left - delta, 0.0)
 	if stunned_left > 0.0:
 		stunned_left -= delta
@@ -657,6 +746,8 @@ func clear_status() -> void:
 	stunned_left = 0.0
 	shock = 0.0
 	_shock_quiet = 0.0
+	fire_charge = 0.0
+	_fire_quiet = 0.0
 	_stop_shock_fx()
 	var c := get_node_or_null(TreadClamp.NODE_NAME)
 	if c != null:
@@ -1071,6 +1162,8 @@ func _build() -> void:
 				mats = ScatterModel.build(self, visual, tvis, gvis)
 			"paradox":
 				mats = ParadoxModel.build(self, visual, tvis, gvis)
+			"demolisher":
+				mats = DemolisherModel.build(self, visual, tvis, gvis)
 		_body_mat = mats.body
 		_trim_mat = mats.trim
 		_accent_mat = mats.accent

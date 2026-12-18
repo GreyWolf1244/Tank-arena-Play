@@ -43,6 +43,8 @@ var _fake_hit := [0, -9.0]
 const FAKE_FLICKER := 0.45
 const HOLO_UI := Color(0.45, 0.8, 1.0) ## Mirage: holograms / The real me
 const LOCK_UI := Color(1.0, 0.38, 0.26) ## Lockdown: stabilizers / Shoot and move
+const RAIN_UI := Color(1.0, 0.42, 0.14) ## Demolisher: Missile rain HUD
+const FIRE_UI := Color(1.0, 0.5, 0.12) ## Demolisher: Fire Charge
 
 
 func setup(p_tank: Tank, p_cam: TankCamera) -> void:
@@ -155,7 +157,13 @@ func _on_draw() -> void:
 	if _hit_flash > 0.0:
 		_canvas.draw_rect(Rect2(Vector2.ZERO, size), Color(1, 0.1, 0.1, 0.25 * _hit_flash))
 
-	var guiding := tank.kit != null and tank.kit.is_guiding()
+	var guiding := tank.kit != null and tank.kit.in_missile_view()
+	if tank.kit != null and tank.kit.rain_intro():
+		# The bomb-bay cinematic: just letterbox bars, nothing else on screen.
+		var bar := size.y * 0.09
+		_canvas.draw_rect(Rect2(0, 0, size.x, bar), Color(0, 0, 0, 1))
+		_canvas.draw_rect(Rect2(0, size.y - bar, size.x, bar), Color(0, 0, 0, 1))
+		return
 	if guiding:
 		_draw_guidance(size, center)
 	elif cam.zoomed and tank.alive:
@@ -461,6 +469,13 @@ func _draw_own_status(origin: Vector2, size: Vector2) -> void:
 		var label := ("SHOCKED  %.1fs" % tank.stunned_left) if tank.is_stunned() else "ELECTRIC CHARGE  %d / 100" % int(ceil(tank.shock))
 		_text(Vector2(origin.x, y - 8), label, 15, ZAP)
 		y -= 34.0
+	if tank.fire_charge > 0.0:
+		var rf := Rect2(Vector2(origin.x, y), Vector2(310, 10))
+		_canvas.draw_rect(rf.grow(4.0), Color(0.06, 0.02, 0.0, 0.6))
+		_canvas.draw_rect(rf, Color(1, 1, 1, 0.1))
+		_canvas.draw_rect(Rect2(rf.position, Vector2(rf.size.x * tank.fire_charge / Tank.FIRE_MAX, rf.size.y)), FIRE_UI)
+		_text(Vector2(origin.x, y - 8), "FIRE CHARGE  %d / 100" % int(ceil(tank.fire_charge)), 15, FIRE_UI)
+		y -= 34.0
 	if tank.kit != null and tank.kit.is_cloaked():
 		# Ghost's The Unseen: a draining purple bar over the HP panel and a big tag under the reticle.
 		var kc := tank.kit
@@ -703,6 +718,12 @@ func _draw_health_plate(t: Tank, p: Vector2, d: float) -> void:
 	if Burn.is_burning(t):
 		var fl := 0.5 + 0.5 * sin(now * 19.0) * sin(now * 7.0)
 		_skew_rect(x0 - tab - 5.0, y0 - 4.0, bw + tab + 10.0, bh + 8.0, sk, Color(1.0, 0.45, 0.1, 0.25 + 0.25 * fl))
+	# Demolisher's Fire Charge: an orange meter under the bar.
+	if t.fire_charge > 0.0:
+		var fh := maxf(3.0 * scale, 2.0)
+		var fy := y0 + bh + 2.0 + (fh + 3.0 if t.shock > 0.0 or t.is_stunned() else 0.0)
+		_skew_rect(x0 - 1.0, fy, bw + 2.0, fh + 2.0, sk * 0.4, Color(0.06, 0.02, 0.0, 0.8))
+		_skew_rect(x0, fy + 1.0, bw * t.fire_charge / Tank.FIRE_MAX, fh, sk * 0.4, FIRE_UI)
 	# Enforcer's statuses: Electric Charge meter under the bar, CLAMPED / SHOCKED tag.
 	if t.shock > 0.0 or t.is_stunned():
 		var f := 1.0 if t.is_stunned() else t.shock / Tank.SHOCK_MAX
@@ -754,6 +775,9 @@ func _skew_rect(x: float, y: float, w: float, h: float, sk: float, c: Color) -> 
 ## Ripoff steering its missile: a nose reticle, the controls and the fuel left.
 func _draw_guidance(size: Vector2, c: Vector2) -> void:
 	var gm: GuidedMissile = tank.kit.guiding
+	if gm.rain:
+		_draw_rain(size, c, gm)
+		return
 	var col := Color(1.0, 0.45, 0.12)
 	_canvas.draw_arc(c, 26.0, 0.0, TAU, 40, col, 2.0, true)
 	for k in 4:
@@ -765,8 +789,106 @@ func _draw_guidance(size: Vector2, c: Vector2) -> void:
 	_canvas.draw_rect(bar, Color(0, 0, 0, 0.5))
 	_canvas.draw_rect(Rect2(bar.position, Vector2(bar.size.x * left, bar.size.y)), col)
 	_text_centered(Vector2(c.x, size.y - 166), "CONTROLLED DESTRUCTION  -  %d m" % int(gm.global_position.y), 18, col)
-	var how := "Steer with the stick - tap FIRE to detonate" if GameInput.touch_mode else "Steer with the mouse or WASD - click to detonate"
+	var how := "Drag to steer - tap FIRE to detonate" if GameInput.touch_mode else "Steer with the mouse or WASD - click to detonate"
 	_text_centered(Vector2(c.x, size.y - 124), how, 14, Color(1, 1, 1, 0.8))
+
+
+## Demolisher's point missile (Daniel: "change up the UI a little, it's different"): an
+## orange-red strike HUD. Corner brackets and a warm vignette frame the view, a diamond reticle
+## with a chevron, a pitch ladder on the left and an altitude tape on the right, the swarm as
+## eight pips that go dark as they land, and a 3 s control bar that drains; when it runs out the
+## reticle greys and CONTROL LOST - LOCKED ON COURSE flashes. Enemies in view get small red
+## diamonds with their range.
+func _draw_rain(size: Vector2, c: Vector2, gm: GuidedMissile) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	var ctl := gm.in_control()
+	var col := RAIN_UI if ctl else Color(0.75, 0.75, 0.78)
+	# Warm vignette at the edges.
+	for k in 6:
+		var w := 26.0 + k * 22.0
+		var a := 0.07 - k * 0.011
+		_canvas.draw_rect(Rect2(0, 0, w, size.y), Color(0.6, 0.08, 0.02, a))
+		_canvas.draw_rect(Rect2(size.x - w, 0, w, size.y), Color(0.6, 0.08, 0.02, a))
+	# Corner brackets.
+	var m := Vector2(size.x * 0.1, size.y * 0.12)
+	var L := 46.0
+	for cx in [m.x, size.x - m.x]:
+		for cy in [m.y, size.y - m.y]:
+			var sx := 1.0 if cx < c.x else -1.0
+			var sy := 1.0 if cy < c.y else -1.0
+			_canvas.draw_line(Vector2(cx, cy), Vector2(cx + sx * L, cy), col, 3.0)
+			_canvas.draw_line(Vector2(cx, cy), Vector2(cx, cy + sy * L), col, 3.0)
+	# Diamond reticle with a chevron and a centre dot.
+	var r := 30.0
+	var dia := PackedVector2Array([c + Vector2(0, -r), c + Vector2(r, 0), c + Vector2(0, r), c + Vector2(-r, 0), c + Vector2(0, -r)])
+	_canvas.draw_polyline(dia, col, 2.5, true)
+	_canvas.draw_polyline(PackedVector2Array([c + Vector2(-14, 10), c + Vector2(0, -2), c + Vector2(14, 10)]), col, 2.5, true)
+	_canvas.draw_circle(c, 2.5, col)
+	for d in [Vector2(-1, 0), Vector2(1, 0)]:
+		_canvas.draw_line(c + d * (r + 8.0), c + d * (r + 52.0), col, 2.0)
+	# Pitch ladder (left) and altitude tape (right).
+	var pitch_deg := rad_to_deg(gm._pitch)
+	var lx := c.x - 240.0
+	for k in range(-4, 5):
+		var deg := roundf(pitch_deg / 10.0) * 10.0 + k * 10.0
+		var y := c.y + (pitch_deg - deg) * 6.0
+		if absf(y - c.y) > 150.0:
+			continue
+		var long := int(deg) % 30 == 0
+		_canvas.draw_line(Vector2(lx, y), Vector2(lx + (34.0 if long else 18.0), y), Color(col, 0.75), 2.0)
+		if long:
+			_text(Vector2(lx - 36.0, y + 5.0), "%d" % int(deg), 12, Color(col, 0.75))
+	_canvas.draw_line(Vector2(lx + 40.0, c.y), Vector2(lx + 54.0, c.y), col, 3.0)
+	var alt := gm.global_position.y
+	var rx := c.x + 230.0
+	_canvas.draw_rect(Rect2(rx, c.y - 150.0, 4.0, 300.0), Color(col, 0.35))
+	var ay := c.y + 150.0 - clampf(alt / 90.0, 0.0, 1.0) * 300.0
+	_canvas.draw_colored_polygon(PackedVector2Array([Vector2(rx - 2.0, ay), Vector2(rx - 14.0, ay - 7.0), Vector2(rx - 14.0, ay + 7.0)]), col)
+	_text(Vector2(rx + 12.0, ay + 5.0), "%d m" % int(alt), 14, col)
+	# Title and the swarm pips.
+	_text_centered(Vector2(c.x, m.y + 6.0), "MISSILE RAIN", 24, col)
+	var n_total := 8
+	var alive := n_total
+	if gm.rain_node != null and is_instance_valid(gm.rain_node):
+		n_total = gm.rain_node.swarm_total()
+		alive = gm.rain_node.swarm_alive()
+	var pw := 14.0
+	var px0 := c.x - (n_total * (pw + 6.0)) * 0.5
+	for i in n_total:
+		var on := i < alive
+		var pr := Rect2(px0 + i * (pw + 6.0), m.y + 18.0, pw, 6.0)
+		_canvas.draw_rect(pr, col if on else Color(col, 0.2))
+	_text_centered(Vector2(c.x, m.y + 44.0), "SWARM  %d" % alive, 13, Color(col, 0.85))
+	# Enemies in view: small red diamonds with range.
+	var camera := get_viewport().get_camera_3d()
+	if camera != null:
+		for n in tank.get_tree().get_nodes_in_group("tanks"):
+			var t := n as Tank
+			if not t.alive or t.team == tank.team or t.is_hidden_from(tank.team):
+				continue
+			var p3 := t.get_center()
+			if camera.is_position_behind(p3):
+				continue
+			var p := camera.unproject_position(p3)
+			var dd := camera.global_position.distance_to(p3)
+			var s := clampf(900.0 / maxf(dd, 1.0), 7.0, 18.0)
+			_canvas.draw_polyline(PackedVector2Array([p + Vector2(0, -s), p + Vector2(s, 0), p + Vector2(0, s), p + Vector2(-s, 0), p + Vector2(0, -s)]), Color(1.0, 0.2, 0.15, 0.9), 2.0, true)
+			_text_centered(p + Vector2(0, s + 14.0), "%d m" % int(dd), 11, Color(1.0, 0.3, 0.2, 0.9))
+	# Control bar (3 s) or the lost-control warning.
+	var bar := Rect2(Vector2(c.x - 180, size.y - m.y - 20.0), Vector2(360, 10))
+	_canvas.draw_rect(bar.grow(3.0), Color(0.08, 0.01, 0.0, 0.6))
+	if ctl:
+		var left := clampf(1.0 - gm._life / gm.control_time, 0.0, 1.0)
+		for i in 12:
+			var seg := Rect2(bar.position + Vector2(i * 30.0, 0), Vector2(26.0, bar.size.y))
+			var on := (i + 1) / 12.0 <= left + 0.001
+			_canvas.draw_rect(seg, col if on else Color(col, 0.15))
+		_text_centered(Vector2(c.x, bar.position.y - 12.0), "CONTROL  %.1f s" % maxf(gm.control_time - gm._life, 0.0), 16, col)
+		var how := "Drag to steer" if GameInput.touch_mode else "Steer with the mouse or WASD"
+		_text_centered(Vector2(c.x, bar.position.y + 34.0), how, 13, Color(1, 1, 1, 0.75))
+	else:
+		var fl := 0.55 + 0.45 * sin(now * 14.0)
+		_text_centered(Vector2(c.x, bar.position.y + 6.0), "CONTROL LOST  -  LOCKED ON COURSE", 18, Color(1.0, 0.25, 0.15, fl))
 
 
 ## "You can't hide": enemies a Duo on your team just hit, through walls, as a target reticle.

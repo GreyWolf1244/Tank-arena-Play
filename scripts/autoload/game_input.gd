@@ -31,6 +31,9 @@ var touch_move := Vector2.ZERO ## stick: x = steer, y = -throttle
 var touch_fire := false
 var touch_zoom := false
 var touch_ability := false ## set by the POWER button, cleared once read
+## Finger drags on the screen while a guided missile flies (Daniel, 2026-12-17: steer by dragging,
+## like looking around, not with the stick). GuidedMissile reads and clears it every frame.
+var touch_look := Vector2.ZERO
 
 
 ## True while the player is in control: mouse captured, or deployed on touch.

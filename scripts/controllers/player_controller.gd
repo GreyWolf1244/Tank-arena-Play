@@ -49,7 +49,7 @@ func _physics_process(_delta: float) -> void:
 		it.clear()
 		camera.zoomed = false
 		return
-	if tank.kit != null and tank.kit.is_guiding():
+	if tank.kit != null and tank.kit.in_missile_view():
 		# Steering Controlled Destruction: the tank sits still, the missile takes the input.
 		it.clear()
 		it.has_aim = false

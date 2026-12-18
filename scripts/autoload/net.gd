@@ -667,7 +667,7 @@ func power_play(t: Tank, id: String) -> void:
 	if t.net_id < 0:
 		return
 	var extra := []
-	if id == "ripoff" and t.kit != null and t.kit.is_guiding():
+	if (id == "ripoff" or id == "demolisher") and t.kit != null and t.kit.is_guiding():
 		var gm: GuidedMissile = t.kit.guiding
 		var p := gm.global_position
 		extra = [_r(p.x), _r(p.y), _r(p.z), _r3(gm._yaw), _r3(gm._pitch)]
@@ -1180,8 +1180,9 @@ func _client_pp(pp: Array) -> void:
 	stats.pps += 1
 	var id := str(pp[1])
 	PowerPlayFx.activate(t, id)
-	if id == "ripoff":
-		AbilityKit.reveal_until[t.team] = INF
+	if id == "ripoff" or id == "demolisher":
+		if id == "ripoff":
+			AbilityKit.reveal_until[t.team] = INF
 		var x: Array = pp[2]
 		if t.net_id == my_nid and x.size() >= 5:
 			# Your own Controlled Destruction: you fly a local copy; the host's follows its nose.
@@ -1189,6 +1190,10 @@ func _client_pp(pp: Array) -> void:
 			gm.owner_tank = t
 			gm.net_visual = true
 			gm.player_controlled = t.get_node_or_null("PlayerController") != null
+			if id == "demolisher":
+				# Missile rain online: no bomb bay, you take the point missile straight away.
+				gm.rain = true
+				gm.control_time = MissileRain.CONTROL_TIME
 			t.get_parent().add_child(gm)
 			gm.global_position = Vector3(float(x[0]), float(x[1]), float(x[2]))
 			gm._yaw = float(x[3])

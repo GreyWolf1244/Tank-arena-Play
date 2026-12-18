@@ -20,9 +20,25 @@ const TURN_RATE := 1.6 ## rad/s at full stick
 const MOUSE_TURN := 0.0035 ## rad per pixel
 const MAX_LIFE := 12.0
 const SPAWN_HEIGHT := 75.0
+const TOUCH_TURN := 0.0045 ## rad per pixel of finger drag (same feel as looking around)
 
 var owner_tank: Tank
 var target: Tank ## bots only
+## Demolisher's Missile Rain (MissileRain) flies this as the lead of the swarm: `held` while the
+## bomb-bay intro plays (no movement, no camera), steerable for `control_time` s after release,
+## then it coasts on its course; no early detonation. Damage values are per use.
+var rain := false
+var held := false
+var control_time := INF
+var damage := DAMAGE
+var direct_radius := DIRECT_RADIUS
+var splash_radius := SPLASH_RADIUS
+var blast_size := 1.6
+var cruise := SPEED ## start speed
+var boost := BOOST_SPEED ## speed it picks up after the first second
+var source := "guided"
+var rain_node: Node ## the MissileRain it leads (HUD reads the swarm)
+var last_pos := Vector3.INF ## where it went off
 var player_controlled := false
 ## Online: `remote` = the host flies it for a player on another machine, steered by the nose
 ## angles their game sends (net_yaw/net_pitch/net_det). `net_visual` = a copy that only shows
@@ -37,7 +53,7 @@ var net_det := false
 var _yaw := 0.0
 var _pitch := -0.6
 var _life := 0.0
-var _speed := SPEED
+var _speed := -1.0
 var _trail_t := 0.0
 var _cam: Camera3D
 var _mouse := Vector2.ZERO
@@ -58,7 +74,9 @@ func _ready() -> void:
 		_cam.far = 900.0
 		_cam.position = Vector3(0, 0.8, -1.4)
 		add_child(_cam)
-		_cam.make_current()
+		if not held:
+			_cam.make_current()
+		GameInput.touch_look = Vector2.ZERO
 	_sound = AudioStreamPlayer3D.new()
 	_sound.stream = Sfx.ENGINE
 	_sound.pitch_scale = 2.6
@@ -90,14 +108,34 @@ func _unhandled_input(event: InputEvent) -> void:
 		_mouse += event.relative
 
 
+## Rain intro over: the missile flies and (for the player) its camera takes over.
+func release() -> void:
+	held = false
+	if _cam != null:
+		_cam.make_current()
+	GameInput.touch_look = Vector2.ZERO
+
+
+func in_control() -> bool:
+	return _life <= control_time
+
+
 func _physics_process(delta: float) -> void:
+	if held:
+		return
 	_life += delta
 	if _life > MAX_LIFE:
 		_explode(global_position)
 		return
+	if _speed < 0.0:
+		_speed = cruise
 	if _life > 1.0:
-		_speed = move_toward(_speed, BOOST_SPEED, delta * 12.0)
-	if player_controlled:
+		_speed = move_toward(_speed, boost, delta * 12.0)
+	if not in_control():
+		_pitch = move_toward(_pitch, -1.05, 0.3 * delta) # lost control: noses over onto its course
+		_mouse = Vector2.ZERO
+		GameInput.touch_look = Vector2.ZERO
+	elif player_controlled:
 		_steer_player(delta)
 	elif remote:
 		if net_got:
@@ -135,13 +173,16 @@ func _physics_process(delta: float) -> void:
 func _steer_player(delta: float) -> void:
 	var stick := Vector2.ZERO
 	if GameInput.touch_mode:
-		stick = Vector2(GameInput.touch_move.x, -GameInput.touch_move.y)
-		_detonate = _detonate or GameInput.touch_fire and not _fire_was_down
+		# Drag to steer, like looking around (Daniel, 2026-12-17); the stick does nothing.
+		_mouse += GameInput.touch_look * (TOUCH_TURN / MOUSE_TURN)
+		GameInput.touch_look = Vector2.ZERO
+		if not rain:
+			_detonate = _detonate or GameInput.touch_fire and not _fire_was_down
 		_fire_was_down = GameInput.touch_fire
 	else:
 		stick = Vector2(Input.get_axis("turn_left", "turn_right"), Input.get_axis("move_back", "move_forward"))
 		var down := Input.is_action_pressed("fire")
-		if down and not _fire_was_down and _life > 0.5:
+		if down and not _fire_was_down and _life > 0.5 and not rain:
 			_detonate = true
 		_fire_was_down = down
 	_yaw -= stick.x * TURN_RATE * delta + _mouse.x * MOUSE_TURN
@@ -186,7 +227,8 @@ func _apply_rotation() -> void:
 func _explode(at: Vector3) -> void:
 	if is_queued_for_deletion():
 		return
-	ExplosionFx.spawn(get_parent(), at, 1.6)
+	last_pos = at
+	ExplosionFx.spawn(get_parent(), at, blast_size)
 	Sfx.play_at(get_parent(), Sfx.EXPLOSION, at, 8.0, 0.75, 40.0, 500.0)
 	Events.explosion.emit(at, 1.0)
 	if owner_tank != null and is_instance_valid(owner_tank) and not net_visual:
@@ -195,15 +237,15 @@ func _explode(at: Vector3) -> void:
 			if not t.alive or t.team == owner_tank.team:
 				continue
 			var d := t.get_center().distance_to(at)
-			if d > SPLASH_RADIUS:
+			if d > splash_radius:
 				continue
-			var k := 1.0 if d <= DIRECT_RADIUS else lerpf(1.0, 0.3, (d - DIRECT_RADIUS) / (SPLASH_RADIUS - DIRECT_RADIUS))
-			var dmg := int(DAMAGE * k)
+			var k := 1.0 if d <= direct_radius else lerpf(1.0, 0.3, (d - direct_radius) / (splash_radius - direct_radius))
+			var dmg := int(damage * k)
 			t.apply_hit(dmg, owner_tank)
 			Events.shell_hit.emit({
 				"shooter": owner_tank, "target": t, "zone": "missile", "position": t.get_center(),
 				"result": ArmorMath.Result.PENETRATION, "damage": dmg, "effective": 0.0, "angle": 0.0,
-				"overmatch": false, "source": "guided",
+				"overmatch": false, "source": source,
 			})
 	exploded.emit()
 	queue_free()

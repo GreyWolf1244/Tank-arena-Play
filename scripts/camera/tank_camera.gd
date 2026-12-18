@@ -98,7 +98,7 @@ func is_spectating() -> bool:
 
 
 func get_active_camera() -> Camera3D:
-	if target != null and target.kit != null and target.kit.is_guiding():
+	if target != null and target.kit != null and target.kit.in_missile_view():
 		return get_viewport().get_camera_3d()
 	return _scope_cam if zoomed else _tp_cam
 
@@ -142,7 +142,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if target == null:
 		return
-	if target.kit != null and target.kit.is_guiding():
+	if target.kit != null and target.kit.in_missile_view():
 		return # the missile's own camera is live
 	if target.alive:
 		spectate = null

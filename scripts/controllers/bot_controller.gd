@@ -641,7 +641,7 @@ func _park_watchdog(delta: float) -> void:
 		return
 	var p := _flat(tank.global_position)
 	if _wd_pos != Vector3.INF and p.distance_to(_wd_pos) < 0.8 and _reverse_t <= 0.2 \
-			and not (tank.kit != null and tank.kit.is_guiding()) and not tank.is_immobilized():
+			and not (tank.kit != null and tank.kit.in_missile_view()) and not tank.is_immobilized():
 		_wd_flip = -_wd_flip
 		_reverse_dir = -1.0 if _wd_flip > 0.0 else 1.0
 		_reverse_t = _rng.randf_range(1.2, 1.6)
@@ -772,6 +772,8 @@ func _want_ability() -> bool:
 			return true # missiles fly over cover: fire as soon as they're ready
 		"ripoff":
 			return true # the guided missile finds its own way
+		"demolisher":
+			return target != null or (foe != null and is_instance_valid(foe) and foe.alive) # the swarm finds its way
 		"duo":
 			return true # the Skyguard finds its own targets
 		"vehement":
