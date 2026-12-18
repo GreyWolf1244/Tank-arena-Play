@@ -252,7 +252,7 @@ func take_hit(dmg: int, by: Node) -> void:
 	if hp <= 0:
 		_dead = true
 		_t = 0.0
-		ExplosionFx.spawn(get_parent(), global_position, 0.7)
+		ExplosionFx.spawn(get_parent(), global_position, 0.7, ExplosionFx.WRECK)
 		Sfx.play_at(get_parent(), Sfx.EXPLOSION, global_position, 4.0, 0.9, 30.0, 400.0)
 		if by is Tank:
 			Events.ability_used.emit(by, "Skyguard down!")
@@ -267,7 +267,7 @@ func _fall(delta: float) -> void:
 	if fmod(_t, 0.08) < delta:
 		Effects.flash(get_parent(), global_position + Vector3(0, 1.5, 0), Color(0.25, 0.24, 0.23, 0.6), 2.0, 0.9)
 	if global_position.y < 0.5 or _t > 5.0:
-		ExplosionFx.spawn(get_parent(), global_position, 1.1)
+		ExplosionFx.spawn(get_parent(), global_position, 1.1, ExplosionFx.WRECK)
 		Sfx.play_at(get_parent(), Sfx.EXPLOSION, global_position, 5.0, 0.8, 30.0, 400.0)
 		Events.explosion.emit(global_position, 0.8)
 		finished.emit()

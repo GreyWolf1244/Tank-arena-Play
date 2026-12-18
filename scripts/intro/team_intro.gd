@@ -607,6 +607,7 @@ func _blow_up(tk: Tank, power: float) -> void:
 	var c := tk.get_center()
 	tk.wreck_visual()
 	PowerPlayFx.mine_blast(self, c, 6.0)
+	ExplosionFx.spawn(self, c, 1.1, ExplosionFx.WRECK)
 	Sfx.play_at(self, Sfx.EXPLOSION, c, 6.0, 0.8, 34.0, 400.0)
 	Sfx.play_at(self, Sfx.CANNON, c, 3.0, 0.5, 30.0, 400.0)
 	# The turret pops up and tumbles back down.

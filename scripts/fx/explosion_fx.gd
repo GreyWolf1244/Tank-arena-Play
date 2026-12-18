@@ -21,6 +21,20 @@ const PALETTE: Array[Color] = [
 ]
 const SPIKE_COLORS: Array[Color] = [Color(1.0, 0.42, 0.92), Color(0.45, 0.7, 1.0), Color(0.8, 0.45, 1.0)]
 const DEBRIS_COLOR := Color(0.2, 0.08, 0.32)
+## Tank destroyed (Daniel, 2026-12-17, his second reference): a black and charcoal smoke heap
+## with red-orange fire glowing through the gaps, crimson flame streaks, grey smoke at the
+## edges and black rock chunks. Missiles and rockets keep the purple ENERGY style.
+const ENERGY := 0
+const WRECK := 1
+const WRECK_PALETTE: Array[Color] = [
+	Color(0.07, 0.05, 0.07), # near black
+	Color(0.12, 0.08, 0.11), # charcoal
+	Color(0.2, 0.12, 0.17), # plum-black
+	Color(0.22, 0.05, 0.07), # dried blood
+	Color(0.32, 0.29, 0.31), # grey smoke
+]
+const WRECK_SPIKES: Array[Color] = [Color(1.0, 0.18, 0.12), Color(0.85, 0.08, 0.2), Color(1.0, 0.45, 0.1)]
+const FIRE_COLORS: Array[Color] = [Color(1.0, 0.25, 0.08), Color(1.0, 0.5, 0.12), Color(0.95, 0.12, 0.15)]
 const LIFE := 2.8
 
 static var _puff_tex: Array[ImageTexture] = []
@@ -31,6 +45,7 @@ static var _shard_mesh: PrismMesh
 static var _ring_mesh: TorusMesh
 
 var size := 1.0
+var style := ENERGY
 var _t := 0.0
 var _puffs: Array = [] ## [mi, mat, vel, r0, r1, life, base color, delay]
 var _spikes: Array = [] ## [mi, mat, len, life]
@@ -40,11 +55,13 @@ var _ring: Array = [] ## [mi, mat, r]
 
 
 ## Drops a blast at `pos`. size 1 = tank death; 0.5 a rocket; 1.4 a guided missile.
-static func spawn(parent: Node, pos: Vector3, p_size := 1.0) -> ExplosionFx:
+## style: ENERGY (missiles, rockets, mines) or WRECK (a tank or the heli destroyed).
+static func spawn(parent: Node, pos: Vector3, p_size := 1.0, p_style := ENERGY) -> ExplosionFx:
 	if parent == null or not parent.is_inside_tree():
 		return null
 	var fx := ExplosionFx.new()
 	fx.size = p_size
+	fx.style = p_style
 	parent.add_child(fx)
 	fx.global_position = pos
 	return fx
@@ -54,10 +71,18 @@ func _ready() -> void:
 	_init_assets()
 	var lite := Quality.level >= 3 or OS.has_feature("mobile")
 	var s := size
-	# White-hot core and a pink bloom behind it.
-	_add_core(Color(1.0, 0.97, 1.0, 1.0), 3.6 * s, 0.3)
-	_add_core(Color(1.0, 0.45, 0.95, 0.85), 6.5 * s, 0.55)
-	_add_core(Color(0.5, 0.6, 1.0, 0.5), 9.0 * s, 0.75)
+	var wreck := style == WRECK
+	var pal: Array[Color] = WRECK_PALETTE if wreck else PALETTE
+	var spikes: Array[Color] = WRECK_SPIKES if wreck else SPIKE_COLORS
+	# White-hot core and a bloom behind it (pink and blue, or orange and red).
+	if wreck:
+		_add_core(Color(1.0, 0.85, 0.55, 0.9), 2.8 * s, 0.22)
+		_add_core(Color(1.0, 0.25, 0.06, 0.7), 6.0 * s, 0.45)
+		_add_core(Color(0.8, 0.05, 0.08, 0.45), 9.0 * s, 0.7)
+	else:
+		_add_core(Color(1.0, 0.97, 1.0, 1.0), 3.6 * s, 0.3)
+		_add_core(Color(1.0, 0.45, 0.95, 0.85), 6.5 * s, 0.55)
+		_add_core(Color(0.5, 0.6, 1.0, 0.5), 9.0 * s, 0.75)
 	# Cloud puffs: a wide low skirt, a tall billowing middle, a few high crowns.
 	var n := int(clampf(30.0 * s, 9.0, 40.0) * (0.6 if lite else 1.0))
 	for i in n:
@@ -73,28 +98,39 @@ func _ready() -> void:
 			dir = Vector3(cos(ang) * 0.3, 1.0, sin(ang) * 0.3)
 		dir = dir.normalized()
 		var speed := randf_range(5.0, 11.0) * s
-		var col: Color = PALETTE[randi() % PALETTE.size()]
+		var col: Color = pal[randi() % pal.size()]
 		if layer >= 0.85 and randf() < 0.6:
-			col = PALETTE[0] # dark tops like the reference
+			col = pal[0] # dark tops like the reference
+		if wreck and layer < 0.35 and randf() < 0.5:
+			col = pal[4] # grey smoke rolling out along the ground
 		var r1 := randf_range(2.0, 3.4) * s * (1.2 if layer < 0.35 else 1.0)
 		_add_puff(dir * randf_range(0.2, 0.9) * s, dir * speed, 0.35 * s, r1,
-				randf_range(1.6, LIFE), col, f * 0.1)
+				randf_range(1.6, LIFE) * (1.15 if wreck else 1.0), col, f * 0.1)
+	# Wreck: fire glowing through the smoke, additive puffs that stay low and inside the heap.
+	if wreck:
+		var nf := int(clampf(14.0 * s, 5.0, 18.0) * (0.6 if lite else 1.0))
+		for i in nf:
+			var ang := randf() * TAU
+			var dir := Vector3(cos(ang) * 0.8, randf_range(0.2, 0.9), sin(ang) * 0.8).normalized()
+			_add_puff(dir * randf_range(0.3, 1.0) * s, dir * randf_range(2.5, 5.5) * s, 0.3 * s,
+					randf_range(0.7, 1.25) * s, randf_range(0.9, 1.7), FIRE_COLORS[i % FIRE_COLORS.size()],
+					0.02 + randf() * 0.15, true)
 	# Energy spikes stabbing out (upper hemisphere and the sides).
 	var ns := int(clampf(12.0 * s, 5.0, 16.0) * (0.6 if lite else 1.0))
 	for i in ns:
 		var a := TAU * float(i) / float(ns) + randf_range(-0.3, 0.3)
 		var dir := Vector3(cos(a), randf_range(0.15, 1.3), sin(a)).normalized()
-		_add_spike(dir, randf_range(6.0, 11.0) * s, randf_range(0.4, 0.65), SPIKE_COLORS[i % SPIKE_COLORS.size()], s)
+		_add_spike(dir, randf_range(6.0, 11.0) * s, randf_range(0.4, 0.65), spikes[i % spikes.size()], s)
 	# Crystal debris.
 	var nd := int(clampf(12.0 * s, 4.0, 16.0) * (0.5 if lite else 1.0))
 	for i in nd:
 		var a := randf() * TAU
 		var v := Vector3(cos(a) * randf_range(4.0, 11.0), randf_range(6.0, 15.0), sin(a) * randf_range(4.0, 11.0)) * sqrt(s)
-		_add_debris(v, randf_range(0.12, 0.32) * sqrt(s))
+		_add_debris(v, randf_range(0.12, 0.32) * sqrt(s) * (1.5 if wreck else 1.0))
 	# Ground ring.
 	var rm := MeshInstance3D.new()
 	rm.mesh = _ring_mesh
-	var rmat := _mat(Color(0.85, 0.4, 1.0, 0.8), false)
+	var rmat := _mat(Color(0.85, 0.12, 0.08, 0.6) if wreck else Color(0.85, 0.4, 1.0, 0.8), false)
 	rm.material_override = rmat
 	rm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(rm)
@@ -134,7 +170,22 @@ func _process(delta: float) -> void:
 		# Hot white-pink at birth, the puff's own colour, then a darker smoky tone as it fades.
 		var base: Color = p[6]
 		var col: Color
-		if k < 0.12:
+		if p[8]: # fire: hot yellow-white, its own red-orange, dying to dark red
+			if k < 0.15:
+				col = Color(1, 0.92, 0.6).lerp(base, k / 0.15)
+			else:
+				col = base.lerp(Color(0.35, 0.02, 0.02), (k - 0.15) / 0.85)
+			col.a = 0.85 * (1.0 - k)
+			p[1].albedo_color = col
+			continue
+		if style == WRECK: # smoke born glowing orange-red, then goes black
+			if k < 0.04:
+				col = Color(1.0, 0.55, 0.2).lerp(Color(0.75, 0.1, 0.06), k / 0.04)
+			elif k < 0.16:
+				col = Color(0.75, 0.1, 0.06).lerp(base, (k - 0.04) / 0.12)
+			else:
+				col = base.lerp(base.lerp(Color(0.2, 0.19, 0.21), 0.15), (k - 0.16) / 0.84)
+		elif k < 0.12:
 			col = Color(1, 0.92, 1).lerp(base.lightened(0.35), k / 0.12)
 		elif k < 0.5:
 			col = base.lightened(0.35).lerp(base, (k - 0.12) / 0.38)
@@ -194,20 +245,20 @@ func _add_core(col: Color, r: float, life: float) -> void:
 	_core.append([mi, m, r, life, col.a])
 
 
-func _add_puff(pos: Vector3, vel: Vector3, r0: float, r1: float, life: float, col: Color, delay: float) -> void:
+func _add_puff(pos: Vector3, vel: Vector3, r0: float, r1: float, life: float, col: Color, delay: float, fire := false) -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = _quad
-	var m := _mat(col, false, _puff_tex[randi() % _puff_tex.size()])
+	var m := _mat(col, fire, _puff_tex[randi() % _puff_tex.size()])
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	m.billboard_keep_scale = true
-	m.render_priority = 1
+	m.render_priority = 3 if fire else 1
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.visible = delay <= 0.0
 	add_child(mi)
 	mi.position = pos
 	mi.scale = Vector3.ONE * r0
-	_puffs.append([mi, m, vel, r0, r1, life, col, delay])
+	_puffs.append([mi, m, vel, r0, r1, life, col, delay, fire])
 
 
 func _add_spike(dir: Vector3, length: float, life: float, col: Color, width := 1.0) -> void:
@@ -233,7 +284,8 @@ func _add_debris(vel: Vector3, r: float) -> void:
 	mi.mesh = _shard_mesh
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.albedo_color = DEBRIS_COLOR.lerp(Color(0.45, 0.2, 0.7), randf() * 0.4)
+	m.albedo_color = Color(0.06, 0.04, 0.05).lerp(Color(0.4, 0.05, 0.06), randf() * 0.35) if style == WRECK \
+			else DEBRIS_COLOR.lerp(Color(0.45, 0.2, 0.7), randf() * 0.4)
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
