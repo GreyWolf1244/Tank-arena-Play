@@ -201,6 +201,8 @@ func explode() -> void:
 			var dmg := DAMAGE if t == stuck_tank else damage_at(d)
 			if dmg <= 0:
 				continue
+			if AbilityKit.titan_splash_block(t, at, owner_tank, dmg, "mine", "mine"):
+				continue
 			t.apply_hit(dmg, owner_tank)
 			Events.shell_hit.emit({
 				"shooter": owner_tank, "target": t, "zone": "mine", "position": t.get_center(),

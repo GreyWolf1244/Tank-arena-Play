@@ -117,7 +117,7 @@ func _run() -> void:
 			await get_tree().physics_frame
 		P.intent.ability = false
 		for i in 4:
-			P.kit.absorb_hit(200, E)
+			P.kit._rf_add(200)
 		for i in 70:
 			await get_tree().physics_frame
 		cam.clear_current(false)

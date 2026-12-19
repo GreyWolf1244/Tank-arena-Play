@@ -663,6 +663,13 @@ func rewind_fx(t: Tank, from: Vector3) -> void:
 		[t.warp, p.x, p.y, p.z, q.x, q.y, q.z, q.w, t.turret.rotation.y, t.gun.rotation.x]])
 
 
+## Ram's Explosive contact shoved a tank an online player drives (host): their own game moves
+## it, so the shove goes to them. [kind, nid, vx, vy, vz, 0]
+func knock(t: Tank, v: Vector3) -> void:
+	if t.net_id >= 0:
+		_fx.append(["knock", t.net_id, _r(v.x), _r(v.y), _r(v.z), 0.0])
+
+
 func power_play(t: Tank, id: String) -> void:
 	if t.net_id < 0:
 		return
@@ -737,7 +744,8 @@ func _host_snapshot() -> void:
 	# stabilized (deploying or locked), 32 Lockdown Shoot and move, 64 Lockdown legs retracting,
 	# 128 Scatter rocket door open (salvo running, before the pod goes back in), 256 Paradox
 	# timestamp set, 512 Titan Hold the Line (walls out), 1024 Mimic Adaptability (x[8] class
-	# index into AbilityKit.ADAPT_CLASSES, x[9] its max HP now).
+	# index into AbilityKit.ADAPT_CLASSES, x[9] its max HP now), 2048 Ram Coming through (x[8]
+	# extensions used).
 	# x[7]: seconds left on the perk flag 8 or 32 stands for, on the Paradox timestamp (256), or on
 	# Hold the Line (512).
 	var x := []
@@ -780,6 +788,10 @@ func _host_snapshot() -> void:
 			fl |= 1024
 			rm = k.mm_left
 			mx = [AbilityKit.class_index(k.mm_class), t.data.max_hp]
+		if k != null and k.id == "ram" and k.rm_left > 0.0:
+			fl |= 2048
+			rm = k.rm_left
+			mx = [k.rm_ext]
 		if fl != 0 or t.clamped_left > 0.0 or t.stunned_left > 0.0 or t.shock > 0.0 or cl > 0.0 or em > 0.0:
 			x.append([t.net_id, fl, _r(t.clamped_left), _r(t.stunned_left), _r(t.shock), _r(cl), _r(em), _r(rm)] + mx)
 	# Mirage holograms: [nid, owner nid, plate hp, pos, quat, turret, gun, speed, firing].
@@ -1040,6 +1052,9 @@ func _client_status(list: Array) -> void:
 			t.kit.rw_net_state((int(x[1]) & 256) != 0, float(x[7]) if x.size() > 7 else 0.0)
 		if t.kit != null and t.kit.id == "titan":
 			t.kit.tt_net_state((int(x[1]) & 512) != 0, float(x[7]) if x.size() > 7 else 0.0)
+		if t.kit != null and t.kit.id == "ram":
+			var ron: bool = (int(x[1]) & 2048) != 0
+			t.kit.rm_net_state(ron, float(x[7]) if ron and x.size() > 7 else 0.0, int(x[8]) if ron and x.size() > 8 else 0)
 		if t.kit != null and t.kit.id == "mimic":
 			var mon: bool = (int(x[1]) & 1024) != 0 and x.size() > 9
 			t.kit.mm_net_state(mon, float(x[7]) if mon else 0.0, int(x[8]) if mon else -1, int(x[9]) if mon else 0)
@@ -1060,6 +1075,8 @@ func _client_status(list: Array) -> void:
 				t.kit.tt_net_state(false, 0.0)
 			if t.kit != null and t.kit.id == "mimic":
 				t.kit.mm_net_state(false, 0.0, -1, 0)
+			if t.kit != null and t.kit.id == "ram":
+				t.kit.rm_net_state(false, 0.0, 0)
 			if t.kit != null and t.kit.id == "lockdown":
 				t.kit.ld_net_state(false, false)
 				if t.net_id != my_nid:
@@ -1174,6 +1191,13 @@ func _client_fx(f: Array) -> void:
 		"paradox_rewind":
 			if t != null and f.size() > 6:
 				_client_rewind(t, at, f[6])
+		"ram_blast":
+			if main != null and main.arena != null:
+				PowerPlayFx.ram_blast(main.arena, at)
+		"knock":
+			# (at carries the shove velocity here)
+			if t != null and t.net_id == my_nid and t.net_mode == Tank.NetMode.LOCAL:
+				t.knock(at)
 
 
 ## Paradox rewound on the host: your own tank jumps here (and takes the new warp count, so the

@@ -35,6 +35,7 @@ const COLORS := {
 	"paradox": Color(0.55, 0.38, 1.0),
 	"titan": Color(0.35, 0.9, 1.0),
 	"mimic": Color(0.38, 1.0, 0.06),
+	"ram": Color(1.0, 0.68, 0.14),
 }
 
 static var _ring_mesh: TorusMesh
@@ -71,6 +72,8 @@ static func activate(tank: Tank, id: String) -> void:
 		titan_walls(tank)
 	if id == "mimic":
 		mimic_adapt(tank, col)
+	if id == "ram":
+		ram_thrust(tank)
 
 
 ## Mimic's Adaptability: as the armour panels flip over (~0.3 s in), a burst of class-coloured
@@ -86,6 +89,34 @@ static func mimic_adapt(tank: Tank, col: Color) -> void:
 		_ring(parent, tank.global_position + Vector3(0, 0.3, 0), col.lerp(Color.WHITE, 0.3), 5.5, 0.5)
 		_sparks(parent, tank.get_center() + Vector3(0, 0.4, 0), col)
 	tank.get_tree().create_timer(0.3, false).timeout.connect(later)
+
+
+## Ram's Coming through: the rear thrusters light with a cyan burst out of each nozzle and a
+## shock ring kicked back off the tail (the steady flare and exhaust trail live on the model,
+## RamModel.set_boost).
+static func ram_thrust(tank: Tank) -> void:
+	var parent := tank.get_parent()
+	var cyan := Color(0.35, 0.95, 1.0)
+	for p in RamModel.nozzles(tank):
+		var at: Vector3 = p
+		Effects.flash(parent, at, Color(cyan, 0.85), 2.6, 0.3)
+		Effects.flash(parent, at + tank.global_basis.z * 1.2, Color(1.0, 0.75, 0.3, 0.6), 1.8, 0.35)
+	var tail := tank.global_position + tank.global_basis.z * (tank.data.hull_size.z * 0.5 + 0.6) + Vector3(0, 0.2, 0)
+	_ring(parent, tail, cyan, 6.0, 0.45)
+
+
+## Ram's Explosive contact: a small purple ENERGY blast at the contact point, a flash, sparks
+## and a sharp bang (everyone sees it: the host sends it as fx "ram_blast").
+static func ram_blast(parent: Node, at: Vector3) -> void:
+	if parent == null or not parent.is_inside_tree():
+		return
+	if Net.is_host():
+		Net.fx("ram_blast", null, at, AbilityKit.RAM_BLAST_SIZE)
+	ExplosionFx.spawn(parent, at, AbilityKit.RAM_BLAST_SIZE, ExplosionFx.ENERGY)
+	Effects.flash(parent, at, Color(1.0, 0.8, 0.45, 0.9), 4.0, 0.25)
+	_sparks(parent, at, COLORS["ram"])
+	Sfx.play_at(parent, Sfx.MINE_BLAST, at, 3.0, 1.25, 22.0, 300.0)
+	Events.explosion.emit(at, 0.45)
 
 
 ## Titan's Hold the Line: a dust burst where each wall slams out (once they are out, ~0.6 s in),

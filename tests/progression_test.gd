@@ -76,9 +76,12 @@ func _ready() -> void:
 		later_ok = later_ok and c.kind == "later" and c.keys.size() <= 3 and not "scatter" in c.keys
 	_check(later_ok, "the rest in sets of up to 3")
 	var last: Dictionary = cl[cl.size() - 1]
-	_check(last.kind == "branch" and last.keys == ["scatter", "titan", "mimic", "demolisher", "paradox"] and last.lanes == [["scatter", "titan", "mimic"], ["demolisher", "paradox"]] \
+	_check(last.kind == "branch" and last.keys == ["scatter", "titan", "mimic", "demolisher", "ram", "paradox"] and last.lanes == [["scatter", "titan", "mimic"], ["demolisher", "ram", "paradox"]] \
 		and (last.get("soon", []) as Array).is_empty(),
-		"the last card is the split: Scatter, Titan, Mimic in lane A, Demolisher then Paradox in lane B, no COMING SOON (%s)" % [last])
+		"the last card is the split: Scatter, Titan, Mimic in lane A, Demolisher, Ram, Paradox in lane B, no COMING SOON (%s)" % [last])
+	_check(Progression.status("ram") == "locked" and Progression.lock_reason("ram").contains("DEMOLISHER") and Progression.tier_of("ram") == "legendary" \
+		and Progression.xp_cost("ram") == 7000 and Progression.shop_price("ram") == 14000 and not "ram" in Progression.tree_keys(),
+		"Ram behind the Demolisher in lane B, Legendary 7000 XP / 14000 credits: %s" % Progression.lock_reason("ram"))
 	_check(Progression.status("mimic") == "locked" and Progression.lock_reason("mimic").contains("TITAN") and Progression.tier_of("mimic") == "legendary" \
 		and Progression.xp_cost("mimic") == 7000 and Progression.shop_price("mimic") == 14000,
 		"Mimic behind the Titan in lane A, Legendary 7000 XP / 14000 credits: %s" % Progression.lock_reason("mimic"))
@@ -89,8 +92,8 @@ func _ready() -> void:
 		"Demolisher locked on a fresh profile: %s" % Progression.lock_reason("demolisher"))
 	_check(Progression.xp_cost("demolisher") == 7000 and Progression.shop_price("demolisher") == 14000 and Progression.tier_of("demolisher") == "legendary",
 		"Demolisher: Legendary 7000 XP / 14000 credits")
-	_check(Progression.status("paradox") == "locked" and Progression.lock_reason("paradox").contains("DEMOLISHER") and not "paradox" in Progression.tree_keys(),
-		"Paradox bumped behind the Demolisher in lane B: %s" % Progression.lock_reason("paradox"))
+	_check(Progression.status("paradox") == "locked" and Progression.lock_reason("paradox").contains("RAM") and not "paradox" in Progression.tree_keys(),
+		"Paradox behind the Ram in lane B: %s" % Progression.lock_reason("paradox"))
 	_check(not "demolisher" in Progression.tree_keys() and Progression.tree_keys().size() == 13, "Demolisher is a branch tank, not a tree tank")
 	_check(Progression.status("scatter") == "locked" and Progression.lock_reason("scatter").contains("1/13"),
 		"Scatter locked on a fresh profile: %s" % Progression.lock_reason("scatter"))
@@ -280,7 +283,8 @@ func _ready() -> void:
 	s2.owned.append("titan") # (behind Scatter in lane A)
 	s2.owned.append("mimic") # (behind the Titan in lane A)
 	s2.owned.append("demolisher")
-	s2.owned.append("paradox") # (behind the Demolisher in lane B)
+	s2.owned.append("ram") # (behind the Demolisher in lane B)
+	s2.owned.append("paradox") # (behind the Ram in lane B)
 	Progression._save(s2)
 	_check(Progression.frontier().is_empty() and Progression.pending_offer().is_empty(), "frontier empty (all children in shop, both branch tanks owned)")
 	var c2 := Progression.add_xp(400)
@@ -383,7 +387,7 @@ func _ready() -> void:
 	_check(Progression.status("demolisher") == "research", "6999 XP: Demolisher still researching")
 	Progression.add_xp(1)
 	_check(Progression.status("demolisher") == "ready" and Progression.unlock_ready() == "demolisher" and Progression.owns("demolisher"), "Demolisher ready at 7000, unlocked by hand")
-	_check(Progression.pending_offer() == ["paradox"] and Progression.status("paradox") == "offer", "Demolisher owned: Paradox offered next %s" % [Progression.pending_offer()])
+	_check(Progression.pending_offer() == ["ram"] and Progression.status("ram") == "offer", "Demolisher owned: the Ram offered next %s" % [Progression.pending_offer()])
 	Credits._save_total(Progression.shop_price("scatter"))
 	_check(Progression.buy("scatter") and Progression.owns("scatter") and Credits.total() == 0, "Scatter bought from the shop for 14000")
 	_reset()

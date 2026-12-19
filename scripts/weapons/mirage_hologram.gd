@@ -181,7 +181,7 @@ func _physics_process(delta: float) -> void:
 		vanish("time")
 
 
-func apply_hit(damage: int, attacker: Node) -> void:
+func apply_hit(damage: int, attacker: Node, _from := Vector3.INF, _zone := "") -> void:
 	if not alive or gone or invulnerable:
 		return
 	if net_mode == NetMode.PUPPET:

@@ -31,7 +31,7 @@ const HIT_BLOCKED := [preload("res://audio/hit_blocked_1.ogg"), preload("res://a
 const HIT_PEN := preload("res://audio/hit_pen.ogg")
 const HIT_RICOCHET := preload("res://audio/hit_ricochet.ogg")
 ## Sources with their own blast sound: no armour hit sound on top.
-const HIT_SILENT_SOURCES := ["guided", "explosive", "mine", "residue", "rocket", "rain", "ram"]
+const HIT_SILENT_SOURCES := ["guided", "explosive", "mine", "residue", "rocket", "rain", "ram", "ram_blast"]
 static var _hit_last := {} ## shooter id -> msec of its last hit sound (rapid-fire throttle)
 
 const MAX_VOICES := 24 ## web audio gets crackly with too many players at once

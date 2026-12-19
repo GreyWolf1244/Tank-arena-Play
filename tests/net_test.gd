@@ -50,6 +50,12 @@ extends Node
 ##          The host then marks the client's last attacker as heavy (the client's HUD reads NEXT
 ##          HEAVY from the kit list) and the client adapts at 12 s: Heavy on both screens (max HP
 ##          2800, orange), Evolution 7.5 s next; both end and flip back, max HP back to 1600.
+##   ram:   host + 1 client, both in Rams (NET_TANK=ram), bots off. The host fires Coming through
+##          at 6 s (speed x1.8); the client sees flag 2048 and the thrusters flare. At 7 s the
+##          host's Ram rams the client's tank (Explosive contact): ram damage + 250 on both
+##          screens, the blast reaches the client (fx ram_blast) and the shove moves the client's
+##          own tank there (fx knock); the extension (1/2) shows on the client. The client fires
+##          its own at 12 s: x1.8 speed in its own game, thrusters on both screens; all end clean.
 ## The harness lives under the root (main.tscn replaces this scene), drives "your" tank itself
 ## (NET_TEST_BOT=drive: no PlayerController) and quits when done.
 
@@ -331,6 +337,9 @@ func _host_match() -> void:
 		return
 	if scenario == "mimic":
 		_mimic_host(me, ct)
+		return
+	if scenario == "ram":
+		_ram_host(me, ct)
 		return
 	if _rec.has("placed") and not _hit_seen and me.hp < _host_tank_max:
 		_hit_seen = true
@@ -830,6 +839,82 @@ func _mimic_client(me: Tank, host: Tank) -> void:
 		phase = "after"
 
 
+var _ram_ct_hp := 0
+var _ram_knock := 0.0
+var _ram_blast_seen := false
+
+
+## Ram scenario, host side.
+func _ram_host(me: Tank, ct: Tank) -> void:
+	if tm > 5.8 and not _rec.has("charged"):
+		_rec["charged"] = true
+		me.kit.charge = 1.0
+	if tm > 6.0 and tm < 6.3:
+		me.intent.ability = me.kit.rm_uses == 0
+	elif tm >= 6.3 and tm < 6.5:
+		me.intent.ability = false
+	if tm > 6.6 and not _rec.has("on"):
+		_rec["on"] = true
+		ok("host: Coming through on, speed x1.8, thrusters flaring", me.kit.ram_boosting() and is_equal_approx(me.speed_mult, 1.8) and me.kit.rm_flare > 0.5,
+			"boost %s speed x%.2f flare %.2f" % [me.kit.ram_boosting(), me.speed_mult, me.kit.rm_flare])
+	if tm > 7.0 and not _rec.has("ram"):
+		_rec["ram"] = true
+		ct.hp = ct.data.max_hp
+		_ram_ct_hp = ct.hp
+		var want := mini(int(Tank.RAM_K * 100.0 * sqrt(me.hull_volume() / ct.hull_volume())), Tank.RAM_MAX) + AbilityKit.RAM_BONUS
+		me._ram_hit(ct, ct.get_center(), 10.0)
+		ok("host: rammed the client's Ram: ram damage + 250, +2 s (1/2)", _ram_ct_hp - ct.hp == want and me.kit.rm_ext == 1 and me.kit.rm_blasts == 1,
+			"dmg %d want %d ext %d" % [_ram_ct_hp - ct.hp, want, me.kit.rm_ext])
+	if tm > 11.8 and tm < 11.9:
+		ct.kit.charge = 1.0
+	if tm > 13.8 and not _rec.has("c_on"):
+		_rec["c_on"] = true
+		ok("host: the client's F fired Coming through", ct.kit.ram_boosting() and ct.kit.rm_uses == 1, "boost %s uses %d" % [ct.kit.ram_boosting(), ct.kit.rm_uses])
+		ok("host: my own boost ended (5 + 2 s)", not me.kit.ram_boosting() and me.kit.rm_ends.get("time", 0) == 1 and is_equal_approx(me.speed_mult, 1.0),
+			"ends %s speed x%.2f" % [me.kit.rm_ends, me.speed_mult])
+	if tm > 19.5 and not _rec.has("end"):
+		_rec["end"] = true
+		ok("host: the client's boost ended", not ct.kit.ram_boosting() and ct.alive, "boost %s" % ct.kit.ram_boosting())
+		_end_t = t
+		phase = "after"
+
+
+## Ram scenario, client side.
+func _ram_client(me: Tank, host: Tank) -> void:
+	_ram_knock = maxf(_ram_knock, me.knock_vel.length())
+	if not _ram_blast_seen and Net.main != null and Net.main.arena != null:
+		for c in Net.main.arena.get_children():
+			if c is ExplosionFx:
+				_ram_blast_seen = true
+				break
+	if tm > 6.8 and not _rec.has("seen_on"):
+		_rec["seen_on"] = true
+		var fl: Array = host.get_meta("ram_flames", [])
+		ok("client: the host's Coming through shows here (flag 2048, thrusters flaring)", host.kit._rm_net_on and host.kit.rm_flare > 0.9 \
+			and not fl.is_empty() and (fl[0][0] as MeshInstance3D).visible, "on %s flare %.2f" % [host.kit._rm_net_on, host.kit.rm_flare])
+	if tm > 7.8 and not _rec.has("hit"):
+		_rec["hit"] = true
+		ok("client: the ram reached me (HP down by ram + 250)", me.hp <= me.data.max_hp - AbilityKit.RAM_BONUS, "hp %d" % me.hp)
+		ok("client: the blast showed here (fx ram_blast)", _ram_blast_seen, "")
+		ok("client: the shove moved my own tank (fx knock)", _ram_knock > 5.0, "knock %.1f m/s" % _ram_knock)
+		ok("client: the host's extension shows (1/2, ~6 s left)", host.kit.rm_ext == 1 and host.kit.rm_left > 5.0, "ext %d left %.1f" % [host.kit.rm_ext, host.kit.rm_left])
+	if tm > 12.0 and tm < 12.5:
+		me.intent.ability = not me.kit._rm_net_on
+	elif tm >= 12.5 and tm < 12.7:
+		me.intent.ability = false
+	if tm > 14.0 and not _rec.has("my_on"):
+		_rec["my_on"] = true
+		ok("client: my own Coming through here (x1.8 speed, thrusters)", me.kit._rm_net_on and is_equal_approx(me.speed_mult, 1.8) and me.kit.rm_flare > 0.9,
+			"on %s speed x%.2f flare %.2f" % [me.kit._rm_net_on, me.speed_mult, me.kit.rm_flare])
+		ok("client: the host's ended here, thrusters off", not host.kit._rm_net_on and host.kit.rm_flare == 0.0, "flare %.2f" % host.kit.rm_flare)
+	if tm > 19.7 and not _rec.has("end"):
+		_rec["end"] = true
+		ok("client: my boost ended, speed back, thrusters off", not me.kit._rm_net_on and is_equal_approx(me.speed_mult, 1.0) and me.kit.rm_flare == 0.0,
+			"speed x%.2f flare %.2f" % [me.speed_mult, me.kit.rm_flare])
+		_end_t = t
+		phase = "after"
+
+
 ## Paradox scenario, host side.
 func _paradox_host(me: Tank, ct: Tank) -> void:
 	if tm > 5.8 and not _rec.has("charged"):
@@ -1043,6 +1128,9 @@ func _client_match() -> void:
 		return
 	if scenario == "mimic":
 		_mimic_client(me, host)
+		return
+	if scenario == "ram":
+		_ram_client(me, host)
 		return
 	if tm > 7.0:
 		me.intent.aim_point = host.global_position + Vector3(0, 1.3, 0)

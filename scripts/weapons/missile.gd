@@ -230,7 +230,7 @@ func _explode(at: Vector3) -> void:
 				Events.shell_hit.emit({
 					"shooter": owner_tank, "target": t, "zone": "wall", "position": at,
 					"result": ArmorMath.Result.NO_PENETRATION, "damage": 0, "effective": 0.0, "angle": 0.0,
-					"overmatch": false, "source": source, "absorbed": true,
+					"overmatch": false, "source": source, "absorbed": true, "nominal": damage,
 				})
 				continue
 			var d := t.get_center().distance_to(at)
@@ -240,6 +240,8 @@ func _explode(at: Vector3) -> void:
 			if full_on_contact and t == _struck:
 				dmg = damage
 			if dmg <= 0:
+				continue
+			if AbilityKit.titan_splash_block(t, global_position if t == _struck else at, owner_tank, dmg, "missile", source):
 				continue
 			t.apply_hit(dmg, owner_tank)
 			Events.shell_hit.emit({

@@ -184,7 +184,15 @@ extends Node
 ##              drives at HOLD_SPEED (40%), and every ally within HOLD_ALLY_RADIUS (14 m) takes 35%
 ##              less damage (Tank.scaled_damage; a faint shield ring shows under them). Then the
 ##              walls fold back in (0.7 s). An enemy EMP folds them at once (Return Fire kept).
-##              Return Fire: every hit the walls absorb while Hold the Line runs adds RF_PER_HIT
+##              Daniel, 2026-12-19: while Hold the Line runs the Titan's whole front and both sides
+##              are invincible (titan_blocks): a hit on any front / side / lower hull or turret
+##              zone deals nothing (reported as blocked, info.shielded), and so does splash or a
+##              ram arriving from outside the rear arc (REAR_ARC, 45 deg either side of dead
+##              astern; AbilityKit.titan_splash_block). Only the rear zones and the rear arc hurt.
+##              Return Fire (Daniel, 2026-12-19): every enemy hit that lands on the Titan while
+##              Hold the Line runs (walls, hull or turret; blocked, absorbed and non-penetrating
+##              hits included) adds RF_PER_HIT, except ricochets, which give nothing. Before: only
+##              hits the walls absorbed. It adds RF_PER_HIT
 ##              (12%) of Return Fire charge, scaled by the hit's damage against a 200 shell
 ##              (x0.25..x2.5); the charge cuts the Titan's reload by up to RF_MAX_CUT (60%) at full
 ##              charge. It holds for RF_HOLD (8 s) after Hold the Line ends, then drains (RF_DECAY
@@ -205,6 +213,16 @@ extends Node
 ##              class colour (MimicModel), and flip back when it ends. An enemy EMP ends it.
 ##              Evolution: every activation makes the next one MIMIC_STEP (1.5 s) longer, from 6 s
 ##              to at most 15 s; it carries through deaths and resets each match (Hark's picks).
+##
+##   Ram        Coming through (Daniel's doc, 2026-12-19): charges over time (22 s, Hark's pick) and
+##   (heavy/    with penetrating gun hits. F fires the rear thrusters for RAM_TIME (5 s): top speed
+##   ramming)   x RAM_SPEED (1.8, ~90 km/h), acceleration x RAM_ACCEL (2.2 in all), grip x
+##              RAM_TRACTION (keeps its turn rate at speed). It takes no ram damage meanwhile.
+##              Explosive contact: a ram on an enemy during Coming through (Tank._ram_hit, the usual
+##              ram damage first) sets off a small ENERGY blast at the contact point: RAM_BONUS
+##              (250) extra damage and a knockback away and a little up, scaled down for heavier
+##              hulls; each such ram adds RAM_EXTEND (2 s), at most RAM_MAX_EXT (2) per activation
+##              (one per enemy per ram cooldown). An enemy EMP ends it. (Hark's picks.)
 ##
 ## Power Plays that charge over time use charge_time; mark-based ones fill `charge` from marks.
 ## Drone rounds (info.source == "drone") don't earn marks.
@@ -228,6 +246,7 @@ const INFO := {
 	"demolisher": ["Missile rain", "Burning sensation", 28.0],
 	"titan": ["Hold the Line", "Return Fire", 30.0],
 	"mimic": ["Adaptability", "Evolution", 25.0],
+	"ram": ["Coming through", "Explosive contact", 22.0],
 }
 ## Short Power Play / Perk lines for the Collection page cards (Hark's wording, 2026-12-09,
 ## condensed from the garage blurbs, which follow Daniel's units doc): [power play, perk].
@@ -246,11 +265,24 @@ const SHORT := {
 	"mirage": ["Deploy two holograms that drive and fire like you for 10 s. Their hits look real but do nothing.", "Once both holograms are gone: +40% damage and +40% speed for 8 s."],
 	"lockdown": ["After 4 hits, lock the stabilizer legs: your next shot deals 2.5x, always pens and goes through walls.", "When the legs fold back in: +30% driving speed for 5 s."],
 	"scatter": ["A turret door opens and 4 rockets launch skyward, then dive onto your targets: 500 damage each.", "Pellets that would ricochet explode instead, hurting every enemy close by."],
-	"titan": ["Fold out two huge side walls for 8 s: they soak up hits. You slow down; allies within 14 m take 35% less damage.", "Every hit your walls soak up builds charge that cuts your reload by up to 60%."],
+	"titan": ["Fold out two huge side walls for 8 s: your front and sides can't be hurt, only your rear. You slow down; allies within 14 m take 35% less damage.", "Every hit that lands during Hold the Line (blocked too, not ricochets) builds charge that cuts your reload by up to 60%."],
+	"ram": ["Fire up the thrusters for 5 s: much faster acceleration and top speed. Drive into enemies to ram them.", "Boosted rams blow up between you: +250 damage and a knockback, and +2 s of boost (twice at most)."],
 	"mimic": ["Copy the class of the last tank that hit you for 6 s: speed, armour, max HP, reload or healing.", "Every Adaptability lasts 1.5 s longer than the last, up to 15 s."],
 	"paradox": ["Place a timestamp, then press again within 10 s to snap back to it: position, HP and reload.", "Rewinding leaves an afterimage that soaks enemy fire for 3 s, then explodes for 500."],
 	"demolisher": ["Drop from a bomber's bay and steer the lead of a missile swarm for 3 s. You can't be hurt until it lands.", "Hits build Fire Charge. At 100 the target takes Burn II: 7% of its max HP a second for 3 s."],
 }
+const RAM_TIME := 5.0 ## Ram: Coming through (Daniel's doc)
+const RAM_SPEED := 1.8 ## Ram: top speed while boosting (Hark's pick: 50 -> ~90 km/h)
+const RAM_ACCEL := 2.2 ## Ram: acceleration while boosting, all in (Hark's pick)
+const RAM_TRACTION := 1.8 ## Ram: grip while boosting (turn rate kept at the higher speed)
+const RAM_BONUS := 250 ## Ram: Explosive contact extra damage (Hark's pick)
+const RAM_EXTEND := 2.0 ## Ram: s added per boosted ram (Daniel's doc)
+const RAM_MAX_EXT := 2 ## Ram: extensions per activation (Daniel's doc)
+const RAM_KNOCK := 11.0 ## Ram: knockback m/s on an equal hull (Hark's pick)
+const RAM_KNOCK_UP := 3.0 ## Ram: lift m/s on an equal hull
+const RAM_BLAST_SIZE := 0.6 ## Ram: ExplosionFx size (small)
+const RAM_FLARE_UP := 0.25 ## Ram: s for the thrusters to flare up
+const RAM_FLARE_DOWN := 0.6 ## Ram: s for them to die down
 const MIMIC_BASE_TIME := 6.0 ## Mimic: first Adaptability (Daniel's doc)
 const MIMIC_STEP := 1.5 ## Mimic: Evolution, +s per activation (Hark's pick)
 const MIMIC_MAX_TIME := 15.0 ## Mimic: Evolution cap (Daniel's doc)
@@ -269,6 +301,7 @@ const HOLD_DEPLOY := 0.9 ## s for the walls to fold out
 const HOLD_RETRACT := 0.7 ## s for the walls to fold back in
 const HOLD_ALLY_RADIUS := 14.0 ## m (Hark's pick)
 const HOLD_ALLY_MULT := 0.65 ## allies near the Titan take 35% less damage (Hark's pick)
+const REAR_ARC := 45.0 ## Titan: deg either side of dead astern that can still hurt it in Hold the Line
 const RF_PER_HIT := 0.12 ## Return Fire charge per absorbed 200-damage hit (Hark's pick)
 const RF_REF_DAMAGE := 200.0
 const RF_MAX_CUT := 0.6 ## Daniel's doc: reload cut by up to 60%
@@ -465,6 +498,15 @@ var rw_ends := {} ## Paradox: how each timestamp ended ("rewind", "expired", "em
 var afterimage: Node ## Paradox: the last afterimage (untyped use: it gets freed)
 var _rw_marker: Node ## Paradox: the driver's timestamp marker (untyped use: it gets freed)
 var _rw_net_on := false ## online client: the host says a timestamp is set
+var rm_left := 0.0 ## Ram: seconds of Coming through left (0 = not boosting)
+var rm_total := 0.0 ## Ram: length of the running boost incl. extensions (HUD bar)
+var rm_ext := 0 ## Ram: extensions used this activation (0..RAM_MAX_EXT)
+var rm_flare := 0.0 ## Ram: thruster flare 0 idle .. 1 full boost
+var rm_uses := 0 ## Ram: boosts started (tests / bot_sim)
+var rm_blasts := 0 ## Ram: Explosive contacts set off (tests / bot_sim)
+var rm_bonus_dmg := 0 ## Ram: extra damage the blasts dealt (tests / bot_sim)
+var rm_ends := {} ## Ram: how each boost ended ("time", "emp", "death") -> count (tests)
+var _rm_net_on := false ## online client: the host says it is boosting
 var mm_left := 0.0 ## Mimic: seconds of Adaptability left (0 = not adapted)
 var mm_total := 0.0 ## Mimic: length of the running Adaptability (HUD bar)
 var mm_class := "" ## Mimic: the class it adapted to ("" = none running)
@@ -526,6 +568,8 @@ func is_ready() -> bool:
 	if tt_left > 0.0 or tt_wall > 0.0 or _tt_net_on:
 		return false
 	if mm_left > 0.0 or _mm_net_on:
+		return false
+	if rm_left > 0.0 or _rm_net_on:
 		return false
 	return charge >= 1.0 and active_left <= 0.0 and not volley_loaded and not is_guiding() and not rain_live() and not skyguard_up() \
 		and not clamp_flying() and cloak_left <= 0.0 and emp_left <= 0.0 and aps_left <= 0
@@ -645,6 +689,8 @@ func _physics_process(delta: float) -> void:
 			_tt_net_tick(delta)
 		if id == "mimic":
 			_mm_net_tick(delta)
+		if id == "ram":
+			_rm_net_tick(delta)
 		if id == "mirage":
 			_clock += delta
 			_real_me_fx(passive_left > 0.0 and tank.alive)
@@ -659,7 +705,7 @@ func _physics_process(delta: float) -> void:
 	if not tank.alive:
 		return
 	if charge_time > 0.0 and cloak_left <= 0.0 and not holo_live and sc_t < 0.0 and rw_left <= 0.0 and not rain_live() and tt_left <= 0.0 \
-			and mm_left <= 0.0:
+			and mm_left <= 0.0 and rm_left <= 0.0:
 		charge = minf(charge + delta / charge_time, 1.0)
 	elif uses_marks():
 		charge = float(marks) / mark_goal()
@@ -752,6 +798,8 @@ func _activate() -> void:
 			_tt_start()
 		"mimic":
 			_mm_start()
+		"ram":
+			_rm_start()
 	PowerPlayFx.activate(tank, id)
 	Events.ability_used.emit(tank, active_name)
 
@@ -1533,6 +1581,11 @@ func _running_states(stop: bool) -> PackedStringArray:
 				out.append("missile rain") # the point missile goes off where it is
 				if stop:
 					guiding._detonate = true
+		"ram":
+			if rm_left > 0.0:
+				out.append("coming through") # thrusters cut at once
+				if stop:
+					_rm_end("emp")
 		"mimic":
 			if mm_left > 0.0:
 				out.append("adapt:" + mm_class) # the boost ends at once, panels flip back
@@ -1967,6 +2020,8 @@ func _tick_passive(delta: float) -> void:
 			_tick_titan(delta)
 		"mimic":
 			_tick_mimic(delta)
+		"ram":
+			_tick_ram(delta)
 		"ghost":
 			if cloak_left > 0.0:
 				cloak_left = maxf(cloak_left - delta, 0.0)
@@ -2056,6 +2111,15 @@ func _apply_modifiers() -> void:
 			"assault":
 				reload *= ADAPT_ASSAULT_RELOAD
 		glow = 1.7
+	var accel := 1.0
+	var grip := 1.0
+	if id == "ram" and (rm_left > 0.0 or _rm_net_on) and tank.alive:
+		speed *= RAM_SPEED
+		accel = RAM_ACCEL / RAM_SPEED # (the tank already scales acceleration by speed_mult)
+		grip = RAM_TRACTION
+		glow = 2.0
+	tank.accel_mult = accel
+	tank.traction = grip
 	if id == "lockdown":
 		if passive_left > 0.0:
 			speed *= SHOOT_MOVE_BONUS
@@ -2081,6 +2145,14 @@ func _on_shell_hit(info: Dictionary) -> void:
 		hit_taken_t = _clock # bots: "taking fire"
 		if id == "mimic":
 			_mm_note(info.shooter) # a bounce counts as an attack too
+		if id == "titan" and tt_left > 0.0 and info.result != ArmorMath.Result.RICOCHET:
+			# Return Fire: any landed hit in Hold the Line (blocked / absorbed too), not ricochets.
+			var nd := int(info.get("nominal", 0))
+			if nd <= 0:
+				nd = int(info.get("damage", 0))
+			if nd <= 0 and info.shooter is Tank and (info.shooter as Tank).data != null:
+				nd = (info.shooter as Tank).data.shell_damage
+			_rf_add(nd)
 	if cloak_left > 0.0 and info.target == tank and info.get("result", -1) != -1 and info.shooter is Node \
 			and is_instance_valid(info.shooter) and info.shooter.get("team") != tank.team:
 		break_cloak("hit") # The Unseen: anything that lands on the Ghost gives it away
@@ -2134,6 +2206,10 @@ func _on_shell_hit(info: Dictionary) -> void:
 		return
 	if id == "mimic":
 		return # Adaptability charges over time only
+	if id == "ram":
+		if rm_left <= 0.0:
+			charge = minf(charge + info.damage * DAMAGE_CHARGE, 1.0) # (held while EMP'D)
+		return
 	if id == "lockdown":
 		# Locked and loaded: 4 penetrating main-gun hits. Not while stabilized, and the pierce
 		# round's own hit doesn't count.
@@ -2242,6 +2318,7 @@ func _on_destroyed() -> void:
 		_rw_end("death")
 	_tt_clear()
 	_mm_clear("death", false)
+	_rm_clear("death")
 	if repair_drone_up():
 		repair_drone.leave()
 	_hit_times.clear()
@@ -2332,6 +2409,7 @@ func reset_all() -> void:
 	_rw_clear()
 	_tt_clear()
 	_mm_clear("", true)
+	_rm_clear("")
 	hit_taken_t = -99.0
 	if id == "ghost":
 		tank.set_cloaked(false, false)
@@ -2351,6 +2429,7 @@ func is_fresh() -> bool:
 		and cloak_left == 0.0 and not tank.is_cloaked() and emp_left == 0.0 and aps_left == 0 \
 		and holos.is_empty() and not holo_live and ld_state == LD_IDLE and ld_leg == 0.0 and sc_t < 0.0 and rw_left <= 0.0 \
 		and tt_left <= 0.0 and tt_wall == 0.0 and rf_charge == 0.0 \
+		and rm_left <= 0.0 and rm_flare == 0.0 and rm_ext == 0 \
 		and mm_left <= 0.0 and mm_flip == 0.0 and mm_dur == MIMIC_BASE_TIME and mm_next == "medium"
 
 
@@ -2370,6 +2449,8 @@ func get_active_status() -> String:
 		return "HOLOGRAMS %d  %.1fs" % [holo_count(), active_left]
 	if cloak_left > 0.0:
 		return "CLOAKED %.1fs" % cloak_left
+	if id == "ram" and (rm_left > 0.0 or _rm_net_on):
+		return "BOOST  %.1fs" % rm_left
 	if id == "mimic" and (mm_left > 0.0 or _mm_net_on):
 		return "%s  %.1fs" % [mm_class.to_upper(), mm_left]
 	if id == "mimic":
@@ -2410,6 +2491,8 @@ func get_active_status() -> String:
 
 
 func get_passive_status() -> String:
+	if id == "ram":
+		return "+2s  %d/%d" % [rm_ext, RAM_MAX_EXT] if ram_boosting() else ""
 	if id == "mimic":
 		return "NEXT %.1fs%s" % [mm_dur, "  (MAX)" if mm_dur >= MIMIC_MAX_TIME else ""]
 	if id == "titan":
@@ -2581,13 +2664,55 @@ func absorb_hit(damage: int, _by: Node) -> void:
 		return
 	tt_absorbed += 1
 	tt_absorbed_dmg += maxi(damage, 0)
-	hit_taken_t = _clock
-	if tt_left > 0.0 and not net_passive:
-		var was := rf_charge
-		rf_charge = minf(rf_charge + RF_PER_HIT * clampf(float(damage) / RF_REF_DAMAGE, 0.25, 2.5), 1.0)
-		if was <= 0.0 and rf_charge > 0.0:
-			Events.ability_used.emit(tank, passive_name)
-		_apply_modifiers()
+	hit_taken_t = _clock # (Return Fire charges from the hit's report, _on_shell_hit)
+
+
+## Return Fire: one landed hit's worth, scaled by its damage against a 200 shell.
+func _rf_add(damage: int) -> void:
+	if tt_left <= 0.0 or net_passive or not tank.alive:
+		return
+	var was := rf_charge
+	rf_charge = minf(rf_charge + RF_PER_HIT * clampf(float(damage) / RF_REF_DAMAGE, 0.25, 2.5), 1.0)
+	if was <= 0.0 and rf_charge > 0.0:
+		Events.ability_used.emit(tank, passive_name)
+	_apply_modifiers()
+
+
+## Titan in Hold the Line: true when a hit on `zone` (a zone name, "" when not a plate hit)
+## arriving from `from` (a world point it came from; Vector3.INF = unknown) deals nothing: every
+## zone but the rear ones, and anything from outside the rear arc. Unknown direction and no zone
+## (burn, a bare apply_hit): not blocked.
+func titan_blocks(from: Vector3, zone: String) -> bool:
+	if id != "titan" or not tank.alive or not (tt_left > 0.0 or _tt_net_on):
+		return false
+	if zone != "":
+		if zone.ends_with("_rear"):
+			return false
+		if zone != "hull_roof" and zone != "turret_roof":
+			return true # front, sides, lower plate, walls
+	if from == Vector3.INF:
+		return false
+	var to := from - tank.global_position
+	to.y = 0.0
+	if to.length() < 0.5:
+		return true # right on top of it: not from behind
+	var back := tank.global_basis.z
+	back.y = 0.0
+	return to.normalized().dot(back.normalized()) < cos(deg_to_rad(REAR_ARC))
+
+
+## Splash / ram helper for the weapons: if `t` is a Titan whose Hold the Line blocks a blast at
+## `at`, report it as a blocked hit (damage 0, nominal `dmg` for Return Fire) and return true so
+## the caller skips the damage.
+static func titan_splash_block(t: Tank, at: Vector3, shooter: Node, dmg: int, zone: String, source: String) -> bool:
+	if t == null or t.kit == null or not t.kit.titan_blocks(at, ""):
+		return false
+	Events.shell_hit.emit({
+		"shooter": shooter, "target": t, "zone": zone, "position": t.get_center(),
+		"result": ArmorMath.Result.NO_PENETRATION, "damage": 0, "effective": 0.0, "angle": 0.0,
+		"overmatch": false, "source": source, "shielded": true, "nominal": dmg,
+	})
+	return true
 
 
 ## Return Fire reload cut right now (0..RF_MAX_CUT).
@@ -2849,3 +2974,121 @@ func mm_net_state(on: bool, left: float, cls: int, max_hp: int) -> void:
 
 static func class_index(c: String) -> int:
 	return ADAPT_CLASSES.find(c)
+
+
+# ---------------------------------------------------------------- Ram: Coming through / Explosive contact
+
+## Coming through is running (here on the host, or as the host reports it online).
+func ram_boosting() -> bool:
+	return id == "ram" and (rm_left > 0.0 or _rm_net_on) and tank.alive
+
+
+func _rm_start() -> void:
+	rm_left = RAM_TIME
+	rm_total = RAM_TIME
+	rm_ext = 0
+	rm_uses += 1
+	if tank.is_inside_tree():
+		Sfx.play_at(tank.get_parent(), Sfx.MISSILE_LAUNCH, tank.get_center(), 2.0 if tank.is_player else -1.0, 0.55, 18.0, 200.0)
+		Sfx.play_at(tank.get_parent(), Sfx.CANISTER_RISE, tank.get_center(), -3.0 if tank.is_player else -6.0, 1.4, 14.0, 140.0)
+	_apply_modifiers()
+
+
+## Coming through ends (time ran out, or an EMP): thrusters cut, back to normal speed.
+func _rm_end(why: String) -> void:
+	if rm_left <= 0.0:
+		return
+	rm_left = 0.0
+	rm_ends[why] = int(rm_ends.get(why, 0)) + 1
+	if tank.is_inside_tree():
+		Sfx.play_at(tank.get_parent(), Sfx.CHAINGUN_SPINDOWN, tank.get_center(), -4.0 if tank.is_player else -8.0, 0.6, 14.0, 140.0)
+	_apply_modifiers()
+
+
+## Death / new match: boost off at once, thrusters idle.
+func _rm_clear(why: String) -> void:
+	if id != "ram":
+		return
+	if rm_left > 0.0 and why != "":
+		rm_ends[why] = int(rm_ends.get(why, 0)) + 1
+	rm_left = 0.0
+	rm_ext = 0
+	rm_flare = 0.0
+	_rm_net_on = false
+	RamModel.set_boost(tank, 0.0, tank.alive)
+	_apply_modifiers()
+
+
+func _tick_ram(delta: float) -> void:
+	if rm_left > 0.0:
+		rm_left = maxf(rm_left - delta, 0.0)
+		if rm_left <= 0.0:
+			rm_left = 0.001 # let _rm_end run
+			_rm_end("time")
+	_rm_pose(delta, rm_left > 0.0 and tank.alive)
+	passive_left = 0.0
+
+
+func _rm_pose(delta: float, on: bool) -> void:
+	rm_flare = move_toward(rm_flare, 1.0 if on else 0.0, delta / (RAM_FLARE_UP if on else RAM_FLARE_DOWN))
+	RamModel.set_boost(tank, rm_flare, tank.alive)
+
+
+## Online client: thrusters follow the host's flag (2048).
+func _rm_net_tick(delta: float) -> void:
+	_clock += delta
+	if _rm_net_on:
+		rm_left = maxf(rm_left - delta, 0.0)
+	_rm_pose(delta, _rm_net_on and tank.alive)
+
+
+## Net: the host's view of this Ram (status flag 2048, seconds left x[7], extensions used x[8]).
+func rm_net_state(on: bool, left: float, ext: int) -> void:
+	if on != _rm_net_on:
+		_rm_net_on = on
+		if on and tank.is_inside_tree():
+			Sfx.play_at(tank.get_parent(), Sfx.MISSILE_LAUNCH, tank.get_center(), 2.0 if tank.is_player else -1.0, 0.55, 18.0, 200.0)
+	if on:
+		rm_left = left
+		rm_ext = ext
+		rm_total = RAM_TIME + RAM_EXTEND * ext
+	else:
+		rm_left = 0.0
+		rm_ext = 0
+	_apply_modifiers()
+
+
+## Tank._ram_hit: this tank rammed `other` (an enemy, cooldown clear) at `at`. During Coming
+## through that sets off Explosive contact.
+func on_ram(other: Tank, at: Vector3, _closing: float) -> void:
+	if id != "ram" or net_passive or rm_left <= 0.0 or not tank.alive:
+		return
+	if other == null or not is_instance_valid(other) or other.team == tank.team or other is MirageHologram:
+		return
+	rm_blasts += 1
+	var parent := tank.get_parent()
+	PowerPlayFx.ram_blast(parent, at)
+	if other.alive and not (other.kit != null and other.kit.ram_boosting()) \
+			and not AbilityKit.titan_splash_block(other, tank.global_position, tank, RAM_BONUS, "ram", "ram_blast"):
+		var before := other.hp
+		other.apply_hit(RAM_BONUS, tank)
+		var got := before - other.hp
+		rm_bonus_dmg += got
+		Events.shell_hit.emit({
+			"shooter": tank, "target": other, "zone": "ram", "position": at,
+			"result": ArmorMath.Result.PENETRATION, "damage": got, "effective": 0.0, "angle": 0.0,
+			"overmatch": false, "source": "ram_blast",
+		})
+	if other.alive:
+		var dir := other.global_position - tank.global_position
+		dir.y = 0.0
+		dir = dir.normalized() if dir.length() > 0.01 else -tank.global_basis.z
+		var k := clampf(sqrt(tank.hull_volume() / other.hull_volume()), 0.45, 1.25)
+		other.knock(dir * RAM_KNOCK * k + Vector3.UP * RAM_KNOCK_UP * k)
+	if rm_ext < RAM_MAX_EXT:
+		rm_ext += 1
+		rm_left += RAM_EXTEND
+		rm_total += RAM_EXTEND
+		if parent != null:
+			Effects.floating_text(parent, tank.get_center() + Vector3(0, 2.8, 0), "+2s", Color(1.0, 0.78, 0.2), 96)
+	Events.ability_used.emit(tank, passive_name)

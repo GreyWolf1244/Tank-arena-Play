@@ -241,6 +241,8 @@ func _explode(at: Vector3) -> void:
 				continue
 			var k := 1.0 if d <= direct_radius else lerpf(1.0, 0.3, (d - direct_radius) / (splash_radius - direct_radius))
 			var dmg := int(damage * k)
+			if AbilityKit.titan_splash_block(t, at, owner_tank, dmg, "missile", source):
+				continue
 			t.apply_hit(dmg, owner_tank)
 			Events.shell_hit.emit({
 				"shooter": owner_tank, "target": t, "zone": "missile", "position": t.get_center(),

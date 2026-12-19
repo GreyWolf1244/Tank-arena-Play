@@ -173,7 +173,7 @@ func _physics_process(_delta: float) -> void:
 				for k in tk.kit.cloak_breaks:
 					ghost[k] = int(ghost.get(k, 0)) + int(tk.kit.cloak_breaks[k])
 		print("GHOST cloaks ended by: ", ghost)
-		print("SIM DONE over=", g.over, " winner=", g.winner, " abilities=", abilities, " heals=", heals, " vehement=", vehement, " burn_dmg=", Burn.total_damage, " enforcer=", enforcer, " clamps fired/latched=%d/%d" % [TreadClamp.fired, TreadClamp.latched], " relentless=", relentless, " mirage=", mirage, " lockdown=", lockdown, " scatter=", scatter, " paradox=", _paradox_report(), " titan=", _titan_report(), " mimic=", _mimic_report())
+		print("SIM DONE over=", g.over, " winner=", g.winner, " abilities=", abilities, " heals=", heals, " vehement=", vehement, " burn_dmg=", Burn.total_damage, " enforcer=", enforcer, " clamps fired/latched=%d/%d" % [TreadClamp.fired, TreadClamp.latched], " relentless=", relentless, " mirage=", mirage, " lockdown=", lockdown, " scatter=", scatter, " paradox=", _paradox_report(), " titan=", _titan_report(), " mimic=", _mimic_report(), " ram=", _ram_report())
 		get_tree().quit()
 
 
@@ -213,4 +213,22 @@ func _mimic_report() -> Dictionary:
 			out.healed += t.kit.mm_healed
 			for k in t.kit.mm_ends:
 				out.ends[k] = int(out.ends.get(k, 0)) + int(t.kit.mm_ends[k])
+	return out
+
+
+## Ram: boosts, Explosive contacts, their bonus damage, extensions, how boosts ended.
+func _ram_report() -> Dictionary:
+	var out := {"tanks": 0, "boosts": 0, "blasts": 0, "bonus_dmg": 0, "ends": {}, "bot_charges": 0}
+	for n in get_tree().get_nodes_in_group("tanks"):
+		var t := n as Tank
+		if t != null and t.kit != null and t.kit.id == "ram" and not (t is MirageHologram):
+			out.tanks += 1
+			out.boosts += t.kit.rm_uses
+			out.blasts += t.kit.rm_blasts
+			out.bonus_dmg += t.kit.rm_bonus_dmg
+			for k in t.kit.rm_ends:
+				out.ends[k] = int(out.ends.get(k, 0)) + int(t.kit.rm_ends[k])
+			for c in t.get_children():
+				if c is BotController:
+					out.bot_charges += (c as BotController).ram_charges
 	return out

@@ -270,7 +270,7 @@ func _ready() -> void:
 	for ch in lpic.get_children():
 		if ch is TextureRect and String(ch.name).begins_with("Pic_") and ch.texture != null:
 			lpics += 1
-	_check(lpics == 2, "lane B has the Demolisher and Paradox card art (%d)" % lpics)
+	_check(lpics == 3, "lane B has the Demolisher, Ram and Paradox card art (%d)" % lpics)
 	_check(states.get("strongarm") == "owned" and states.get("ghost") == "research" and states.get("mirage") == "shop" and states.get("vehement") == "locked", "states: owned / research / shop / locked")
 	var scroll := page.find_child("Line", true, false) as ScrollContainer
 	_check(scroll != null and scroll.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED and scroll.get_h_scroll_bar().max_value > scroll.size.x, "cards scroll sideways (%d px of cards)" % (scroll.get_h_scroll_bar().max_value if scroll else 0))

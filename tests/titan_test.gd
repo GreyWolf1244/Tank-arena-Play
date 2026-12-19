@@ -7,6 +7,9 @@ extends Node3D
 ##   - F: walls fold out (armour on after ~0.5 s, the physical blockers at full), 8 s, speed x0.4
 ##   - real shells into a deployed wall: absorbed (no hull damage, reported absorbed), a shell into
 ##     the rear hull still hurts; a missile bursting on a wall is soaked too
+##   - Daniel 2026-12-19: in Hold the Line the whole front and both sides (hull and turret) take
+##     nothing, splash from the front / side arc neither; the rear zones and rear-arc splash still
+##     hurt. Return Fire: every landed hit charges it (blocked included), ricochets give nothing
 ##   - allies within 14 m take 35% less, allies further off / enemies / the Titan itself don't
 ##   - Return Fire: 12% per absorbed 200 hit (scaled by damage), reload cut 60% x charge, capped
 ##     at 60%; holds 8 s after the walls fold in, then drains
@@ -226,6 +229,73 @@ func _run() -> void:
 	await _wait(0.1)
 	_check(T.hp == hp1 and k.tt_absorbed == before_abs + 1, "missile burst on the wall soaked (hp %d, absorbed %d)" % [T.hp, k.tt_absorbed])
 
+	# ---------------------------------------------------------------- front and sides invincible
+	k.tt_left = AbilityKit.HOLD_TIME
+	_check(k.titan_blocks(Vector3.INF, "hull_front") and k.titan_blocks(Vector3.INF, "hull_side") and k.titan_blocks(Vector3.INF, "hull_lower") \
+		and k.titan_blocks(Vector3.INF, "turret_front") and k.titan_blocks(Vector3.INF, "turret_side") and k.titan_blocks(Vector3.INF, "wall") \
+		and not k.titan_blocks(Vector3.INF, "hull_rear") and not k.titan_blocks(Vector3.INF, "turret_rear"),
+		"zones: front / side / lower hull and turret blocked, rear zones open")
+	var hp3 := T.hp
+	var shielded := [0]
+	var on_sh := func(info: Dictionary) -> void:
+		if info.target == T and info.get("shielded", false):
+			shielded[0] += 1
+	Events.shell_hit.connect(on_sh)
+	await _shoot(T.global_position - T.global_basis.z * 11.0 + Vector3(0, 1.5, 0), T.global_position + Vector3(0, 1.2, 0))
+	_check(T.hp == hp3 and shielded[0] >= 1, "a penetrating shell into the front: no damage, reported blocked (hp %d -> %d, %d)" % [hp3, T.hp, shielded[0]])
+	var tc := T.turret.global_position + Vector3(0, 0.9, 0)
+	await _shoot(tc + T.global_basis.x * 18.0 + Vector3(0, 9.0, 0), tc)
+	_check(T.hp == hp3, "a plunging shell into the turret side: no damage (hp %d)" % T.hp)
+	await _shoot(tc - T.global_basis.x * 18.0 + Vector3(0, 9.0, 0), tc)
+	_check(T.hp == hp3, "the other turret side: no damage (hp %d)" % T.hp)
+	T.apply_hit(300, E, T.global_position - T.global_basis.z * 5.0, "turret_side")
+	_check(T.hp == hp3, "apply_hit on turret_side: nothing")
+	T.apply_hit(300, E, T.global_position + T.global_basis.z * 5.0, "turret_rear")
+	_check(hp3 - T.hp == 300, "apply_hit on turret_rear: full damage (%d)" % (hp3 - T.hp))
+	var hp4 := T.hp
+	var mf := Missile.new()
+	mf.owner_tank = E
+	mf.damage = 300
+	mf.direct = true
+	mf.delay = 0.0
+	add_child(mf)
+	var front_at := T.global_position - T.global_basis.z * 5.2 + Vector3(0, 1.0, 0)
+	mf.global_position = front_at
+	mf._explode(front_at)
+	await _wait(0.1)
+	_check(T.hp == hp4, "missile burst in front: no splash damage (hp %d -> %d)" % [hp4, T.hp])
+	var mr := Missile.new()
+	mr.owner_tank = E
+	mr.damage = 300
+	mr.direct = true
+	mr.delay = 0.0
+	add_child(mr)
+	var rear_at := T.global_position + T.global_basis.z * 5.2 + Vector3(0, 1.0, 0)
+	mr.global_position = rear_at
+	mr._explode(rear_at)
+	await _wait(0.1)
+	_check(T.hp < hp4, "missile burst behind: splash still hurts (hp %d -> %d)" % [hp4, T.hp])
+	var mine_hp := T.hp
+	var side_at := T.global_position + T.global_basis.x * 4.0 + Vector3(0, 0.5, 0)
+	_check(AbilityKit.titan_splash_block(T, side_at, E, 200, "mine", "mine") and T.hp == mine_hp, "mine-style splash from the side: blocked")
+	Events.shell_hit.disconnect(on_sh)
+	# Return Fire: blocked hits charge, ricochets don't.
+	k.rf_charge = 0.0
+	Events.shell_hit.emit({"shooter": E, "target": T, "zone": "hull_front", "position": T.get_center(),
+		"result": ArmorMath.Result.NO_PENETRATION, "damage": 0, "nominal": 200, "effective": 0.0, "angle": 0.0, "overmatch": false,
+		"source": "", "overcharged": false, "electric": false, "fake": false, "pierce": false})
+	_check(absf(k.rf_charge - AbilityKit.RF_PER_HIT) < 0.001, "a blocked 200 hit on the hull: Return Fire +12%% (%.3f)" % k.rf_charge)
+	var rfr := k.rf_charge
+	Events.shell_hit.emit({"shooter": E, "target": T, "zone": "hull_side", "position": T.get_center(),
+		"result": ArmorMath.Result.RICOCHET, "damage": 0, "nominal": 200, "effective": 0.0, "angle": 0.0, "overmatch": false,
+		"source": "", "overcharged": false, "electric": false, "fake": false, "pierce": false})
+	_check(is_equal_approx(k.rf_charge, rfr), "a ricochet: no Return Fire (%.3f)" % k.rf_charge)
+	Events.shell_hit.emit({"shooter": E, "target": T, "zone": "hull_rear", "position": T.get_center(),
+		"result": ArmorMath.Result.PENETRATION, "damage": 200, "effective": 0.0, "angle": 0.0, "overmatch": false,
+		"source": "", "overcharged": false, "electric": false, "fake": false, "pierce": false})
+	_check(absf(k.rf_charge - rfr - AbilityKit.RF_PER_HIT) < 0.001, "a penetrating rear hit charges too (%.3f)" % k.rf_charge)
+	T.hp = T.data.max_hp
+
 	# ---------------------------------------------------------------- allies covered
 	k.tt_left = AbilityKit.HOLD_TIME
 	A.global_position = T.global_position + Vector3(8, 0, 6)
@@ -260,7 +330,7 @@ func _run() -> void:
 	T.intent.fire = false
 	_check(absf(T.reload_total - 3.0 * (1.0 - cut)) < 0.06, "reload after a shot %.2f s (3 s x %.2f)" % [T.reload_total, 1.0 - cut])
 	for i in 20:
-		k.absorb_hit(200, E)
+		k._rf_add(200)
 	_check(is_equal_approx(k.rf_charge, 1.0) and absf(T.reload_mult - 0.4) < 0.001, "capped: charge 100%%, reload -60%% (x%.2f)" % T.reload_mult)
 	await _wait(3.2)
 	T.reload_left = 0.0
@@ -311,7 +381,7 @@ func _run() -> void:
 	await _wait(0.1)
 	T.intent.ability = false
 	await _wait(1.0)
-	k.absorb_hit(200, E)
+	k._rf_add(200)
 	T.apply_hit(5000, E)
 	await _wait(0.1)
 	_check(not T.alive and k.tt_wall == 0.0 and k.rf_charge == 0.0 and not TitanModel.walls_solid(T) and AbilityKit.titans.is_empty(),

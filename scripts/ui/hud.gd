@@ -570,6 +570,23 @@ func _draw_own_status(origin: Vector2, size: Vector2) -> void:
 		else:
 			_text(Vector2(origin.x, y - 8), "NEXT ADAPT: %s   %.1f s" % [cls.to_upper(), kmm.mm_dur], 15, Color(mc, 0.85))
 		y -= 34.0
+	if tank.kit != null and tank.kit.id == "ram" and tank.kit.ram_boosting():
+		# Coming through: the boost bar (extensions included) and the two "+2s" pips.
+		var kr := tank.kit
+		var amber := Color(1.0, 0.68, 0.14)
+		var rR := Rect2(Vector2(origin.x, y), Vector2(250, 10))
+		_canvas.draw_rect(rR.grow(4.0), Color(0.04, 0.02, 0.0, 0.6))
+		_canvas.draw_rect(rR, Color(1, 1, 1, 0.1))
+		_canvas.draw_rect(Rect2(rR.position, Vector2(rR.size.x * clampf(kr.rm_left / maxf(kr.rm_total, 0.1), 0.0, 1.0), rR.size.y)), amber)
+		for i in AbilityKit.RAM_MAX_EXT:
+			var pr := Rect2(Vector2(origin.x + 262 + i * 30, y - 3), Vector2(24, 16))
+			var got := i < kr.rm_ext
+			_canvas.draw_rect(pr, Color(amber, 0.9) if got else Color(1, 1, 1, 0.12))
+			_canvas.draw_rect(pr, Color(amber, 0.9), false, 1.5)
+			_text_centered(pr.position + Vector2(12, 12), "+2s", 10, Color(0.1, 0.05, 0.0) if got else Color(1, 1, 1, 0.6))
+		_text(Vector2(origin.x, y - 8), "COMING THROUGH  %.1f s   SPEED x%.1f   +2s %d/%d" % [kr.rm_left, AbilityKit.RAM_SPEED, kr.rm_ext, AbilityKit.RAM_MAX_EXT], 15, amber)
+		_text_centered(size * 0.5 + Vector2(0, 150), "COMING THROUGH", 26, Color(amber, 0.8 + 0.15 * sin(now * 7.0)))
+		y -= 34.0
 	if tank.alive and AbilityKit.titan_damage_mult(tank) < 1.0:
 		_text(Vector2(origin.x, y), "COVERED BY HOLD THE LINE  -35% DAMAGE TAKEN", 15, TITAN_UI)
 		y -= 26.0

@@ -60,6 +60,16 @@ var kit: AbilityKit
 
 # Ability modifiers (set every frame by the AbilityKit).
 var speed_mult := 1.0
+## Extra acceleration on top of speed_mult's (Ram's Coming through: x2.2 in all), and grip:
+## above 1 the hull loses less of its turn rate at speed (top speed counts as forward_speed x
+## traction for the turn falloff).
+var accel_mult := 1.0
+var traction := 1.0
+## Knockback (Ram's Explosive contact): a shove added on top of the tracks' own velocity that
+## dies away (KNOCK_DECAY a second); knock_up lifts the hull once.
+var knock_vel := Vector3.ZERO
+var knock_up := 0.0
+const KNOCK_DECAY := 3.2
 var _engine: AudioStreamPlayer3D
 var _engine_rev := 0.0
 var dispersion_mult := 1.0
@@ -211,6 +221,8 @@ func _physics_process(delta: float) -> void:
 		_tick_status(delta)
 		if net_mode == NetMode.REMOTE:
 			_net_follow(delta)
+			if data.model == "ram":
+				_check_ram_remote()
 		else:
 			_drive(delta)
 		if stunned_left <= 0.0:
@@ -287,6 +299,7 @@ func _drive(delta: float) -> void:
 		velocity.x = f.x * current_speed
 		velocity.z = f.z * current_speed
 		_apply_gravity(delta)
+		_apply_knock(delta)
 		move_and_slide()
 		_tilt_to_ground(delta)
 		return
@@ -295,7 +308,7 @@ func _drive(delta: float) -> void:
 		target = intent.throttle * data.forward_speed * speed_mult
 	elif intent.throttle < 0.0:
 		target = intent.throttle * data.reverse_speed * speed_mult
-	var rate := data.acceleration * maxf(speed_mult, 1.0)
+	var rate := data.acceleration * maxf(speed_mult, 1.0) * accel_mult
 	if is_zero_approx(target):
 		rate *= 1.4 # coasting to a stop
 	elif signf(target) != signf(current_speed) and not is_zero_approx(current_speed):
@@ -303,13 +316,14 @@ func _drive(delta: float) -> void:
 	current_speed = move_toward(current_speed, target, rate * delta)
 
 	# Turning slows a little at top speed so heavy tanks feel heavy.
-	var turn_scale := 1.0 - 0.3 * absf(current_speed) / maxf(data.forward_speed, 0.01)
+	var turn_scale := 1.0 - 0.3 * minf(absf(current_speed) / maxf(data.forward_speed * maxf(traction, 1.0), 0.01), 1.0)
 	_yaw -= intent.steer * deg_to_rad(data.hull_turn_rate) * turn_scale * delta
 
 	var fwd := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
 	velocity.x = fwd.x * current_speed
 	velocity.z = fwd.z * current_speed
 	_apply_gravity(delta)
+	_apply_knock(delta)
 	move_and_slide()
 	_tilt_to_ground(delta)
 
@@ -319,6 +333,28 @@ func _drive(delta: float) -> void:
 		var real := get_real_velocity().dot(fwd)
 		if absf(real) < absf(current_speed):
 			current_speed = lerpf(current_speed, real, 0.5)
+
+
+## Knockback: the shove rides on top of the tracks and fades; the lift is used once.
+func _apply_knock(delta: float) -> void:
+	if knock_up > 0.0:
+		velocity.y = knock_up
+		knock_up = 0.0
+	if knock_vel.length_squared() < 0.01:
+		knock_vel = Vector3.ZERO
+		return
+	velocity.x += knock_vel.x
+	velocity.z += knock_vel.z
+	knock_vel = knock_vel * exp(-KNOCK_DECAY * delta)
+
+
+## Shove this tank (Ram's Explosive contact). Online, a player's own tank is driven on their
+## screen, so the host forwards the shove to them (Net.knock).
+func knock(v: Vector3) -> void:
+	knock_vel += Vector3(v.x, 0.0, v.z)
+	knock_up = maxf(knock_up, v.y)
+	if net_mode == NetMode.REMOTE and Net.is_host():
+		Net.knock(self, v)
 
 
 ## Ramming (Daniel, 2026-12-17): driving into an enemy tank hurts it, by how fast this tank was
@@ -363,13 +399,21 @@ func _check_ram(vel: Vector3) -> void:
 		if now - float(_ram_last.get(key, -99.0)) < RAM_COOLDOWN:
 			continue
 		_ram_last[key] = now
-		var dmg := mini(int(RAM_K * closing * closing * sqrt(hull_volume() / other.hull_volume())), RAM_MAX)
-		if dmg <= 0:
-			continue
+		_ram_hit(other, col.get_position(), closing)
+
+
+## A ram that counted (closing fast enough, cooldown clear): the damage, its flash and sound,
+## then the rammer's kit (Ram's Explosive contact). A Ram in Coming through takes no ram damage.
+func _ram_hit(other: Tank, at: Vector3, closing: float) -> void:
+	var dmg := mini(int(RAM_K * closing * closing * sqrt(hull_volume() / other.hull_volume())), RAM_MAX)
+	if other.kit != null and other.kit.ram_boosting():
+		dmg = 0 # Coming through: the Ram shrugs off being rammed
+	if dmg > 0 and AbilityKit.titan_splash_block(other, global_position, self, dmg, "ram", "ram"):
+		dmg = 0 # a Titan in Hold the Line rammed from the front or a side
+	if dmg > 0:
 		var before := other.hp
 		other.apply_hit(dmg, self)
 		ram_total += before - other.hp
-		var at := col.get_position()
 		Effects.flash(get_parent(), at, Color(1.0, 0.75, 0.4), 2.0 + dmg / 150.0, 0.25)
 		Sfx.play_at(get_parent(), Sfx.HIT_BLOCKED[randi() % 2], at, 4.0, 0.7, 20.0, 220.0)
 		Events.explosion.emit(at, clampf(dmg / 600.0, 0.1, 0.6))
@@ -378,6 +422,43 @@ func _check_ram(vel: Vector3) -> void:
 			"result": ArmorMath.Result.PENETRATION, "damage": before - other.hp, "effective": 0.0, "angle": 0.0,
 			"overmatch": false, "source": "ram",
 		})
+	if kit != null:
+		kit.on_ram(other, at, closing)
+
+
+## Host: a Ram driven by an online player is posed from their snapshots (no move_and_slide, so
+## no slide collisions). It rams by contact instead: an enemy hull touching its front half
+## while it closes on it fast enough.
+func _check_ram_remote() -> void:
+	if not alive or not Net.is_host():
+		return
+	var fwd := -global_basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	for n in get_tree().get_nodes_in_group("tanks"):
+		var other := n as Tank
+		if other == null or other == self or not other.alive or other.team == team or other is MirageHologram:
+			continue
+		var to := other.global_position - global_position
+		to.y = 0.0
+		var reach := data.hull_size.z * 0.5 + maxf(other.data.hull_size.x, other.data.hull_size.z) * 0.5 + 0.4
+		if to.length() > reach or to.length() < 0.01:
+			continue
+		var dir := to.normalized()
+		if dir.dot(fwd) < 0.55:
+			continue # only the prow rams
+		var lateral := absf(to.dot(fwd.cross(Vector3.UP)))
+		if lateral > data.hull_size.x * 0.5 + other.data.hull_size.x * 0.5:
+			continue
+		var closing := (velocity - other.velocity).dot(dir)
+		if closing < RAM_MIN_SPEED:
+			continue
+		var now := Time.get_ticks_msec() / 1000.0
+		var key := other.get_instance_id()
+		if now - float(_ram_last.get(key, -99.0)) < RAM_COOLDOWN:
+			continue
+		_ram_last[key] = now
+		_ram_hit(other, global_position + dir * (data.hull_size.z * 0.5) + Vector3(0, 0.9, 0), closing)
 
 
 ## Lean the hull with ramps and slopes; yaw stays under the driver's control.
@@ -789,8 +870,12 @@ func _stop_shock_fx() -> void:
 
 # ---------------------------------------------------------------- damage, death, respawn
 
-func apply_hit(damage: int, attacker: Node) -> void:
+## `from` (where the hit came from) and `zone` let a Titan's Hold the Line refuse hits on its
+## front and sides (AbilityKit.titan_blocks); callers that don't know them leave them out.
+func apply_hit(damage: int, attacker: Node, from := Vector3.INF, zone := "") -> void:
 	if not alive or invulnerable:
+		return
+	if kit != null and (from != Vector3.INF or zone != "") and kit.titan_blocks(from, zone):
 		return
 	damage = scaled_damage(damage)
 	var before := hp
@@ -1181,6 +1266,8 @@ func _build() -> void:
 				mats = TitanModel.build(self, visual, tvis, gvis)
 			"mimic":
 				mats = MimicModel.build(self, visual, tvis, gvis)
+			"ram":
+				mats = RamModel.build(self, visual, tvis, gvis)
 		_body_mat = mats.body
 		_trim_mat = mats.trim
 		_accent_mat = mats.accent

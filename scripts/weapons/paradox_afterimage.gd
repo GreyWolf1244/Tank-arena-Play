@@ -112,7 +112,7 @@ func _physics_process(delta: float) -> void:
 
 
 ## Absorbs every hit (no HP pool); the plate drops so the hits read.
-func apply_hit(damage: int, _attacker: Node) -> void:
+func apply_hit(damage: int, _attacker: Node, _from := Vector3.INF, _zone := "") -> void:
 	if not alive or gone:
 		return
 	if net_mode == NetMode.PUPPET:
@@ -150,6 +150,8 @@ func _blast() -> void:
 			continue
 		var dmg := damage_at(StickyMine.distance_to_tank(t, at))
 		if dmg <= 0:
+			continue
+		if AbilityKit.titan_splash_block(t, at, credit if credit != null else self, dmg, "blast", "residue"):
 			continue
 		blast_hits.append([t, dmg])
 		t.apply_hit(dmg, credit if credit != null else self)

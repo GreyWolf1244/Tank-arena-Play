@@ -97,6 +97,9 @@ func _ready() -> void:
 			_angle_offset = deg_to_rad(25.0) # angle the hull to bounce shots
 		"brawler":
 			_preferred_range = 18.0
+		"heavy/ramming":
+			_preferred_range = 24.0 # Ram: close in, the Power Play does the rest (Hark's pick)
+			_angle_offset = deg_to_rad(15.0)
 		"light":
 			_preferred_range = 38.0
 		"flanker":
@@ -176,6 +179,79 @@ func _physics_process(delta: float) -> void:
 		_lockdown_tick(delta)
 	if tank.kit != null and tank.kit.id == "paradox":
 		_paradox_tick(delta)
+
+
+const RAM_BOT_RANGE := 60.0 ## Ram: boost at an enemy this close...
+const RAM_BOT_CONE := 0.6 ## ...within this many radians of the hull's nose
+var _ram_target: Tank ## Ram: who the boost is aimed at (untyped checks: it may be freed)
+var ram_charges := 0 ## Ram: boosts this bot started (bot_sim stats)
+
+
+## Ram: the nearest live, visible enemy within `rng` m and `cone` rad of the nose, in clear view.
+func _ram_pick(rng: float, cone: float) -> Tank:
+	var best: Tank = null
+	var bd := rng
+	var eye := tank.get_sight_position()
+	for n in get_tree().get_nodes_in_group("tanks"):
+		var t := n as Tank
+		if t == null or t == tank or not t.alive or t.team == tank.team or t.is_hidden_from(tank.team):
+			continue
+		var d := tank.global_position.distance_to(t.global_position)
+		if d > bd or absf(_angle_to(t.global_position)) > cone:
+			continue
+		if not _has_los(eye, t.get_center()) or not _lane_clear(t):
+			continue
+		best = t
+		bd = d
+	return best
+
+
+## Ram: a hull-wide driving lane to `t` with no wall or cover in it (two low rays from the
+## hull's edges; tanks don't count).
+func _lane_clear(t: Tank) -> bool:
+	var ss := tank.get_world_3d().direct_space_state
+	var right := tank.global_basis.x
+	right.y = 0.0
+	right = right.normalized() * (tank.data.hull_size.x * 0.45)
+	for sd: float in [-1.0, 0.0, 1.0]:
+		for h: float in [0.4, 1.0]:
+			var a := tank.global_position + right * sd + Vector3(0, h, 0)
+			var b := t.global_position + right * sd + Vector3(0, h, 0)
+			var q := PhysicsRayQueryParameters3D.create(a, b, Tank.LAYER_WORLD)
+			if not ss.intersect_ray(q).is_empty():
+				return false
+	return true
+
+
+var _ram_stuck := 0.0
+var _ram_cd := 0.0 ## Ram: no new boost target for a moment after dropping one
+
+
+## Ram during Coming through: full throttle at the target (or whoever else is close ahead),
+## steering into it. Never parks: with nobody to hit it keeps its normal plan, at boost speed.
+func _ram_run(_delta: float) -> bool:
+	if tank.kit == null or tank.kit.id != "ram" or not tank.kit.ram_boosting():
+		_ram_target = null
+		return false
+	_ram_cd = maxf(_ram_cd - _delta, 0.0)
+	var t = _ram_target
+	if (t == null or not is_instance_valid(t) or not t.alive) and _ram_cd <= 0.0:
+		_ram_target = _ram_pick(80.0, 1.2)
+		t = _ram_target
+	if t == null:
+		return false
+	# Blocked (the lane closed, or wedged on something): drop it and drive the normal plan.
+	_ram_stuck = _ram_stuck + _delta if absf(tank.current_speed) < 3.0 else 0.0
+	if _ram_stuck > 0.5 or not _lane_clear(t):
+		_ram_target = null
+		_ram_stuck = 0.0
+		_ram_cd = 1.5
+		return false
+	var it := tank.intent
+	var ang := _angle_to(t.global_position)
+	it.steer = clampf(-ang / 0.35, -1.0, 1.0)
+	it.throttle = 1.0 if absf(ang) < 1.2 else 0.5
+	return true
 
 
 var _rw_press_cd := 0.0
@@ -434,6 +510,8 @@ func _move(delta: float) -> void:
 		it.steer = _reverse_steer
 		if _reverse_t <= 0.0:
 			_repath = 0.0
+		return
+	if _ram_run(delta):
 		return
 	if _heal_run(delta):
 		return
@@ -783,6 +861,15 @@ func _want_ability() -> bool:
 			if tank.kit._clock - tank.kit.hit_taken_t < 3.0 and hp_frac < 0.7:
 				return true
 			return hp_frac < 0.35 and (target != null or tank.kit._clock - tank.kit.hit_taken_t < 6.0)
+		"ram":
+			# Coming through (Hark's pick): an enemy within RAM_BOT_RANGE, roughly ahead of the
+			# hull and in clear view: boost and drive into it (_ram_run).
+			var rt := _ram_pick(RAM_BOT_RANGE, RAM_BOT_CONE)
+			if rt != null:
+				_ram_target = rt
+				ram_charges += 1
+				return true
+			return false
 		"titan":
 			# Hold the Line (Hark's pick): fold the walls out when taking fire in a fight, or with
 			# an enemy in view within 120 m. It still drives (at 40%), so no parking.

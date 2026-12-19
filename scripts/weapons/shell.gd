@@ -152,6 +152,7 @@ func _handle_hit(hit: Dictionary) -> void:
 		"shooter": shooter, "target": null, "zone": "", "position": pos,
 		"result": -1, "damage": 0, "effective": 0.0, "angle": 0.0, "overmatch": false,
 		"source": source, "overcharged": false, "electric": electric, "fake": fake, "pierce": pierce,
+		"nominal": damage,
 	}
 	if zone != null and zone.tank != null and zone.tank.alive and zone.tank.team == shooter.team:
 		# No friendly fire: the shell passes through teammates.
@@ -218,6 +219,15 @@ func _handle_hit(hit: Dictionary) -> void:
 	info.angle = ev.angle
 	info.overmatch = ev.overmatch
 
+	if ev.result == ArmorMath.Result.PENETRATION and zone.tank.kit != null \
+			and zone.tank.kit.titan_blocks(pos - dir * 10.0, zone.zone_name):
+		# A Titan in Hold the Line: its front and sides can't be hurt. Reported as blocked.
+		info.result = ArmorMath.Result.NO_PENETRATION
+		info.shielded = true
+		Effects.flash(get_parent(), pos, Color(0.45, 0.95, 1.0), 1.8, 0.2)
+		Events.shell_hit.emit(info)
+		queue_free()
+		return
 	if explosive and ev.result == ArmorMath.Result.RICOCHET and not ghost:
 		# Explosive ammo: no bounce, a small blast right here.
 		info.exploded = true
@@ -311,6 +321,8 @@ func explode_at(at: Vector3) -> void:
 		var dd := StickyMine.distance_to_tank(t, at)
 		var dmg := explo_damage_at(dd)
 		if dmg <= 0:
+			continue
+		if AbilityKit.titan_splash_block(t, at, shooter, dmg, "blast", "explosive"):
 			continue
 		t.apply_hit(dmg, shooter)
 		Events.shell_hit.emit({

@@ -36,8 +36,8 @@ const TREE := {
 	"ghost": ["enforcer", "ripoff"],
 	"mirage": ["ripoff", "relentless_tank"],
 	"duo": ["lockdown", "relentless_tank"],
-	"vehement": [], "demolisher": ["paradox"], "lockdown": [], "relentless_tank": [], "enforcer": [], "ripoff": [],
-	"scatter": ["titan"], "paradox": [], "titan": ["mimic"], "mimic": [],
+	"vehement": [], "demolisher": ["ram"], "lockdown": [], "relentless_tank": [], "enforcer": [], "ripoff": [],
+	"scatter": ["titan"], "paradox": [], "titan": ["mimic"], "mimic": [], "ram": ["paradox"],
 }
 ## Extra tanks that must be owned before a tank can be offered (Daniel's example: Vehement).
 const REQUIRES := {"vehement": ["hamr-9", "commander"]}
@@ -56,7 +56,9 @@ const REQUIRES := {"vehement": ["hamr-9", "commander"]}
 ## lane B on the split card (LANE_B_MORE). It is not a tree tank (tree_keys) and not offered with
 ## the split.
 const BRANCH := ["scatter", "demolisher"]
-const LANE_B_MORE := ["paradox"]
+## Hark's pick (2026-12-19): the Ram sits between the Demolisher and Paradox in lane B (TREE
+## "demolisher" -> "ram" -> "paradox"); Paradox stays the Mythic finale.
+const LANE_B_MORE := ["ram", "paradox"]
 ## Hark's pick (2026-12-18): the Titan sits behind Scatter in lane A, the way Paradox sits behind
 ## the Demolisher in lane B: offered once Scatter is owned (TREE "scatter" -> "titan"), second in
 ## lane A on the split card, not a tree tank and not offered with the split.
@@ -96,7 +98,8 @@ const BLURB := {
 	"enforcer": "Medium. Tread clamp and electric shells that stun.",
 	"ripoff": "Minigun light. Steers a 1000-damage missile.",
 	"scatter": "Shotgun suppressor. Five pellets a shot, four diving rockets.",
-	"titan": "Superheavy. Folds out walls that soak hits and shield allies; absorbed hits speed up its reload.",
+	"titan": "Superheavy. Folds out walls: front and sides untouchable, allies shielded; every hit taken speeds up its reload.",
+	"ram": "Ramming heavy. Thrusters for a burst of speed; boosted rams explode for extra damage.",
 	"mimic": "Adaptive assault. Copies the class of the last tank that hit it; each use lasts longer.",
 	"demolisher": "Assault. Rides a missile swarm down from a bomber; shells set targets ablaze.",
 	"paradox": "Mythic medium. Rewinds to a timestamp and leaves an exploding afterimage.",

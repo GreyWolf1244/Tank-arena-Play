@@ -152,6 +152,8 @@ func _explode() -> void:
 			var d := t.get_center().distance_to(c)
 			if d < BLAST_RADIUS:
 				var dmg := int(BLAST_DAMAGE * (1.0 - 0.6 * d / BLAST_RADIUS))
+				if AbilityKit.titan_splash_block(t, c, owner_tank, dmg, "drone", "drone"):
+					continue
 				t.apply_hit(dmg, owner_tank)
 				Events.shell_hit.emit({
 					"shooter": owner_tank, "target": t, "zone": "drone", "position": t.get_center(),

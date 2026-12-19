@@ -127,7 +127,7 @@ func _run() -> void:
 	for p in GameConfig.TANKS:
 		var o: TankData = load(p)
 		classes[o.key()] = o.role_class
-	_check(classes.size() == 18 and classes.values().all(func(c) -> bool: return c in AbilityKit.ADAPT_CLASSES)
+	_check(classes.size() == 19 and classes.values().all(func(c) -> bool: return c in AbilityKit.ADAPT_CLASSES)
 		and classes["wasp"] == "light" and classes["titan"] == "heavy" and classes["pulse"] == "support" and classes["hamr-9"] == "assault"
 		and classes["strongarm"] == "medium", "every tank has a class: %s" % [classes])
 	_check(ResourceLoader.exists("res://textures/loading/mimic.jpg") and ResourceLoader.exists("res://textures/cards/mimic.png") \
