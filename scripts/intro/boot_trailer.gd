@@ -52,11 +52,11 @@ const SLATS := 10
 const LOGO_SIZE := Vector2(2.3, 0.72)
 
 ## Ramp used by the jump cuts (same spot the end-of-match ramp uses).
-const LIP := Vector3(6, 0, 88)
+var LIP := Vector3(6, 0, 88) ## Arena.spot("boot_lip")
 const RAMP_W := 32.0
 const RAMP_L := 10.0
 const RAMP_H := 3.5
-const LIP2 := Vector3(-6, 0, -88) ## mirror ramp on the red side for the head-on crest
+var LIP2 := Vector3(-6, 0, -88) ## mirror ramp on the red side for the head-on crest
 const G := 14.0
 
 var can_skip := false
@@ -107,12 +107,14 @@ func _ready() -> void:
 	_rng.seed = 77
 	_theta = atan2(RAMP_H, RAMP_L)
 	can_skip = IntroCinematic.times_seen_key("boot") >= 1 or OS.get_environment("BOOT_SKIPPABLE") == "1"
-	arena = Arena.new()
+	arena = GameConfig.make_arena() # map #1 is the trailer's set
 	arena.name = "Arena"
 	add_child(arena)
 	for c in arena.get_children():
 		if c is DirectionalLight3D:
 			_arena_sun = c
+	LIP = Arena.spot("boot_lip", LIP)
+	LIP2 = Arena.spot("boot_lip2", LIP2)
 	arena._ramp(LIP, Vector3(0, 0, 1), RAMP_W, RAMP_L, RAMP_H, Arena.BLUE)
 	arena._ramp(LIP2, Vector3(0, 0, -1), RAMP_W, RAMP_L, RAMP_H, Arena.RED)
 	_build_garage()

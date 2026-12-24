@@ -234,17 +234,17 @@ def _hull(pts):
     return lo[:-1] + up[:-1]
 
 
-def ground_shadows(col, n):
+def ground_shadows(col, n, casters=None, names=("ground.jpg", "ground_top.jpg")):
     """Bakes the sun's static shadows and soft contact shading into the floor, using the
     collider dump from tests/dump_casters.tscn (tools/shadow_casters.json). Writes
     ground.jpg (the field) and ground_top.jpg (tops of decks and platforms, which show the
     same markings but only the shadows of things standing on them)."""
     import json
     from PIL import ImageDraw, ImageFilter
-    path = os.path.join(os.path.dirname(__file__), "shadow_casters.json")
+    path = casters or os.path.join(os.path.dirname(__file__), "shadow_casters.json")
     if not os.path.exists(path):
-        save(col, "ground.jpg", 90)
-        save(col, "ground_top.jpg", 90)
+        save(col, names[0], 90)
+        save(col, names[1], 90)
         return
     data = json.load(open(path))
     sun = data["sun"]
@@ -286,8 +286,8 @@ def ground_shadows(col, n):
     tp = np.asarray(tops.filter(ImageFilter.GaussianBlur(1.6)), dtype=float) / 255.0
     field = col * (1 - 0.48 * sh)[..., None] * (1 - 0.28 * aom)[..., None]
     top = col * (1 - 0.48 * tp)[..., None]
-    save(field, "ground.jpg", 90)
-    save(top, "ground_top.jpg", 90)
+    save(field, names[0], 90)
+    save(top, names[1], 90)
 
 
 def star_png(n=256):
@@ -412,7 +412,62 @@ def crowd(team, name, seed):
     save(img, name)
 
 
+def ground_for_map(map_id, n=2048):
+    """Floor for any map other than the stadium: concrete slabs, a team-coloured edge line,
+    the centre star pad at the zone, hazard pads at every ramp foot, then the baked shadows.
+    Reads tools/maps/<id>_casters.json (tests/dump_casters.tscn with MAP=<id>) and writes
+    textures/maps/<id>/ground.jpg + ground_top.jpg. Paint more in a copy of this function
+    when a map wants its own markings."""
+    import json
+    global HALF
+    casters = os.path.join(os.path.dirname(__file__), "maps", map_id + "_casters.json")
+    data = json.load(open(casters))
+    HALF = float(data.get("size", 340.0)) * 0.5
+    zx, zz, zr = data.get("zone", [0.0, 0.0, ZONE_R])
+    os.makedirs(os.path.join(OUT, "maps", map_id), exist_ok=True)
+    m_per_px = HALF * 2 / n
+    ys, xs = np.mgrid[0:n, 0:n]
+    X = -HALF + (xs + 0.5) * m_per_px
+    Z = -HALF + (ys + 0.5) * m_per_px
+    fx = (X / SLAB) % 1.0
+    fz = (Z / SLAB) % 1.0
+    e = np.minimum(np.minimum(fx, 1 - fx), np.minimum(fz, 1 - fz)) * SLAB
+    seam = 1 - np.clip((e - 0.04) / 0.08, 0, 1)
+    slab_h = (np.sin(np.floor(X / SLAB) * 12.9898 + np.floor(Z / SLAB) * 78.233) * 43758.5453) % 1.0
+    stain = value_noise((n, n), 12, 1) * 0.6 + value_noise((n, n), 56, 2) * 0.4
+    shade = (0.9 + 0.12 * slab_h) * (0.78 + 0.3 * stain) * (1 - seam * 0.3)
+    col = CONCRETE[None, None, :] * shade[..., None]
+    team = np.where((Z > 0)[..., None], BLUE, RED)
+
+    def layer(mask, color):
+        nonlocal col
+        m = np.clip(mask, 0, 1)[..., None]
+        col = col * (1 - m) + (team if color is None else color) * m
+
+    edge = HALF - np.maximum(np.abs(X), np.abs(Z))
+    layer(band(edge - 2.6, 0.3, m_per_px), None)
+    for r in data.get("ramps", []):
+        tx, tz, dx, dz = r["top"][0], r["top"][2], r["down"][0], r["down"][2]
+        fxp, fzp = tx + dx * r["length"], tz + dz * r["length"]
+        along = (X - fxp) * dx + (Z - fzp) * dz
+        across = np.abs((X - fxp) * -dz + (Z - fzp) * dx)
+        pad = ((along > 0.2) & (along < 2.6) & (across < r["width"] * 0.5)).astype(float)
+        stripe = (((X + Z) / 0.9) % 1.0) < 0.5
+        layer(pad * stripe, YELLOW)
+        layer(pad * (1 - stripe), DARK)
+    rr = np.hypot(X - zx, Z - zz)
+    layer((1 - np.clip((rr - zr) / 0.05, 0, 1)) * 0.92, None)
+    layer(np.clip(band(rr - zr - 0.5, 0.4, m_per_px), 0, 1), WHITE)
+    layer(1 - np.clip((sd_star5(X - zx, -(Z - zz), zr * 0.64, 0.45) + 0.05) / 0.1, 0, 1), WHITE)
+    ground_shadows(col, n, casters, ("maps/%s/ground.jpg" % map_id, "maps/%s/ground_top.jpg" % map_id))
+
+
 if __name__ == "__main__":
+    import sys
+    if len(sys.argv) > 2 and sys.argv[1] == "--map":
+        # python3 tools/gen_textures.py --map <id>: one map's floor only (stadium = ground()).
+        ground() if sys.argv[2] == "stadium" else ground_for_map(sys.argv[2])
+        sys.exit(0)
     ground()
     concrete()
     container()

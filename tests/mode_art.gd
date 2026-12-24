@@ -59,7 +59,7 @@ func _stage(id: String) -> void:
 	f = 0
 	match id:
 		"zone":
-			var y := Arena.DECK_TOP + 0.2
+			var y := StadiumMap.DECK_TOP + 0.2
 			_tank("strongarm", 0, Vector3(-4, y, 3), 0.5)
 			_tank("commander", 0, Vector3(5, y, 6), -0.3)
 			_tank("vehement", 1, Vector3(3, y, -6), PI + 0.4)

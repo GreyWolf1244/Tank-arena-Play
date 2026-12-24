@@ -278,6 +278,48 @@ audio/SOURCES.md            every sound's source and license
 - Intro, team intro and end cinematic paths were re-laid for the new size (camera flies its own path, no bank/tilt). Shadows re-baked into `tools/shadow_casters.json`.
 - Tests: `tests/map_test.tscn` (every ramp and skyway driven end to end, 40 random tanks stay in the world), `tests/map_shots.tscn` (overview/topdown/tunnel stills, needs a display), `tests/map_perf.tscn`.
 
+## Maps (2026-12-24)
+
+The game supports several maps. `GameConfig.MAPS` (scripts/game/game_config.gd) is the registry:
+one entry per map, `{id, name, script, casters?}`. `GameConfig.make_arena(id)` builds one.
+`scripts/world/arena.gd` (class `Arena`) is the base: the stadium shell around a square field of
+`field_size` (walls, stands, roof, floodlights, scoreboard, skyline), the building helpers
+(`_platform`, `_ramp`, `_slab`, `_cover`, `_rail`, `_pillar`, `_planter`, `_barrels`, `_tw` ...),
+the bot nav mesh, `find_path` / `is_walkable`. A map is a subclass in `scripts/world/maps/`.
+
+- Map #1: **Tank Arena** (id `stadium`, `scripts/world/maps/stadium_map.gd`): the 340 m field,
+  skyways and tunnels, team decks, hangars, and the raised centre hub with the star / zone on top.
+- Offline matches (the menu's PLAY) go through the maps in registry order; the next index is
+  saved in `user://progress.cfg` `[maps] next`, so it carries on across sessions.
+- Online: the host picks a random map (`GameConfig.random_map()`), sends it in the `st` message
+  with the plan (`Net.map`), every client builds that map, and the host's `begin` names it again
+  (a mismatch is logged; net_test checks the client built the host's map id).
+- Tests build map #1, or `MAP=<id>` picks one (main.tscn, smoke_test, map_test, ramp_test, bot_sim, map_shots, dump_casters).
+- The loading screen and the match intro show the map's name.
+
+### Adding a map
+
+1. Copy `scripts/world/maps/stadium_map.gd` (or start empty) to `scripts/world/maps/<id>_map.gd`:
+   `class_name <Name>Map extends Arena`. In `_init()` set `map_id`, `display_name`, `field_size`,
+   `zone_center`, `zone_radius`, `zone_height` (the zone floor's height if it is raised), `home_z`.
+2. `layout_steps()` returns `[[callable, "LOADING LABEL"], ...]`: your cover, decks, ramps. Build
+   with the base helpers; every `_ramp` lands in `ramps` (keep 8 m clear at feet and crests,
+   ramps about 15 degrees: `_ramp_len(h)`). Solid things must use colliders on `Tank.LAYER_WORLD`.
+3. Override what the defaults don't cover: `get_spawn(team, slot)` (default: a line of five at
+   z = +-home_z facing the centre), `hotspots()` (high ground / tunnels bots route through),
+   `lanes()` (bot lanes in blue frame: left / centre / right with an x each, optional tunnel
+   `via` routes), `tunnels()` (tunnel interiors bots may hold as cover), `camera_spots()` (set
+   points for the cinematics: `intro_k`, `intro_battle`, `team_gate_z`, `team_ramp`
+   `[x, top z, h, length]`, `end_lip`, `boot_lip`, `boot_lip2`; a missing key uses the stadium's).
+4. Add one line to `GameConfig.MAPS`: `{"id": "<id>", "name": "<Display Name>", "script": "res://scripts/world/maps/<id>_map.gd"}`.
+5. Bake its floor: `MAP=<id> godot --headless --path . res://tests/dump_casters.tscn` (writes
+   `tools/maps/<id>_casters.json`), then `python3 tools/gen_textures.py --map <id>` (writes
+   `textures/maps/<id>/ground.jpg` + `ground_top.jpg`; the arena picks them up by itself).
+   Re-run both after any layout change.
+6. Check it: `MAP=<id>` with map_test (spawns, ramp clearances, zone + hotspot reachability,
+   nothing falls out), ramp_test, smoke_test, bot_sim (TDM + zone: parked = 0, FIGHTS spread),
+   and map_shots for stills. Look at the intro / team intro / end cinematic once on it.
+
 ## Running locally
 Open the folder in Godot 4.7 and press Play. Headless armor test:
 `godot --headless --path . res://tests/smoke_test.tscn`

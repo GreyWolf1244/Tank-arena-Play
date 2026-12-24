@@ -17,7 +17,7 @@ extends Node3D
 
 signal finished
 
-const LIP := Vector3(6, 0, 88) ## top edge of the ramp; tanks fly off toward -Z
+var LIP := Vector3(6, 0, 88) ## Arena.spot("end_lip") ## top edge of the ramp; tanks fly off toward -Z
 const RAMP_W := 32.0
 const RAMP_L := 10.0
 const RAMP_H := 3.5
@@ -30,8 +30,8 @@ const BANNER_BACK := 24.0 ## banner distance behind the team, away from the came
 const BANNER_W := 38.0
 const RESUME_AFTER := 1.6 ## seconds of freeze before the MVP carries on
 const YAW_END := -0.7 ## how far the MVP turns while skidding (radians; turns to show its side)
-const CAM_START := Vector3(-14.0, 2.6, 52.0) ## off to the side so the ramp curb shows, over the crates at (-8, 70)
-const CAM_NEAR := Vector3(-5.0, 2.2, 52.0) ## where it drifts to as the MVP comes down
+var CAM_START := LIP + Vector3(-20.0, 2.6, -36.0) ## (-14, 2.6, 52) on the stadium ## off to the side so the ramp curb shows, over the crates at (-8, 70)
+var CAM_NEAR := LIP + Vector3(-11.0, 2.2, -36.0) ## where it drifts to as the MVP comes down
 const CRED_DELAY := 0.9 ## s after the MVP banner starts before the credits panel slides in
 const CRED_COUNT := 1.4 ## s the number takes to tick up
 const CREDIT_ICON := preload("res://textures/ui/gsl_credit.png")
@@ -85,6 +85,9 @@ var _tick: AudioStreamPlayer
 
 
 func _ready() -> void:
+	LIP = Arena.spot("end_lip", LIP)
+	CAM_START = LIP + Vector3(-20.0, 2.6, -36.0)
+	CAM_NEAR = LIP + Vector3(-11.0, 2.2, -36.0)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_theta = atan2(RAMP_H, RAMP_L)
 	team = player.team if player != null else 0

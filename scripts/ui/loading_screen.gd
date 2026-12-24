@@ -12,6 +12,7 @@ const FLASH_AT := Vector2(0.605, 0.215)
 
 var _data: TankData
 var _mode_title := ""
+var _map_name := "" ## the arena this match is on (GameConfig.MAPS name)
 var _art: TextureRect
 var _flash_glow: TextureRect
 var _white: ColorRect
@@ -29,7 +30,8 @@ var _slide_in := false
 static var returning: LoadingScreen = null
 
 
-func setup(data: TankData, mode_title: String, kicker := "DEPLOYING") -> void:
+func setup(data: TankData, mode_title: String, kicker := "DEPLOYING", map_name := "") -> void:
+	_map_name = map_name
 	_data = data
 	_mode_title = mode_title
 	_kicker = kicker
@@ -155,7 +157,7 @@ func _ready() -> void:
 	info.alignment = BoxContainer.ALIGNMENT_END
 	_root.add_child(info)
 	var dep := Label.new()
-	dep.text = _kicker
+	dep.text = _kicker + ("  ·  " + _map_name.to_upper() if _map_name != "" else "")
 	dep.add_theme_font_size_override("font_size", 18)
 	dep.add_theme_color_override("font_color", CYAN)
 	info.add_child(dep)

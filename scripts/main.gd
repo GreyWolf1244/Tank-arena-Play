@@ -15,7 +15,7 @@ var _names := Usernames.new()
 
 
 func _ready() -> void:
-	arena = Arena.new()
+	arena = GameConfig.make_arena(GameConfig.take_map(Net.online(), GameConfig.show_loading))
 	arena.name = "Arena"
 	arena.auto_build = false
 	add_child(arena)
@@ -50,7 +50,7 @@ func _ready() -> void:
 	get_tree().paused = true
 	var pdata: TankData = load(GameConfig.tank_path) if ResourceLoader.exists(GameConfig.tank_path) else load(GameConfig.TANKS[0])
 	var loading := LoadingScreen.new()
-	loading.setup(pdata, GameConfig.mode_title(GameConfig.mode))
+	loading.setup(pdata, GameConfig.mode_title(GameConfig.mode), "DEPLOYING", arena.display_name)
 	add_child(loading)
 	await get_tree().process_frame
 	await get_tree().process_frame

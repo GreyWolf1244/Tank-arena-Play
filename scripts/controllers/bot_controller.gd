@@ -84,6 +84,21 @@ var _reveal_ok := false ## Ghost: cloaked and in place behind a target: fire (an
 var _holo: MirageHologram
 ## Lockdown locked in place: seconds without a living enemy to aim at (3 s = cancel).
 var _ld_lost_t := 0.0
+
+# Lanes (2026-12-24, Daniel: bots fought almost only in the centre; real players spread over
+# both flanks as much). Each bot gets a lane from Arena.lanes() when the match starts (team of
+# 5: about 2 left / 1 centre / 2 right; lights, flankers and snipers take the flanks, heavies the
+# centre), advances along it, keeps to it through mid-range fights and falls back to its
+# teammates when outnumbered there. Flankers often take a tunnel way in ("via").
+const LANE_BAND := 42.0 ## half width (m) of the strip a bot keeps to on its lane
+const LANE_SHARE := {"left": 0.4, "centre": 0.2, "right": 0.4}
+var lane := "" ## "left" / "centre" / "right" (blue frame), "" = none (holograms, old maps)
+var _lane_x := 0.0 ## world x of the lane's line
+var _lane_kind := "centre"
+var _via := PackedVector3Array() ## this life's tunnel way in (world), driven in order
+var _via_i := 0
+var _lane_push := 0.0 ## how far past the enemies' depth the lane sweep has pushed
+var _rotated := false ## this life: left an empty flank for the centre fight (through a tunnel)
 const LOCK_MIN_RANGE := 20.0
 
 
@@ -127,6 +142,9 @@ func _ready() -> void:
 
 
 func _on_respawned() -> void:
+	_rotated = false
+	_plan_via()
+	_lane_push = 0.0
 	_flank_done = false
 	_roam = Vector3.INF
 	_retreat_t = 0.0
@@ -320,6 +338,8 @@ func _lockdown_tick(delta: float) -> void:
 # ---------------------------------------------------------------- decisions
 
 func _decide() -> void:
+	if lane == "" and _holo == null and arena != null and not arena.lanes().is_empty():
+		_assign_lane()
 	# A Ghost we were fighting just cloaked: it's gone. Shoot where it was for a moment, then
 	# lose it (no tracking an invisible tank through memory).
 	for t in [target, foe]:
@@ -350,7 +370,7 @@ func _decide() -> void:
 		if state != State.RETREAT:
 			_cover = Vector3.INF
 		state = State.RETREAT
-	elif foe != null and not _far_route():
+	elif foe != null and not _far_route() and not _off_lane_foe():
 		state = State.FIGHT
 		_pick_tactic(hp_frac)
 	else:
@@ -382,6 +402,8 @@ func _pick_target() -> Tank:
 		var s := d * (0.6 + 0.4 * float(t.hp) / float(t.data.max_hp))
 		if t == target:
 			s *= 0.6
+		if lane != "" and game != null and game.is_tdm() and absf(t.global_position.x - _lane_x) > LANE_BAND + 10.0:
+			s *= 2.4 if _lane_kind == "flank" else 1.6 # eyes on its own lane first
 		if s < best_score:
 			best_score = s
 			best = t
@@ -456,7 +478,7 @@ func _find_cover(from_p: Vector3, min_r := 7.0, max_r := 22.0) -> Vector3:
 		for k in 10:
 			var a := base_a + k * TAU / 10.0
 			var c := me + Vector3(cos(a), 0, sin(a)) * r
-			if absf(c.x) > Arena.SIZE * 0.5 - 6.0 or absf(c.z) > Arena.SIZE * 0.5 - 6.0:
+			if absf(c.x) > (arena.field_size if arena != null else Arena.DEFAULT_SIZE) * 0.5 - 6.0 or absf(c.z) > (arena.field_size if arena != null else Arena.DEFAULT_SIZE) * 0.5 - 6.0:
 				continue
 			if not arena.is_walkable(c):
 				continue
@@ -469,7 +491,227 @@ func _find_cover(from_p: Vector3, min_r := 7.0, max_r := 22.0) -> Vector3:
 			if sc < best_s:
 				best_s = sc
 				best = c
+	# A tunnel mouth near by is good cover on a flank: inside, a few metres back from the mouth
+	# on the threat's side, unless a teammate already holds it (no stacking up in tunnels).
+	if arena != null and lane != "":
+		for tn in arena.tunnels():
+			var tc: Vector3 = tn[0]
+			if _flat(me).distance_to(tc) > max_r + 26.0:
+				continue
+			for sgn: float in [1.0, -1.0]:
+				var c := tc + Vector3(sgn * (float(tn[1]) - 4.0), 0, _rng.randf_range(-1.0, 1.0) * float(tn[2]) * 0.6)
+				if _ally_near(c, 9.0) or _has_los(foe_eye, c + Vector3(0, 1.4, 0)):
+					continue
+				var sc2 := _flat(me).distance_to(c) * (0.75 if _lane_kind == "flank" else 1.1)
+				if sc2 < best_s:
+					best_s = sc2
+					best = c
 	return best
+
+
+## TDM flanker: the enemy it's shooting is off in another lane and not close. It keeps driving
+## its own lane (shooting on the move) instead of turning the fight toward the centre.
+func _off_lane_foe() -> bool:
+	if lane == "" or _lane_kind != "flank" or foe == null or game == null or not game.is_tdm():
+		return false
+	if absf(foe.global_position.x - _lane_x) < LANE_BAND + 12.0:
+		return false
+	return tank.global_position.distance_to(foe.global_position) > maxf(_preferred_range * 1.1, 45.0)
+
+
+func _ally_near(p: Vector3, r: float) -> bool:
+	for n in get_tree().get_nodes_in_group("tanks"):
+		var t := n as Tank
+		if t != tank and t.alive and t.team == tank.team and _flat(t.global_position).distance_to(_flat(p)) < r:
+			return true
+	return false
+
+
+## Picks this bot's lane: its role's lane if the team still has room there, else the emptiest.
+## Shares per team of five (LANE_SHARE): about 2 left / 1 centre / 2 right; a human teammate
+## counts as centre.
+func _assign_lane() -> void:
+	var lanes: Array = arena.lanes()
+	var counts := {}
+	var team_n := 0
+	for n in get_tree().get_nodes_in_group("tanks"):
+		var t := n as Tank
+		if t.team != tank.team or t is MirageHologram:
+			continue
+		team_n += 1
+		var b := t.get_node_or_null("Bot") as BotController
+		if b == null:
+			counts["centre"] = int(counts.get("centre", 0)) + 1
+		elif b != self and b.lane != "":
+			counts[b.lane] = int(counts.get(b.lane, 0)) + 1
+	var role := tank.data.role.to_lower()
+	var want := ""
+	if role.contains("heavy") or role.contains("assault") or role.contains("striker"):
+		want = "centre"
+	elif role.contains("light") or role.contains("flank") or role.contains("sniper") or role.contains("brawler"):
+		want = "left" if _rng.randf() < 0.5 else "right"
+	var best := ""
+	var best_room := -INF
+	for l in lanes:
+		var nm: String = l.name
+		var room := float(LANE_SHARE.get(nm, 1.0 / lanes.size())) * maxi(team_n, 5) - float(counts.get(nm, 0))
+		if nm == want and room >= 0.5:
+			best = nm
+			break
+		room += _rng.randf() * 0.1
+		if room > best_room:
+			best_room = room
+			best = nm
+	_set_lane(best)
+
+
+func _set_lane(nm: String) -> void:
+	var own := 1.0 if tank.team == 0 else -1.0
+	for l in arena.lanes():
+		if l.name == nm:
+			lane = nm
+			_lane_x = float(l.x) * own
+			_lane_kind = String(l.kind)
+	_plan_via()
+
+
+## This life's way in: a flanker often takes one of its lane's tunnel routes (lights and
+## flankers more often), everyone else drives straight.
+func _plan_via() -> void:
+	_via = PackedVector3Array()
+	_via_i = 0
+	if lane == "" or arena == null or _holo != null:
+		return
+	var own := 1.0 if tank.team == 0 else -1.0
+	for l in arena.lanes():
+		if l.name != lane or not l.has("via"):
+			continue
+		var role := tank.data.role.to_lower()
+		var p := 0.85 if role.contains("light") or role.contains("flank") else 0.65
+		if role.contains("sniper") or _rng.randf() > p:
+			return
+		var routes: Array = l.via
+		var r: Array = routes[_rng.randi() % routes.size()]
+		for q: Vector3 in r:
+			_via.append(Vector3(q.x * own, 0.0, q.z * own))
+
+
+## Flanker whose lane is empty while the fight is in the centre: rotate in through the nearest
+## tunnel that crosses from its flank to the centre (Arena.tunnels: the skyway tunnels on the
+## stadium), the way players swing over. Once per life; then it hunts like a centre tank.
+func _rotate_in(enemy: Vector3) -> bool:
+	if _lane_kind != "flank" or arena == null or absf(enemy.x - _lane_x) < LANE_BAND + 15.0:
+		return false
+	var me := _flat(tank.global_position)
+	var best: Array = []
+	var best_d := INF
+	for tn in arena.tunnels():
+		var c: Vector3 = tn[0]
+		# A tunnel between this flank and the centre: on our side, inward of the lane.
+		if signf(c.x) != signf(_lane_x) or absf(c.x) >= absf(_lane_x):
+			continue
+		var d := me.distance_to(c)
+		if d < best_d and d < 110.0:
+			best_d = d
+			best = tn
+	_rotated = true
+	if best.is_empty():
+		return false
+	var c2: Vector3 = best[0]
+	var hx: float = best[1]
+	var sx := signf(c2.x)
+	_via = PackedVector3Array([c2 + Vector3(sx * (hx + 12.0), 0, 0), c2, c2 - Vector3(sx * (hx + 9.0), 0, 0)])
+	_via_i = 0
+	return true
+
+
+## Zone Control: a flanker heading for the zone comes in through the tunnel on its side
+## (the skyway tunnels open onto the hub). Called when its route is done.
+func _zone_via() -> void:
+	if lane == "" or _lane_kind != "flank" or arena == null or _rng.randf() > 0.6:
+		return
+	for tn in arena.tunnels():
+		var c: Vector3 = tn[0]
+		if signf(c.x) == signf(_lane_x) and absf(c.x) < absf(_lane_x) and absf(c.z) < 30.0:
+			var sx := signf(c.x)
+			var hx: float = tn[1]
+			_via = PackedVector3Array([c + Vector3(sx * (hx + 14.0), 0, 0), c, c - Vector3(sx * (hx + 6.0), 0, 0)])
+			_via_i = 0
+			return
+
+
+## Drives the tunnel way in, point by point (skipping points already behind). False when done.
+func _via_run() -> bool:
+	if _via_i >= _via.size() or _holo != null:
+		return false
+	var me := _flat(tank.global_position)
+	if me.distance_to(_via[_via_i]) < 7.0:
+		_via_i += 1
+		return _via_run()
+	if _via_i == 0 and _via.size() > 1 and me.distance_to(_via[1]) < me.distance_to(_via[0]) * 0.6:
+		_via_i = 1 # already past the first point
+	_go(_via[_via_i], 1.0)
+	return true
+
+
+## Team deathmatch on a lane: at the nearest enemy on this lane (kept inside the lane's strip);
+## with none there, down the lane to the enemies' depth and on past it; back to the nearest
+## teammate when the lane is lost (2+ more enemies than friends near).
+func _lane_hunt() -> Vector3:
+	var me := tank.global_position
+	var own := 1.0 if tank.team == 0 else -1.0
+	var best := Vector3.INF
+	var best_d := INF
+	var near_any := Vector3.INF
+	var near_any_d := INF
+	var foes := 0
+	var friends := 0
+	var mate := Vector3.INF
+	var mate_d := INF
+	for n in get_tree().get_nodes_in_group("tanks"):
+		var t := n as Tank
+		if not t.alive or t == tank:
+			continue
+		var p := t.global_position
+		var d := p.distance_to(me)
+		if t.team == tank.team:
+			if t is MirageHologram:
+				continue
+			if d < 60.0 and absf(p.x - _lane_x) < LANE_BAND + 10.0:
+				friends += 1
+			if d < mate_d and (p.z - me.z) * own > -5.0:
+				mate_d = d
+				mate = p
+			continue
+		if t.is_hidden_from(tank.team):
+			continue
+		if d < near_any_d:
+			near_any_d = d
+			near_any = p
+		if absf(p.x - _lane_x) < LANE_BAND + 15.0:
+			if d < 90.0:
+				foes += 1
+			if d < best_d:
+				best_d = d
+				best = p
+	if _rotated:
+		return _hunt_spot()
+	if best == Vector3.INF and near_any != Vector3.INF and _rotate_in(near_any):
+		return _via[_via_i] if _via_i < _via.size() else near_any
+	if foes >= friends + 3 and mate != Vector3.INF and mate_d > 25.0 and mate_d < 140.0:
+		return mate # outnumbered on the lane: regroup on a teammate (behind us)
+	if best != Vector3.INF:
+		_lane_push = 0.0
+		return Vector3(clampf(best.x, _lane_x - LANE_BAND, _lane_x + LANE_BAND), 0, best.z)
+	var lim := _hz() * 0.85
+	var z := near_any.z if near_any != Vector3.INF else 0.0
+	z -= own * _lane_push
+	if absf(me.z - z) < 14.0 and absf(me.x - _lane_x) < LANE_BAND:
+		_lane_push += 30.0 # the lane is empty here: sweep on down it
+	if _lane_push > lim * 2.2:
+		_lane_push = 0.0
+		return _hunt_spot() # swept the whole lane: go find someone
+	return Vector3(_lane_x, 0, clampf(z, -lim, lim))
 
 
 func _has_los(from: Vector3, to: Vector3) -> bool:
@@ -491,12 +733,16 @@ func _support_buddy() -> Tank:
 	return best
 
 
+func _hz() -> float:
+	return arena.home_z if arena != null else 146.0
+
+
 func _home() -> Vector3:
-	return Vector3(0, 0, Arena.HOME_Z if tank.team == 0 else -Arena.HOME_Z)
+	return Vector3(0, 0, _hz() if tank.team == 0 else -_hz())
 
 
 func _enemy_home() -> Vector3:
-	return Vector3(0, 0, -Arena.HOME_Z if tank.team == 0 else Arena.HOME_Z)
+	return Vector3(0, 0, -_hz() if tank.team == 0 else _hz())
 
 
 # ---------------------------------------------------------------- movement
@@ -532,9 +778,13 @@ func _move(delta: float) -> void:
 	match state:
 		State.CAPTURE:
 			if game != null and game.is_tdm():
-				# No zone: go hunting. Head for the nearest enemy (or mid field).
-				_go(_hunt_spot(), 1.0)
+				# No zone: go hunting along this bot's lane (or the nearest enemy).
+				if _via_run():
+					return
+				_go(_lane_hunt() if lane != "" else _hunt_spot(), 1.0)
 				_check_stuck(delta)
+				return
+			if _via_run():
 				return
 			var zp := _zone_spot()
 			if game != null and game.is_in_zone(tank.global_position):
@@ -542,15 +792,19 @@ func _move(delta: float) -> void:
 				_zone_wander_t -= delta
 				if _zone_wander == Vector3.INF or _zone_wander_t <= 0.0 or _flat(tank.global_position).distance_to(_zone_wander) < 3.0:
 					var a := _rng.randf() * TAU
-					_zone_wander = Vector3(cos(a), 0, sin(a)) * Arena.ZONE_RADIUS * _rng.randf_range(0.2, 0.75)
+					_zone_wander = Vector3(cos(a), 0, sin(a)) * (arena.zone_radius if arena != null else 14.0) * _rng.randf_range(0.2, 0.75)
 					_zone_wander_t = _rng.randf_range(2.5, 4.5)
 				_steer_to(_zone_wander, 0.55)
 			else:
 				_go(zp, 1.0)
 		State.ROAM:
+			if _via_run():
+				return
 			var spot := _roam_spot()
 			if spot == Vector3.INF or tank.global_position.distance_to(spot) < 9.0:
 				_flank_done = true
+				if game != null and not game.is_tdm():
+					_zone_via()
 			else:
 				_go(spot, 1.0)
 		State.SUPPORT:
@@ -592,6 +846,9 @@ func _fight_move() -> void:
 			var goal := fp
 			if game != null and not game.is_tdm() and not game.is_in_zone(tank.global_position):
 				goal = _zone_spot()
+			elif lane != "" and _lane_kind == "flank" and d > _preferred_range * 0.7:
+				# Mid-range: close in without leaving the lane (the fight stays on the flank).
+				goal = Vector3(clampf(fp.x, _lane_x - LANE_BAND, _lane_x + LANE_BAND), 0, fp.z)
 			if d < _preferred_range * 0.4 and goal == fp:
 				_strafe(fp, d) # close enough: circle them instead of ramming
 			else:
@@ -759,6 +1016,8 @@ func _check_stuck(delta: float) -> void:
 ## On the way to this life's route spot with the enemy still far off: keep driving the
 ## route (shooting on the move) instead of stopping for a long-range duel.
 func _far_route() -> bool:
+	if _via_i < _via.size() and foe != null and _holo == null:
+		return tank.global_position.distance_to(foe.global_position) > maxf(_preferred_range * 1.3, 55.0)
 	if _flank_done or personality == "support" or foe == null or _holo != null:
 		return false
 	if _roam_spot() == Vector3.INF:
@@ -787,6 +1046,8 @@ func _roam_spot() -> Vector3:
 			continue # deep in their half
 		if sniper and h.kind != "high":
 			continue # snipers want height
+		if lane != "" and absf(p.x - _lane_x) > LANE_BAND + 4.0:
+			continue # on this bot's lane
 		picks.append(p)
 	if picks.is_empty():
 		_flank_done = true
@@ -799,8 +1060,9 @@ func _zone_spot() -> Vector3:
 	# Each bot picks its own spot inside the zone so they don't pile up.
 	var id := float(tank.get_instance_id() % 997)
 	var a := id * 2.39996
-	var r := Arena.ZONE_RADIUS * (0.25 + 0.4 * fmod(id * 0.618, 1.0))
-	return Vector3(cos(a) * r, 0, sin(a) * r)
+	var r := (arena.zone_radius if arena != null else 14.0) * (0.25 + 0.4 * fmod(id * 0.618, 1.0))
+	var zc := arena.zone_center if arena != null else Vector3.ZERO
+	return zc + Vector3(cos(a) * r, (arena.zone_height if arena != null else 0.0), sin(a) * r)
 
 
 ## Team deathmatch target: the nearest living enemy, or mid field when none is up.

@@ -17,7 +17,7 @@ const FLIP_RATE := 0.35
 
 
 func _ready() -> void:
-	arena = Arena.new()
+	arena = GameConfig.make_arena(OS.get_environment("MAP"))
 	add_child(arena)
 	_run()
 

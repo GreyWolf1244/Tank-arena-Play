@@ -48,6 +48,8 @@ var state := "idle" ## idle, connecting, joining, lobby, found, loading, match, 
 var status := ""
 var failed := false
 var mode := GameConfig.MODE_TDM
+var host_map := "" ## the map id the host's "begin" named (net_test checks the client built it)
+var map := "" ## the match's map id: the host picks it at random and sends it with the plan ("st")
 var my_id := 0
 var host_id := 0
 var bots := true
@@ -326,7 +328,7 @@ func _process(delta: float) -> void:
 			if int(e[0]) != my_id and not _ready_peers.has(int(e[0])):
 				all = false
 		if all or _wait_t > READY_TIMEOUT:
-			_send({"t": "begin"})
+			_send({"t": "begin", "map": GameConfig.built_map_id})
 			_begin()
 	if state != "match" or get_tree().paused:
 		return
@@ -400,7 +402,8 @@ func _on_msg(m: Dictionary) -> void:
 			bots = bool(m.get("bots", bots))
 			if my_id == host_id:
 				_build_plan()
-				_send({"t": "st", "plan": plan, "mode": mode})
+				map = GameConfig.random_map()
+				_send({"t": "st", "plan": plan, "mode": mode, "map": map})
 				_st_got = true
 			else:
 				_set_status("The host is starting the match...")
@@ -409,6 +412,7 @@ func _on_msg(m: Dictionary) -> void:
 			if (state == "lobby" or state == "found") and my_id != host_id:
 				plan = m["plan"]
 				mode = str(m.get("mode", mode))
+				map = str(m.get("map", GameConfig.MAPS[0].id))
 				_st_got = true
 				if state == "lobby":
 					_found()
@@ -433,6 +437,9 @@ func _on_msg(m: Dictionary) -> void:
 					_host_client_msg(int(m["from"]), inner)
 		"begin":
 			if is_client() and state == "loading":
+				if str(m.get("map", GameConfig.built_map_id)) != GameConfig.built_map_id:
+					push_error("NET map mismatch: host %s, built %s" % [m.get("map"), GameConfig.built_map_id])
+				host_map = str(m.get("map", ""))
 				_begin()
 		"s":
 			if is_client() and built:
@@ -506,6 +513,7 @@ func _enter_match() -> void:
 	tanks = []
 	my_nid = -1
 	GameConfig.mode = mode
+	GameConfig.map_id = map if map != "" else String(GameConfig.MAPS[0].id) # every side builds the host's map
 	GameConfig.show_loading = OS.get_environment("NET_ROLE") == ""
 	print("NET enter match as ", "host" if my_id == host_id else "client", " tanks=", plan.size())
 	get_tree().change_scene_to_file("res://scenes/main.tscn")

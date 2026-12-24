@@ -1,53 +1,16 @@
 class_name Arena
 extends Node3D
-## The stadium arena: daylight, a concrete field with painted team markings, cover
-## (blast barriers, container stacks, crate stacks, bunkers), a perimeter wall with ad
-## boards, grandstands on all four sides, and a partial roof over the stands that leaves
-## the field open to the sky. Built in code; the cover layout is the gameplay layout and
-## stays mirrored across Z. Team 0 (+Z) is blue, team 1 (-Z) is red.
+## Base of every map: the stadium shell (daylight, a concrete field of `field_size`, the
+## perimeter wall with ad boards, grandstands, roof, floodlights, scoreboard, skyline), the
+## building helpers a map's layout uses (_platform, _ramp, _slab, _cover, _rail, ...), the bot
+## nav mesh and path queries. A map is a subclass in scripts/world/maps/ that sets its numbers
+## in _init() and returns its layout in layout_steps(); GameConfig.MAPS lists them and
+## GameConfig.make_arena(id) builds one. Team 0 (+Z) is blue, team 1 (-Z) is red.
+## See README "Adding a map".
 
-const SIZE := 340.0 ## twice the old 240 m field's area (Daniel, 2026-12-23)
+const DEFAULT_SIZE := 340.0
 const WALL_HEIGHT := 6.0
 const WALL_THICK := 2.0
-const ZONE_RADIUS := 14.0 ## the star pad on the ground at the centre
-const HOME_Z := 146.0 ## spawn line distance from the centre
-const FLANK_X := 96.0 ## lateral lanes bots use to flank
-
-# The layout is point-symmetric: everything on the blue half (+Z) is built in "blue frame"
-# coordinates and rotated 180 degrees about the centre for red. See _build_half. The two
-# skyways are built whole (each runs end to end), at x = +-SKY_X.
-const SKY_X := 46.0
-const SKY_HALF := Vector2(11.0, 34.0) ## x, z half extents of the deck
-const SKY_TOP := 7.0 ## deck height
-const SKY_UNDER := 6.0 ## tunnel clearance (a Titan with its walls up is ~4.6 m)
-const SKY_TUNNEL_HALF := 11.0 ## tunnel half width (along Z); crates take 2 m each side
-const SKY_BALC := Vector2(7.0, 14.0) ## balcony hub: depth toward the centre, half length
-const SKY_RAMP_W := 16.0
-# Old names some scripts still read (team intro, mode art): the raised deck height.
-const DECK_UNDER := SKY_UNDER
-const DECK_TOP := SKY_TOP
-# Team deck (01 red / 02 blue).
-const TEAM_DECK_C := Vector3(47, 0, 112)
-const TEAM_DECK_HALF := Vector2(21.0, 14.0)
-const DECK_TOP_H := 5.0
-const TOWER_C := Vector3(-62, 0, 134)
-# Hangar block with a tunnel through it on the far flank (see _bridge).
-const BRIDGE_HALF := Vector2(11.0, 15.0)
-const BRIDGE_H := 7.0
-const TUNNEL_HALF_W := 9.0
-const TUNNEL_H := 6.0
-const HANGAR_C := Vector3(-112, 0, 100)
-# Raised terraces along the side walls, in each team's half.
-const TERRACE_W := 16.0
-const TERRACE_Z := Vector2(48.0, 150.0)
-const TERRACE_H := 3.0
-# Long sniper deck down one side (each team builds the one on its right).
-const DECK_C := Vector3(112, 0, 0)
-const DECK_HALF := Vector2(9.0, 26.0)
-const DECK_H := 4.0
-# Loading docks: [centre, half extents, way down from the ramp's top edge] in blue frame.
-const DOCKS := [[Vector3(-76, 0, 62), Vector2(10.0, 7.0), Vector3(0, 0, -1)], [Vector3(130, 0, 102), Vector2(9.0, 7.0), Vector3(0, 0, -1)]]
-const DOCK_H := 2.5
 
 const BLUE := Color(0.12, 0.32, 0.78)
 const RED := Color(0.78, 0.13, 0.12)
@@ -55,13 +18,13 @@ const WHITE := Color(0.88, 0.88, 0.86)
 const CONCRETE := Color(0.66, 0.65, 0.62)
 
 # Grandstands.
-const STAND_INNER := SIZE * 0.5 + WALL_THICK
+var STAND_INNER := DEFAULT_SIZE * 0.5 + WALL_THICK ## set from field_size in _ready
 const STAND_ROWS := 22
 const ROW_DEPTH := 1.4
 const ROW_RISE := 0.8
-const STAND_OUTER := STAND_INNER + STAND_ROWS * ROW_DEPTH
+var STAND_OUTER := STAND_INNER + STAND_ROWS * ROW_DEPTH
 # Roof: covers the upper rows only; everything inside ROOF_INNER is open sky.
-const ROOF_INNER := STAND_INNER + 9.0
+var ROOF_INNER := STAND_INNER + 9.0
 const ROOF_BACK_H := 31.0
 const ROOF_FRONT_H := 29.0
 
@@ -70,6 +33,19 @@ var obstacles: Array[Rect2] = [] ## footprints of cover (kept for reference / to
 ## Every drivable ramp: {top (high edge centre, ground plane), down (unit, the way down), width,
 ## length, h} (tests/ramp_test.tscn drives each one).
 var ramps: Array = []
+
+# --- Map definition: a map's _init() sets these -----------------------------------------
+var map_id := "" ## GameConfig.MAPS id
+var display_name := "" ## shown on the loading screen and the match intro
+var field_size := DEFAULT_SIZE ## square field, wall to wall (m)
+var zone_center := Vector3.ZERO ## Zone Control: the capture zone (horizontal distance)
+var zone_radius := 14.0
+var zone_height := 0.0 ## height of the zone's floor (a raised pad)
+var home_z := 146.0 ## spawn line distance from the centre (blue +Z, red -Z)
+var ground_tex: Texture2D = TEX_GROUND ## baked floor (markings + static shadows)
+var ground_top_tex: Texture2D = TEX_GROUND_TOP ## same, with only on-deck shadows (deck tops)
+## The arena built last (the match's, or the boot trailer's): cinematics read camera spots here.
+static var active: Arena
 var nav_map: RID
 var _nav_region: RID
 
@@ -105,6 +81,15 @@ var auto_build := true
 
 
 func _ready() -> void:
+	active = self
+	# A map's baked floor, when tools/gen_textures.py --map <id> has made one.
+	var tex_dir := "res://textures/maps/%s/" % map_id
+	if map_id != "" and ResourceLoader.exists(tex_dir + "ground.jpg"):
+		ground_tex = load(tex_dir + "ground.jpg")
+		ground_top_tex = load(tex_dir + "ground_top.jpg") if ResourceLoader.exists(tex_dir + "ground_top.jpg") else ground_tex
+	STAND_INNER = field_size * 0.5 + WALL_THICK
+	STAND_OUTER = STAND_INNER + STAND_ROWS * ROW_DEPTH
+	ROOF_INNER = STAND_INNER + 9.0
 	_rng.seed = 1944
 	_steel_mat = MeshUtil.material(Color(0.32, 0.34, 0.37), 0.0, 0.55, 0.6)
 	_roof_mat = MeshUtil.material(Color(0.58, 0.6, 0.62), 0.0, 0.6, 0.4)
@@ -126,8 +111,7 @@ func _ready() -> void:
 func build_steps() -> Array:
 	return [
 		[_build_environment, "BUILDING ARENA"], [_build_floor, "BUILDING ARENA"],
-		[_build_walls, "BUILDING ARENA"], [_build_plaza, "BUILDING ARENA"],
-		[_build_half.bind(1.0), "BUILDING BLUE BASE"], [_build_half.bind(-1.0), "BUILDING RED BASE"],
+		[_build_walls, "BUILDING ARENA"]] + layout_steps() + [
 		[_build_stands, "FILLING THE STANDS"], [_build_roof, "FILLING THE STANDS"],
 		[_build_floodlights, "SWITCHING ON FLOODLIGHTS"], [_build_scoreboard, "SWITCHING ON FLOODLIGHTS"],
 		[_build_skyline, "SWITCHING ON FLOODLIGHTS"],
@@ -135,12 +119,55 @@ func build_steps() -> Array:
 	]
 
 
+
+
+## The map's own layout as [callable, loading label] pairs (cover, decks, ramps...). Virtual.
+func layout_steps() -> Array:
+	return []
+
+
 ## Spawn transform for a team slot, facing the center. Team 0 spawns at +Z, team 1 at -Z.
 func get_spawn(team: int, slot: int) -> Transform3D:
-	var z := HOME_Z if team == 0 else -HOME_Z
-	var x := (slot - 2) * 11.0
-	var pos := Vector3(x, 0.2, z)
+	var z := home_z if team == 0 else -home_z
+	var pos := Vector3((slot - 2) * 11.0, 0.2, z)
 	return Transform3D(Basis.looking_at(Vector3(0, 0, -signf(z)), Vector3.UP), pos)
+
+
+## Places worth driving through (bots' routes, map_test reachability): {name, pos, kind
+## "high" / "tunnel"}. Virtual.
+func hotspots() -> Array:
+	return []
+
+
+## Bot lanes (blue frame, +Z is blue's end; red uses them rotated 180 degrees): each
+## {name, x (the lane's line across the field), kind "flank" / "centre", via (optional
+## Array of blue-frame waypoints, e.g. a tunnel on the way in)}. Virtual; default 3 lanes.
+func lanes() -> Array:
+	var fx := field_size * 0.28
+	return [{"name": "left", "x": -fx, "kind": "flank"}, {"name": "centre", "x": 0.0, "kind": "centre"}, {"name": "right", "x": fx, "kind": "flank"}]
+
+
+## Tunnel interiors bots may hold as cover: [centre (world), half x, half z]. Virtual.
+func tunnels() -> Array:
+	return []
+
+
+## Cinematic set points for this map (keys the intro / team intro / end cinematic / boot
+## trailer read through Arena.spot(); a missing key uses the stadium's value). Virtual.
+func camera_spots() -> Dictionary:
+	return {}
+
+
+## A camera spot of the active map, or `fallback`.
+static func spot(key: String, fallback: Variant) -> Variant:
+	if active != null and is_instance_valid(active):
+		return active.camera_spots().get(key, fallback)
+	return fallback
+
+
+## Zone Control: is p inside the capture zone (horizontal distance from zone_center).
+func in_zone(p: Vector3) -> bool:
+	return Vector2(p.x - zone_center.x, p.z - zone_center.z).length() < zone_radius
 
 
 static func team_color_at(z: float) -> Color:
@@ -195,16 +222,16 @@ func _build_floor() -> void:
 	body.collision_layer = Tank.LAYER_WORLD
 	var col := CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = Vector3(SIZE, 1.0, SIZE)
+	box.size = Vector3(field_size, 1.0, field_size)
 	col.shape = box
 	col.position = Vector3(0, -0.5, 0)
 	body.add_child(col)
 	var mi := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(SIZE, SIZE)
+	plane.size = Vector2(field_size, field_size)
 	mi.mesh = plane
 	var mat := StandardMaterial3D.new()
-	mat.albedo_texture = TEX_GROUND
+	mat.albedo_texture = ground_tex
 	mat.roughness = 0.95
 	mat.metallic_specular = 0.25
 	mi.material_override = mat
@@ -216,16 +243,16 @@ func _build_floor() -> void:
 # --- Perimeter wall ------------------------------------------------------------------
 
 func _build_walls() -> void:
-	var h := SIZE * 0.5
+	var h := field_size * 0.5
 	var t := WALL_THICK
 	# Collision: four long slabs.
-	_collider(Vector3(0, 0, -h - t * 0.5), Vector3(SIZE + t * 2, WALL_HEIGHT, t))
-	_collider(Vector3(0, 0, h + t * 0.5), Vector3(SIZE + t * 2, WALL_HEIGHT, t))
-	_collider(Vector3(-h - t * 0.5, 0, 0), Vector3(t, WALL_HEIGHT, SIZE))
-	_collider(Vector3(h + t * 0.5, 0, 0), Vector3(t, WALL_HEIGHT, SIZE))
+	_collider(Vector3(0, 0, -h - t * 0.5), Vector3(field_size + t * 2, WALL_HEIGHT, t))
+	_collider(Vector3(0, 0, h + t * 0.5), Vector3(field_size + t * 2, WALL_HEIGHT, t))
+	_collider(Vector3(-h - t * 0.5, 0, 0), Vector3(t, WALL_HEIGHT, field_size))
+	_collider(Vector3(h + t * 0.5, 0, 0), Vector3(t, WALL_HEIGHT, field_size))
 	# Visual: concrete panels with an ad board band, cycling team colour / white / dark.
 	var seg := 15.0
-	var n := int(SIZE / seg)
+	var n := int(field_size / seg)
 	for i in n:
 		var a := -h + seg * (i + 0.5)
 		for side: float in [-1.0, 1.0]:
@@ -237,8 +264,8 @@ func _build_walls() -> void:
 			_wall_panel(Vector3(px, 0, a), Vector3(t, WALL_HEIGHT, seg - 0.15), _board_color(i, a), Vector3(-side, 0, 0))
 	# Coping on top of the wall.
 	for side: float in [-1.0, 1.0]:
-		_visual_box(Vector3(0, WALL_HEIGHT + 0.1, side * (h + t * 0.5)), Vector3(SIZE + t * 2, 0.2, t + 0.3), _steel_mat)
-		_visual_box(Vector3(side * (h + t * 0.5), WALL_HEIGHT + 0.1, 0), Vector3(t + 0.3, 0.2, SIZE), _steel_mat)
+		_visual_box(Vector3(0, WALL_HEIGHT + 0.1, side * (h + t * 0.5)), Vector3(field_size + t * 2, 0.2, t + 0.3), _steel_mat)
+		_visual_box(Vector3(side * (h + t * 0.5), WALL_HEIGHT + 0.1, 0), Vector3(t + 0.3, 0.2, field_size), _steel_mat)
 
 
 func _board_color(i: int, z: float) -> Color:
@@ -289,98 +316,8 @@ static func _tw(p: Vector3, t: float) -> Vector3:
 	return Vector3(p.x * t, p.y, p.z * t)
 
 
-## Both skyways (built whole: each one runs from the red end to the blue end).
-func _build_plaza() -> void:
-	for sx: float in [1.0, -1.0]:
-		_skyway(sx)
 
 
-## One skyway at x = sx * SKY_X: two solid embankments with the tunnel between them, a roof
-## slab over the tunnel, a balcony hub on pillars toward the centre, rails with designed drop
-## gaps, and a long stair ramp down at each end (blue at +Z, red at -Z).
-func _skyway(sx: float) -> void:
-	var x0 := sx * SKY_X
-	var hx := SKY_HALF.x
-	var hz := SKY_HALF.y
-	var th := SKY_TUNNEL_HALF
-	var top := SKY_TOP
-	var under := SKY_UNDER
-	var yellow := Color(0.9, 0.72, 0.15)
-	var lamp := MeshUtil.material(Color(1.0, 0.9, 0.66), 1.2, 0.4, 0.0)
-	for sz: float in [1.0, -1.0]:
-		var col := BLUE if sz > 0.0 else RED
-		# Embankment: solid from the tunnel wall out to the ramp end.
-		var zc := sz * (th + hz) * 0.5
-		var size := Vector3(hx * 2.0, top, hz - th)
-		var body := _solid(Vector3(x0, 0, zc), size)
-		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = size - Vector3(0, 0.02, 0)
-		mi.mesh = bm
-		mi.material_override = _concrete(CONCRETE * 0.86)
-		body.add_child(mi)
-		_band(body, Vector3(0, -top * 0.5, 0), size, top * 0.5, top * 0.62, col)
-		_band(body, Vector3(0, -top * 0.5, 0), size, 0.0, 0.45, yellow)
-		var tp := MeshInstance3D.new()
-		var pm := PlaneMesh.new()
-		pm.size = Vector2(size.x, size.z)
-		tp.mesh = pm
-		tp.material_override = _ground_top(Vector3(x0, 0, zc), Vector2(hx, size.z * 0.5))
-		tp.position = Vector3(0, top * 0.5 + 0.01, 0)
-		body.add_child(tp)
-		# Star panels on the long faces, team colour, like the reference's painted blocks.
-		for fx: float in [1.0, -1.0]:
-			var face := Vector3(x0 + fx * (hx + 0.05), 3.2, sz * (th + (hz - th) * 0.55))
-			_visual_box(face, Vector3(0.08, 3.0, 9.0), _paint(col))
-			_star_decal(face + Vector3(fx * 0.06, 0, 0), Vector3(fx, 0, 0), 2.4)
-		# Tunnel walls: lamps along the inside faces, hazard band at the mouths.
-		for k in 4:
-			var lx := x0 - hx + 3.0 + k * (hx * 2.0 - 6.0) / 3.0
-			_visual_box(Vector3(lx, 4.6, sz * (th - 0.03)), Vector3(2.4, 0.28, 0.06), lamp)
-		for fx: float in [1.0, -1.0]:
-			_visual_box(Vector3(x0 + fx * (hx + 0.04), under * 0.5, sz * (th + 0.6)), Vector3(0.08, under, 1.2), _paint(yellow))
-		# Crates inside the tunnel, against the walls (18 m stays clear for a Titan's walls).
-		_cover(Vector3(x0 - sx * 5.0, 0, sz * (th - 1.05)), Vector3(4.0, 2.6, 2.0), "crates")
-		_cover(Vector3(x0 + sx * 6.5, 0, sz * (th - 1.05)), Vector3(3.0, 1.6, 2.0), "crates")
-		# Ramp at this end, and short rails either side of it on the end edge.
-		_ramp(Vector3(x0, 0, sz * hz), Vector3(0, 0, sz), SKY_RAMP_W, _ramp_len(top), top, col)
-		for fx: float in [1.0, -1.0]:
-			_rail(Vector3(x0 + fx * (SKY_RAMP_W * 0.5 + 0.2), top, sz * (hz - 0.3)), Vector3(x0 + fx * (hx - 0.3), top, sz * (hz - 0.3)), col)
-		# Outer edge rail with a drop gap; inner edge rail from the balcony to the end.
-		var xo := x0 + sx * (hx - 0.3)
-		_rail(Vector3(xo, top, sz * (th + 0.5)), Vector3(xo, top, sz * 16.0), col)
-		_rail(Vector3(xo, top, sz * 24.0), Vector3(xo, top, sz * (hz - 0.3)), col)
-		var xi := x0 - sx * (hx - 0.3)
-		_rail(Vector3(xi, top, sz * SKY_BALC.y), Vector3(xi, top, sz * (hz - 0.3)), col)
-	# Roof slab over the tunnel; its top joins the two embankments.
-	var roof := Vector3(hx * 2.0, top - under, th * 2.0)
-	var deck := _slab(Vector3(x0, under, 0), roof, Vector2(hx, th))
-	deck.name = "SkywayDeck"
-	_visual_box(Vector3(x0, under - 0.02, 0), Vector3(hx * 2.0, 0.04, th * 2.0), _strap_mat)
-	for k in 4:
-		var lz := -th + 2.5 + k * (th * 2.0 - 5.0) / 3.0
-		_visual_box(Vector3(x0, under - 0.06, lz), Vector3(hx * 1.4, 0.06, 0.5), lamp)
-	for fx: float in [1.0, -1.0]:
-		_visual_box(Vector3(x0 + fx * (hx + 0.05), under + 0.5, 0), Vector3(0.1, 0.7, th * 2.0 + 0.2), _paint(WHITE))
-	# Outer edge rail over the tunnel (the outer mouth has no balcony).
-	var xo2 := x0 + sx * (hx - 0.3)
-	_rail(Vector3(xo2, top, -th - 0.5), Vector3(xo2, top, th + 0.5), WHITE)
-	# Balcony hub toward the centre, on two pillars, over the inner tunnel mouth.
-	var bx := x0 - sx * (hx + SKY_BALC.x * 0.5)
-	var bsize := Vector3(SKY_BALC.x, top - under, SKY_BALC.y * 2.0)
-	_slab(Vector3(bx, under, 0), bsize, Vector2(SKY_BALC.x * 0.5, SKY_BALC.y))
-	var xe := x0 - sx * (hx + SKY_BALC.x)
-	for sz2: float in [1.0, -1.0]:
-		_pillar(Vector3(xe + sx * 1.0, 0, sz2 * (SKY_BALC.y - 1.0)), Vector3(1.6, under, 1.6), yellow)
-		var c2 := team_color_at(sz2)
-		# Inner edge: rails with a drop gap in the middle (down onto the star plaza).
-		_rail(Vector3(xe + sx * 0.3, top, sz2 * 4.0), Vector3(xe + sx * 0.3, top, sz2 * (SKY_BALC.y - 0.3)), c2)
-		# Balcony ends.
-		_rail(Vector3(xe + sx * 0.3, top, sz2 * (SKY_BALC.y - 0.3)), Vector3(x0 - sx * hx, top, sz2 * (SKY_BALC.y - 0.3)), c2)
-		_visual_box(Vector3(bx, under + 0.45, sz2 * (SKY_BALC.y + 0.05)), Vector3(SKY_BALC.x, 0.5, 0.08), _paint(c2))
-	_visual_box(Vector3(xe - sx * 0.05, under + 0.45, 0), Vector3(0.08, 0.5, SKY_BALC.y * 2.0), _paint(WHITE))
-	for k in 3:
-		_visual_box(Vector3(bx, under - 0.04, -8.0 + k * 8.0), Vector3(1.6, 0.06, 0.5), lamp)
 
 
 ## Ramp length for a rise, at about 15 degrees.
@@ -388,202 +325,12 @@ static func _ramp_len(h: float) -> float:
 	return snappedf(h / tan(deg_to_rad(15.0)), 0.5)
 
 
-## One team's half, in blue-frame coordinates (+Z toward this team's base).
-func _build_half(t: float) -> void:
-	var col := BLUE if t > 0.0 else RED
-	_team_deck(t, col)
-	_watchtower(_tw(TOWER_C, t), t, col)
-	_bridge(_tw(HANGAR_C, t), t)
-	# Long side deck for snipers, ramps at both ends and a parapet on the inner edge.
-	var dc := _tw(DECK_C, t)
-	_platform(dc, DECK_HALF, DECK_H, CONCRETE * 0.9, WHITE)
-	for sz: float in [1.0, -1.0]:
-		_ramp(_tw(DECK_C + Vector3(0, 0, sz * DECK_HALF.y), t), Vector3(0, 0, sz * t), 12.0, _ramp_len(DECK_H), DECK_H, team_color_at(sz * t))
-		_barrier(_tw(Vector3(DECK_C.x - DECK_HALF.x + 0.9, DECK_H, sz * 10.0), t), Vector3(1.2, 1.1, 9.0))
-		_rail(_tw(Vector3(DECK_C.x + DECK_HALF.x - 0.3, DECK_H, sz * 4.0), t), _tw(Vector3(DECK_C.x + DECK_HALF.x - 0.3, DECK_H, sz * (DECK_HALF.y - 0.3)), t), WHITE)
-	for sx: float in [1.0, -1.0]:
-		_terrace(t, sx, col)
-	# Loading docks: low platforms (a third deck height) with one ramp each, for side fights.
-	for d in DOCKS:
-		var dcen: Vector3 = d[0]
-		var dh: Vector2 = d[1]
-		var ddir: Vector3 = d[2]
-		_platform(_tw(dcen, t), dh, DOCK_H, CONCRETE * 0.86, col)
-		var dtop := dcen + Vector3(ddir.x * dh.x, 0, ddir.z * dh.y)
-		_ramp(_tw(dtop, t), _tw(ddir, t), 9.0, _ramp_len(DOCK_H), DOCK_H, col)
-		var far := dcen - Vector3(ddir.x * (dh.x - 0.3), 0, ddir.z * (dh.y - 0.3))
-		var across := Vector3(absf(ddir.z) * (dh.x - 0.3), 0, absf(ddir.x) * (dh.y - 0.3))
-		_rail(_tw(far - across + Vector3(0, DOCK_H, 0), t), _tw(far + across + Vector3(0, DOCK_H, 0), t), col)
-		_cover(_tw(dcen - Vector3(ddir.x * (dh.x - 2.5), -DOCK_H, ddir.z * (dh.y - 2.5)) + across * 0.55, t), Vector3(3, 2.0, 3), "crates")
-
-	var cover: Array = [
-		# containers (team yards)
-		[Vector3(86, 0, 110), Vector3(5, 5.2, 12), "containers"],
-		[Vector3(84, 0, 146), Vector3(12, 2.6, 5), "containers"],
-		[Vector3(-70, 0, 158), Vector3(12, 5.2, 5), "containers"],
-		[Vector3(-86, 0, 132), Vector3(5, 5.2, 12), "containers"],
-		[Vector3(-151, 0, 96), Vector3(5, 5.2, 12), "containers"],
-		[Vector3(124, 0, 128), Vector3(12, 5.2, 5), "containers"],
-		[Vector3(166.5, TERRACE_H, 118), Vector3(5, 5.2, 12), "containers"],
-		[Vector3(-166.5, TERRACE_H, 92), Vector3(5, 5.2, 12), "containers"],
-		[Vector3(-140, 0, 56), Vector3(12, 2.6, 5), "containers"],
-		[Vector3(64, DECK_TOP_H, 108), Vector3(5, 2.6, 10), "containers"],
-		[Vector3(88, 0, 24), Vector3(12, 5.2, 5), "containers"],
-		[Vector3(84, 0, 52), Vector3(12, 2.6, 5), "containers"],
-		[Vector3(128, 0, 30), Vector3(5, 5.2, 12), "containers"],
-		[Vector3(-88, 0, 20), Vector3(5, 5.2, 12), "containers"],
-		[Vector3(-128, 0, 70), Vector3(4, 3, 4), "crates"],
-		[Vector3(66, 0, 70), Vector3(4, 3, 4), "crates"],
-		[Vector3(22, 0, -14), Vector3(3, 2, 3), "crates"],
-		[Vector3(86, 0, 92), Vector3(12, 5.2, 5), "containers"],
-		[Vector3(140, 0, 66), Vector3(5, 5.2, 12), "containers"],
-		[Vector3(64, 0, -18), Vector3(4, 3, 4), "crates"],
-		[Vector3(-50, 0, 90), Vector3(4, 3, 4), "crates"],
-		[Vector3(108, 0, 150), Vector3(4, 3, 4), "crates"],
-		[Vector3(-32, 0, 124), Vector3(8, 1.3, 1.2), "barrier"],
-		[Vector3(-120, 0, 8), Vector3(10, 1.3, 2), "barrier"],
-		[Vector3(36, 0, 46), Vector3(6, 1.3, 1.2), "barrier"],
-		[Vector3(80, 0, 8), Vector3(5, 5.2, 12), "containers"],
-		[Vector3(-150, 0, 28), Vector3(12, 5.2, 5), "containers"],
-		# military crate stacks
-		[Vector3(-22, 0, 62), Vector3(4, 3, 4), "crates"],
-		[Vector3(76, 0, 60), Vector3(4, 3, 4), "crates"],
-		[Vector3(-72, 0, 88), Vector3(4, 3, 4), "crates"],
-		[Vector3(98, 0, 86), Vector3(4, 3, 4), "crates"],
-		[Vector3(140, 0, 22), Vector3(4, 3, 4), "crates"],
-		[Vector3(-132, 0, 32), Vector3(4, 3, 4), "crates"],
-		[Vector3(-38, 0, 150), Vector3(4, 3, 4), "crates"],
-		[Vector3(62, DECK_TOP_H, 119), Vector3(4, 2.6, 4), "crates"],
-		[Vector3(52, SKY_TOP, 8), Vector3(4, 2.6, 4), "crates"],
-		[Vector3(-54, SKY_TOP, 10), Vector3(4, 2.6, 4), "crates"],
-		[Vector3(92, 0, -30), Vector3(4, 3, 4), "crates"],
-		[Vector3(-96, 0, 156), Vector3(4, 3, 4), "crates"],
-		[Vector3(158, TERRACE_H, 142), Vector3(4, 2.6, 4), "crates"],
-		# small team barricades
-		[Vector3(-20, 0, 52), Vector3(4, 1.4, 1.2), "barricade"],
-		[Vector3(66, 0, 36), Vector3(4, 1.4, 1.2), "barricade"],
-		[Vector3(-66, 0, 104), Vector3(1.2, 1.4, 4), "barricade"],
-		[Vector3(112, 0, 102), Vector3(4, 1.4, 1.2), "barricade"],
-		[Vector3(-100, 0, 4), Vector3(1.2, 1.4, 4), "barricade"],
-		[Vector3(150, 0, 90), Vector3(4, 1.4, 1.2), "barricade"],
-		# blast barriers and low walls
-		[Vector3(-36, 0, 70), Vector3(2, 2.2, 10), "barrier"],
-		[Vector3(78, 0, 78), Vector3(10, 2.2, 2), "barrier"],
-		[Vector3(-96, 0, 76), Vector3(2, 2.2, 8), "barrier"],
-		[Vector3(132, 0, 48), Vector3(2, 2.2, 8), "barrier"],
-		[Vector3(28, 0, 74), Vector3(2, 2.2, 10), "barrier"],
-		[Vector3(-24, 0, 24), Vector3(8, 1.3, 1.2), "barrier"],
-		[Vector3(70, 0, -10), Vector3(2, 1.3, 8), "barrier"],
-		[Vector3(104, 0, 132), Vector3(2, 2.2, 8), "barrier"],
-		[Vector3(-142, 0, 128), Vector3(2, 2.2, 8), "barrier"],
-		[Vector3(-60, 0, 80), Vector3(6, 4.5, 6), "bunker"],
-		[Vector3(150, 0, -12), Vector3(6, 4.5, 6), "bunker"],
-	]
-	for c in cover:
-		_cover(_tw(c[0], t), c[1], c[2])
-	for p in [[Vector3(-22, 0, 36), Vector2(4, 3), "pine"], [Vector3(-76, 0, 112), Vector2(7, 2.5), "oak"],
-			[Vector3(72, 0, 136), Vector2(4, 4), "oak"], [Vector3(-140, 0, 150), Vector2(4, 4), "oak"],
-			[Vector3(146, 0, 150), Vector2(4, 4), "pine"], [Vector3(-146, 0, 70), Vector2(4, 4), "oak"],
-			[Vector3(92, 0, 42), Vector2(3.5, 3.5), "pine"], [Vector3(-44, 0, 114), Vector2(3, 3), "oak"],
-			[Vector3(-72, 0, 22), Vector2(3, 3), "pine"], [Vector3(134, 0, -44), Vector2(3, 3), "pine"],
-			[Vector3(60, 0, 158), Vector2(3, 3), "pine"], [Vector3(66, 0, -46), Vector2(4, 3), "pine"],
-			[Vector3(-100, 0, 124), Vector2(3, 3), "pine"], [Vector3(112, 0, 76), Vector2(4, 3), "oak"], [Vector3(-70, 0, 34), Vector2(3, 3), "oak"], [Vector3(69, 0, 24), Vector2(7, 2.5), "oak"]]:
-		_planter(_tw(p[0], t), p[1], p[2], col)
-	for b: Vector3 in [Vector3(30, DECK_TOP_H, 122), Vector3(-16, 0, -20), Vector3(-48, 0, 152), Vector3(66, 0, 88), Vector3(-96, 0, 46), Vector3(100, 0, 140),
-			Vector3(-130, 0, 140), Vector3(118, 0, 60), Vector3(-30, 0, 70)]:
-		_barrels(_tw(b, t))
-	# Rocky cliff under the deck's outer face, and boulders in the corners.
-	for r: Vector3 in [Vector3(70.5, 0, 101), Vector3(70.5, 0, 107.5), Vector3(70.5, 0, 114), Vector3(70.5, 0, 120.5),
-			Vector3(70.5, 0, 125), Vector3(164, 0, 164), Vector3(-164, 0, 164), Vector3(164, 0, 4)]:
-		_rocks(_tw(r, t))
 
 
-## The numbered team deck (01 red / 02 blue): a raised block with a star pad on top, guard
-## rails, a wide stair ramp toward the skyway, one down to the spawn, a drop gap toward the
-## centre lane, big numbers on its faces and a rocky cliff along its outer face.
-func _team_deck(t: float, col: Color) -> void:
-	var c := TEAM_DECK_C
-	var hx := TEAM_DECK_HALF.x
-	var hz := TEAM_DECK_HALF.y
-	var h := DECK_TOP_H
-	_platform(_tw(c, t), TEAM_DECK_HALF, h, CONCRETE * 0.92, col)
-	var x0 := c.x - hx
-	var x1 := c.x + hx
-	var z0 := c.z - hz
-	var z1 := c.z + hz
-	var rx := SKY_X
-	_ramp(_tw(Vector3(rx, 0, z0), t), _tw(Vector3(0, 0, -1), t), 16.0, _ramp_len(h), h, col)
-	_ramp(_tw(Vector3(rx, 0, z1), t), _tw(Vector3(0, 0, 1), t), 14.0, _ramp_len(h), h, col)
-	# Rails: front and back edges either side of the ramps, the sides (inner one has a gap).
-	_rail(_tw(Vector3(x0 + 0.3, h, z0 + 0.3), t), _tw(Vector3(rx - 8.2, h, z0 + 0.3), t), col)
-	_rail(_tw(Vector3(rx + 8.2, h, z0 + 0.3), t), _tw(Vector3(x1 - 0.3, h, z0 + 0.3), t), col)
-	_rail(_tw(Vector3(x0 + 0.3, h, z1 - 0.3), t), _tw(Vector3(rx - 7.2, h, z1 - 0.3), t), col)
-	_rail(_tw(Vector3(rx + 7.2, h, z1 - 0.3), t), _tw(Vector3(x1 - 0.3, h, z1 - 0.3), t), col)
-	_rail(_tw(Vector3(x1 - 0.3, h, z0 + 0.3), t), _tw(Vector3(x1 - 0.3, h, z1 - 0.3), t), col)
-	_rail(_tw(Vector3(x0 + 0.3, h, z0 + 0.3), t), _tw(Vector3(x0 + 0.3, h, c.z - 4.0), t), col)
-	_rail(_tw(Vector3(x0 + 0.3, h, c.z + 4.0), t), _tw(Vector3(x0 + 0.3, h, z1 - 0.3), t), col)
-	# Big painted numbers on the front and inner faces, team panels with stars, hazard trim.
-	var num := "02" if t > 0.0 else "01"
-	_painted_text(_tw(Vector3(x0 + 6.0, 2.6, z0 - 0.06), t), _tw(Vector3(0, 0, -1), t), num, 620)
-	_painted_text(_tw(Vector3(x0 - 0.06, 2.6, z0 + 7.0), t), _tw(Vector3(-1, 0, 0), t), num, 620)
-	_painted_text(_tw(Vector3(x1 + 0.06, 3.4, c.z - 6.0), t), _tw(Vector3(1, 0, 0), t), num, 520)
-	_painted_text(_tw(Vector3(x1 - 8.0, 2.6, z1 + 0.06), t), _tw(Vector3(0, 0, 1), t), num, 520)
-	_visual_box(_tw(Vector3(c.x, h - 0.2, z0 - 0.04), t), Vector3(hx * 2.0 + 0.1, 0.25, 0.06), _paint(Color(0.9, 0.72, 0.15)))
-	var panel := _tw(Vector3(x1 - 6.0, 2.6, z0 - 0.06), t)
-	_visual_box(panel, Vector3(8.0, 3.6, 0.08), _paint(col))
-	_star_decal(panel + _tw(Vector3(0, 0, -0.06), t), _tw(Vector3(0, 0, -1), t), 3.0)
-	var side_panel := _tw(Vector3(x0 - 0.05, 2.6, z1 - 7.0), t)
-	_visual_box(side_panel, Vector3(0.08, 3.6, 8.0), _paint(col))
-	_star_decal(side_panel + _tw(Vector3(-0.06, 0, 0), t), _tw(Vector3(-1, 0, 0), t), 3.0)
 
 
-## The team's watchtower building: a concrete block with a glazed cabin on top, team panels
-## with stars, a lit sign and an antenna. Solid cover, not drivable.
-func _watchtower(pos: Vector3, t: float, col: Color) -> void:
-	var base := Vector3(14, 10, 14)
-	var body := _solid(pos, base)
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = base
-	mi.mesh = bm
-	mi.material_override = _concrete(CONCRETE * 0.9)
-	body.add_child(mi)
-	_band(body, Vector3(0, -base.y * 0.5, 0), base, 0.0, 0.6, Color(0.9, 0.72, 0.15))
-	_band(body, Vector3(0, -base.y * 0.5, 0), base, 7.4, 8.6, col)
-	var glass := MeshUtil.material(Color(0.08, 0.14, 0.24), 0.0, 0.15, 0.6)
-	var lamp := MeshUtil.material(Color(0.75, 0.88, 1.0) if t > 0.0 else Color(1.0, 0.8, 0.7), 0.9, 0.3, 0.0)
-	for d: Vector3 in [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)]:
-		var along := Vector3(absf(d.z), 0, absf(d.x))
-		var face := pos + d * (base.x * 0.5 + 0.04)
-		_visual_box(face + Vector3(0, 5.2, 0), along * 10.0 + d.abs() * 0.06 + Vector3(0, 1.2, 0), glass)
-		_visual_box(face + Vector3(0, 2.6, 0) + along * 3.2, along * 4.0 + d.abs() * 0.08 + Vector3(0, 3.4, 0), _paint(col))
-		_star_decal(face + Vector3(0, 2.6, 0) + along * 3.2 + d * 0.06, d, 2.6)
-	# Cabin on top.
-	var cab := Vector3(10, 4.0, 10)
-	var ctop := pos + Vector3(0, base.y, 0)
-	_visual_box(ctop + Vector3(0, 0.6, 0), Vector3(cab.x, 1.2, cab.z), _concrete(CONCRETE * 0.8))
-	_visual_box(ctop + Vector3(0, 2.4, 0), Vector3(cab.x - 0.4, 2.4, cab.z - 0.4), glass)
-	_visual_box(ctop + Vector3(0, 3.8, 0), Vector3(cab.x + 1.2, 0.5, cab.z + 1.2), _paint(col))
-	_visual_box(ctop + Vector3(0, 4.15, 0), Vector3(cab.x + 1.4, 0.2, cab.z + 1.4), _steel_mat)
-	for d2: Vector3 in [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)]:
-		var along2 := Vector3(absf(d2.z), 0, absf(d2.x))
-		_visual_box(ctop + d2 * (cab.x * 0.5 - 0.1) + Vector3(0, 1.5, 0), along2 * (cab.x - 0.6) + d2.abs() * 0.1 + Vector3(0, 0.12, 0), lamp)
-	_visual_box(ctop + Vector3(2.5, 6.4, 2.5), Vector3(0.2, 5.0, 0.2), _steel_mat)
-	_visual_box(ctop + Vector3(2.5, 8.9, 2.5), Vector3(0.5, 0.3, 0.5), MeshUtil.material(Color(1.0, 0.25, 0.2), 1.5, 0.4, 0.0))
 
 
-## Raised terrace along a side wall (sx picks which wall in blue frame), ramp at the
-## centre end, broken railing on the field edge so you can shoot (or drop) off it.
-func _terrace(t: float, sx: float, col: Color) -> void:
-	var c := Vector3(sx * (SIZE * 0.5 - TERRACE_W * 0.5), 0, (TERRACE_Z.x + TERRACE_Z.y) * 0.5)
-	var half := Vector2(TERRACE_W * 0.5, (TERRACE_Z.y - TERRACE_Z.x) * 0.5)
-	_platform(_tw(c, t), half, TERRACE_H, CONCRETE * 0.88, col)
-	_ramp(_tw(Vector3(c.x + sx * 1.0, 0, TERRACE_Z.x), t), Vector3(0, 0, -t), 12.0, _ramp_len(TERRACE_H), TERRACE_H, col)
-	var ex := c.x - sx * (half.x - 0.3)
-	var z := TERRACE_Z.x + 2.0
-	while z + 10.0 <= TERRACE_Z.y - 1.0:
-		_rail(_tw(Vector3(ex, TERRACE_H, z), t), _tw(Vector3(ex, TERRACE_H, z + 10.0), t), col)
-		z += 16.0
 
 
 ## A slab deck from y0 up to y0 + size.y, with the floor texture (its markings) on top.
@@ -1050,8 +797,8 @@ func _build_stands() -> void:
 		_visual_box(Vector3(side * (o - 1.05), 25.0, 0), Vector3(0.06, 2.0, o * 2.0), _paint(Color(0.2, 0.22, 0.28)))
 	# Railing along the front of the stands, just above the wall.
 	for side: float in [-1.0, 1.0]:
-		_visual_box(Vector3(0, WALL_HEIGHT + 1.6, side * (STAND_INNER + 0.1)), Vector3(SIZE + 4.0, 0.08, 0.08), _steel_mat)
-		_visual_box(Vector3(side * (STAND_INNER + 0.1), WALL_HEIGHT + 1.6, 0), Vector3(0.08, 0.08, SIZE + 4.0), _steel_mat)
+		_visual_box(Vector3(0, WALL_HEIGHT + 1.6, side * (STAND_INNER + 0.1)), Vector3(field_size + 4.0, 0.08, 0.08), _steel_mat)
+		_visual_box(Vector3(side * (STAND_INNER + 0.1), WALL_HEIGHT + 1.6, 0), Vector3(0.08, 0.08, field_size + 4.0), _steel_mat)
 
 
 ## Cantilevered roof over the upper stands on all four sides; the field stays open.
@@ -1080,7 +827,7 @@ func _build_roof() -> void:
 			_truss(Vector3(side * o, 0, a), Vector3(-side, 0, 0))
 	# Team banners hanging under the roof front.
 	for i in 7:
-		var a2 := -SIZE * 0.4 + i * SIZE * 0.8 / 6.0
+		var a2 := -field_size * 0.4 + i * field_size * 0.8 / 6.0
 		for side: float in [-1.0, 1.0]:
 			_banner(Vector3(a2, ROOF_FRONT_H - 6.0, side * (ROOF_INNER + 0.4)), team_color_at(side), Vector3(0, 0, -side))
 			_banner(Vector3(side * (ROOF_INNER + 0.4), ROOF_FRONT_H - 6.0, a2), team_color_at(a2), Vector3(-side, 0, 0))
@@ -1177,7 +924,7 @@ func _build_skyline() -> void:
 	var leaves := MeshUtil.material(Color(0.2, 0.32, 0.17), 0.0, 0.95, 0.0)
 	for i in 90:
 		var ta := TAU * i / 90.0
-		var tr := _rng.randf_range(185.0, 215.0) * SIZE / 240.0
+		var tr := _rng.randf_range(185.0, 215.0) * field_size / 240.0
 		var blob := MeshInstance3D.new()
 		var sm := SphereMesh.new()
 		var rad := _rng.randf_range(7.0, 11.0)
@@ -1191,7 +938,7 @@ func _build_skyline() -> void:
 		add_child(blob)
 	for i in 40:
 		var ang := TAU * i / 40.0 + _rng.randf_range(-0.05, 0.05)
-		var r := _rng.randf_range(420.0, 520.0) * SIZE / 240.0
+		var r := _rng.randf_range(420.0, 520.0) * field_size / 240.0
 		var hgt := _rng.randf_range(24.0, 80.0)
 		var w := _rng.randf_range(14.0, 30.0)
 		var p := Vector3(cos(ang) * r, hgt * 0.5, sin(ang) * r)
@@ -1199,74 +946,6 @@ func _build_skyline() -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
-## Hangar block running along Z with a tunnel through it along X (headroom and width for a
-## Titan with its walls out), a long stair ramp at each end, rails on both long edges with a
-## drop gap on the outer one, lamps and crates in the tunnel.
-func _bridge(c: Vector3, sz: float) -> void:
-	var half := BRIDGE_HALF
-	var tun := TUNNEL_HALF_W
-	var stripe := team_color_at(sz)
-	var lamp := MeshUtil.material(Color(1.0, 0.9, 0.66), 1.2, 0.4, 0.0)
-	# Two solid walls either side of the tunnel, and the roof slab over it.
-	for side: float in [-1.0, 1.0]:
-		var wz := c.z + side * (tun + (half.y - tun) * 0.5)
-		var wsize := Vector3(half.x * 2.0, BRIDGE_H, half.y - tun)
-		var body := _solid(Vector3(c.x, 0, wz), wsize)
-		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = wsize
-		mi.mesh = bm
-		mi.material_override = _concrete(CONCRETE * 0.9)
-		body.add_child(mi)
-		_band(body, Vector3(0, -BRIDGE_H * 0.5, 0), wsize, 1.8, 2.6, stripe)
-		_band(body, Vector3(0, -BRIDGE_H * 0.5, 0), wsize, 0.0, 0.45, Color(0.9, 0.72, 0.15))
-		for k in 3:
-			_visual_box(Vector3(c.x - half.x + 3.5 + k * (half.x * 2.0 - 7.0) / 2.0, 4.6, c.z + side * (tun - 0.03)), Vector3(2.4, 0.28, 0.06), lamp)
-		_cover(Vector3(c.x + side * 4.0, 0, c.z + side * (tun - 1.05)), Vector3(4.0, 2.6, 2.0), "crates")
-	var roof := Vector3(half.x * 2.0, BRIDGE_H - TUNNEL_H, tun * 2.0)
-	var rb := StaticBody3D.new()
-	rb.collision_layer = Tank.LAYER_WORLD
-	rb.position = Vector3(c.x, TUNNEL_H + roof.y * 0.5, c.z)
-	var col := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = roof
-	col.shape = box
-	rb.add_child(col)
-	var rmi := MeshInstance3D.new()
-	var rmesh := BoxMesh.new()
-	rmesh.size = roof
-	rmi.mesh = rmesh
-	rmi.material_override = _concrete(CONCRETE * 0.85)
-	rb.add_child(rmi)
-	add_child(rb)
-	# Tunnel mouth frames in the team colour, a dark ceiling with lamps.
-	for sx: float in [-1.0, 1.0]:
-		_visual_box(Vector3(c.x + sx * (half.x + 0.05), TUNNEL_H + 0.35, c.z), Vector3(0.12, 0.7, tun * 2.0 + 0.4), _paint(stripe))
-	_visual_box(Vector3(c.x, TUNNEL_H - 0.02, c.z), Vector3(half.x * 2.0, 0.04, tun * 2.0), _strap_mat)
-	for k in 3:
-		_visual_box(Vector3(c.x, TUNNEL_H - 0.06, c.z - tun + 3.0 + k * (tun * 2.0 - 6.0) / 2.0), Vector3(half.x * 1.4, 0.06, 0.5), lamp)
-	# Deck surface.
-	var top := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(half.x * 2.0, half.y * 2.0)
-	top.mesh = pm
-	top.material_override = _ground_top(c, half)
-	top.position = Vector3(c.x, BRIDGE_H + 0.01, c.z)
-	add_child(top)
-	# Ramps at both ends.
-	var rl := _ramp_len(BRIDGE_H)
-	_ramp(Vector3(c.x, 0, c.z + sz * half.y), Vector3(0, 0, sz), 14.0, rl, BRIDGE_H, stripe)
-	_ramp(Vector3(c.x, 0, c.z - sz * half.y), Vector3(0, 0, -sz), 14.0, rl, BRIDGE_H, stripe)
-	for ez: float in [-1.0, 1.0]:
-		for ex: float in [-1.0, 1.0]:
-			_rail(Vector3(c.x + ex * 7.2, BRIDGE_H, c.z + ez * (half.y - 0.3)), Vector3(c.x + ex * (half.x - 0.3), BRIDGE_H, c.z + ez * (half.y - 0.3)), stripe)
-	# Rails on the long edges: the centre-facing one whole, the wall-facing one with a gap.
-	var inner := c.x - signf(c.x) * (half.x - 0.3)
-	var outer := c.x + signf(c.x) * (half.x - 0.3)
-	_rail(Vector3(inner, BRIDGE_H, c.z - half.y + 0.3), Vector3(inner, BRIDGE_H, c.z + half.y - 0.3), stripe)
-	_rail(Vector3(outer, BRIDGE_H, c.z - half.y + 0.3), Vector3(outer, BRIDGE_H, c.z - 4.0), stripe)
-	_rail(Vector3(outer, BRIDGE_H, c.z + 4.0), Vector3(outer, BRIDGE_H, c.z + half.y - 0.3), stripe)
-	_barrier(Vector3(inner - signf(c.x) * 0.0 + signf(c.x) * 1.6, BRIDGE_H, c.z), Vector3(1.4, 1.3, 8.0))
 
 
 ## A raised slab with a walkable top showing the floor markings, a painted band and trim.
@@ -1384,7 +1063,7 @@ func _cliff(r: Rect2) -> void:
 # --- Navigation for bots --------------------------------------------------------
 
 func _register(pos: Vector3, size: Vector3) -> void:
-	if absf(pos.x) > SIZE * 0.5 or absf(pos.z) > SIZE * 0.5:
+	if absf(pos.x) > field_size * 0.5 or absf(pos.z) > field_size * 0.5:
 		return # perimeter wall; the grid's edge handles it
 	obstacles.append(Rect2(pos.x - size.x * 0.5, pos.z - size.z * 0.5, size.x, size.z))
 
@@ -1403,8 +1082,8 @@ func _build_nav() -> void:
 	nm.edge_max_error = 1.0
 	nm.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
 	nm.geometry_collision_mask = Tank.LAYER_WORLD
-	var h := SIZE * 0.5
-	nm.filter_baking_aabb = AABB(Vector3(-h, -1.0, -h), Vector3(SIZE, 14.0, SIZE))
+	var h := field_size * 0.5
+	nm.filter_baking_aabb = AABB(Vector3(-h, -1.0, -h), Vector3(field_size, 14.0, field_size))
 	var src := NavigationMeshSourceGeometryData3D.new()
 	NavigationServer3D.parse_source_geometry_data(nm, src, self)
 	_obstruct_interiors(src)
@@ -1434,7 +1113,7 @@ func _obstruct_interiors(src: NavigationMeshSourceGeometryData3D) -> void:
 		var pts: Array[Vector3] = []
 		if cs.shape is BoxShape3D:
 			var h: Vector3 = (cs.shape as BoxShape3D).size * 0.5
-			if h.x > SIZE * 0.4 and h.z > SIZE * 0.4:
+			if h.x > field_size * 0.4 and h.z > field_size * 0.4:
 				continue # the floor
 			for sx in [-1.0, 1.0]:
 				for sy in [-1.0, 1.0]:
@@ -1518,27 +1197,6 @@ func _surface_below(p: Vector3) -> Vector3:
 	return hit.position if not hit.is_empty() else Vector3(p.x, 0.0, p.z)
 
 
-## Places worth driving through on the way somewhere (bots pick one per life, map_test checks
-## every one is reachable): {name, pos (on its surface), kind "high" / "tunnel"}.
-func hotspots() -> Array:
-	var out := []
-	for sx: float in [1.0, -1.0]:
-		var x0 := sx * SKY_X
-		out.append({"name": "skyway%+d_blue" % int(sx), "pos": Vector3(x0, SKY_TOP, 24.0), "kind": "high"})
-		out.append({"name": "skyway%+d_red" % int(sx), "pos": Vector3(x0, SKY_TOP, -24.0), "kind": "high"})
-		out.append({"name": "balcony%+d" % int(sx), "pos": Vector3(x0 - sx * (SKY_HALF.x + SKY_BALC.x * 0.5), SKY_TOP, 0.0), "kind": "high"})
-		out.append({"name": "tunnel%+d" % int(sx), "pos": Vector3(x0, 0.0, 0.0), "kind": "tunnel"})
-	for t: float in [1.0, -1.0]:
-		var nm := "blue" if t > 0.0 else "red"
-		out.append({"name": "deck_" + nm, "pos": _tw(TEAM_DECK_C + Vector3(-6, DECK_TOP_H, -4), t), "kind": "high"})
-		out.append({"name": "hangar_top_" + nm, "pos": _tw(HANGAR_C + Vector3(0, BRIDGE_H, 0), t), "kind": "high"})
-		out.append({"name": "hangar_tunnel_" + nm, "pos": _tw(HANGAR_C, t), "kind": "tunnel"})
-		out.append({"name": "side_deck_" + nm, "pos": _tw(DECK_C + Vector3(0, DECK_H, 14), t), "kind": "high"})
-		for sx: float in [1.0, -1.0]:
-			out.append({"name": "terrace_%s%+d" % [nm, int(sx)], "pos": _tw(Vector3(sx * (SIZE * 0.5 - TERRACE_W * 0.5), TERRACE_H, 70), t), "kind": "high"})
-		for i in DOCKS.size():
-			out.append({"name": "dock_%s%d" % [nm, i], "pos": _tw(DOCKS[i][0] + Vector3(0, DOCK_H, 0), t), "kind": "high"})
-	return out
 
 
 ## Drops a point onto the highest surface under it (a goal on a platform is on its top).
@@ -1623,9 +1281,9 @@ func _band(parent: Node3D, base_local: Vector3, size: Vector3, y0: float, y1: fl
 ## Floor texture cropped to a rectangle of the field, for the tops of platforms.
 func _ground_top(center: Vector3, half: Vector2) -> StandardMaterial3D:
 	var m := _ground_mat.duplicate() as StandardMaterial3D
-	m.albedo_texture = TEX_GROUND_TOP
-	m.uv1_scale = Vector3(half.x * 2.0 / SIZE, half.y * 2.0 / SIZE, 1.0)
-	m.uv1_offset = Vector3((center.x - half.x + SIZE * 0.5) / SIZE, (center.z - half.y + SIZE * 0.5) / SIZE, 0.0)
+	m.albedo_texture = ground_top_tex
+	m.uv1_scale = Vector3(half.x * 2.0 / field_size, half.y * 2.0 / field_size, 1.0)
+	m.uv1_offset = Vector3((center.x - half.x + field_size * 0.5) / field_size, (center.z - half.y + field_size * 0.5) / field_size, 0.0)
 	return m
 
 

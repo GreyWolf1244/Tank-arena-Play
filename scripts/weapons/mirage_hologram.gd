@@ -140,9 +140,10 @@ func _setup_look() -> void:
 	var fwd := Vector3(-global_basis.z.x, 0.0, -global_basis.z.z).normalized()
 	var right := Vector3(global_basis.x.x, 0.0, global_basis.x.z).normalized()
 	var pp := global_position + fwd * 40.0 + right * side * 18.0
-	pp.x = clampf(pp.x, -Arena.SIZE * 0.5 + 12.0, Arena.SIZE * 0.5 - 12.0)
-	pp.z = clampf(pp.z, -Arena.SIZE * 0.5 + 12.0, Arena.SIZE * 0.5 - 12.0)
 	var ar := find_arena(self)
+	var half := (ar.field_size if ar != null else Arena.DEFAULT_SIZE) * 0.5 - 12.0
+	pp.x = clampf(pp.x, -half, half)
+	pp.z = clampf(pp.z, -half, half)
 	if ar == null or ar.is_walkable(pp):
 		push_point = Vector3(pp.x, 0.0, pp.z)
 	_tinted = team == Tank.view_team

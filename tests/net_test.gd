@@ -176,6 +176,12 @@ func _lobby() -> void:
 		tm = 0.0
 		ok("lobby -> match", true)
 		ok("MATCH FOUND played before the match", _found_t >= 0.0)
+		# Maps: the host picked one (GameConfig.MAPS) and every side built that one.
+		ok("built a registered map", GameConfig.map_def(GameConfig.built_map_id).id == GameConfig.built_map_id and GameConfig.built_map_id != "", GameConfig.built_map_id)
+		if role == "host":
+			ok("host built its own pick", GameConfig.built_map_id == Net.map, Net.map)
+		else:
+			ok("client built the host's map id", Net.host_map != "" and GameConfig.built_map_id == Net.host_map and Net.map == Net.host_map, "built %s host %s" % [GameConfig.built_map_id, Net.host_map])
 		if _lobby_ui != null and is_instance_valid(_lobby_ui):
 			_lobby_ui.queue_free() # in the game the scene change frees it with the garage
 		_on_match_start()

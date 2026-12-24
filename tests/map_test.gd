@@ -17,7 +17,7 @@ var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	_rng.seed = 23
-	arena = Arena.new()
+	arena = GameConfig.make_arena(OS.get_environment("MAP"))
 	add_child(arena)
 	_run()
 
@@ -36,7 +36,7 @@ func _run() -> void:
 		n += 1
 	print("nav map iteration ", NavigationServer3D.map_get_iteration_id(arena.nav_map), " regions ", NavigationServer3D.map_get_regions(arena.nav_map).size())
 	var space := get_world_3d().direct_space_state
-	print("map SIZE %.0f (area %.0f m2), ramps %d, hotspots %d" % [Arena.SIZE, Arena.SIZE * Arena.SIZE, arena.ramps.size(), arena.hotspots().size()])
+	print("map SIZE %.0f (area %.0f m2), ramps %d, hotspots %d" % [arena.field_size, arena.field_size * arena.field_size, arena.ramps.size(), arena.hotspots().size()])
 	# ---------------------------------------------------------------- spawns
 	for team in 2:
 		for slot in 5:
@@ -59,7 +59,10 @@ func _run() -> void:
 		var ok_c := _box_clear(crest, basis, Vector3(w, 2.0, 7.8))
 		_check(ok_f and ok_c, "ramp %d (top %s, %.0f m wide, %.1f m high): 8 m clear at foot %s, crest %s" % [i, top, r.width, r.h, ok_f, ok_c])
 	# ---------------------------------------------------------------- nav reachability
-	var spots := [{"name": "zone", "pos": Vector3(0, 0, 0), "kind": "ground"}]
+	var spots := [{"name": "zone", "pos": arena.zone_center + Vector3(0, arena.zone_height, 0), "kind": "high" if arena.zone_height > 1.0 else "ground"}]
+	for k in 8: # the whole zone, not just its middle: points round its rim are reachable too
+		var a := k * TAU / 8.0
+		spots.append({"name": "zone_rim%d" % k, "pos": arena.zone_center + Vector3(cos(a) * (arena.zone_radius - 3.0), arena.zone_height, sin(a) * (arena.zone_radius - 3.0)), "kind": "zone"})
 	spots.append_array(arena.hotspots())
 	for team in 2:
 		var from := arena.get_spawn(team, 2).origin
@@ -71,23 +74,47 @@ func _run() -> void:
 			var level_ok := absf(end.y - to.y) < 1.2
 			_check(raw.size() > 1 and miss < 2.0 and level_ok, "nav team %d -> %s %s (%s): end %s, miss %.1f m" % [team, h.name, to, h.kind, end, miss])
 	# ---------------------------------------------------------------- tunnels
-	var tunnels := [Vector3(Arena.SKY_X, 0, 0), Vector3(-Arena.SKY_X, 0, 0), Arena._tw(Arena.HANGAR_C, 1.0), Arena._tw(Arena.HANGAR_C, -1.0)]
+	var tunnels := []
+	for tn in arena.tunnels():
+		tunnels.append(tn[0])
 	for c: Vector3 in tunnels:
 		for id in ["titan", "wasp"]:
 			for dir: float in [1.0, -1.0]:
-				var start := c + Vector3(-dir * 24.0, 0.3, 0)
-				var res: Dictionary = await _drive(id, start, Vector3(dir, 0, 0), 46.0, id == "titan")
+				# From 15 m out (the skyway tunnels' inner mouths face the hub's side ramps, which
+				# end 4 m short of them) to 15 m past the far mouth.
+				var start := c + Vector3(-dir * 15.0, 0.3, 0)
+				var res: Dictionary = await _drive(id, start, Vector3(dir, 0, 0), 30.0, id == "titan")
 				var under := _roof_over(c + Vector3(0, 1, 0))
 				_check(res.done and res.min_y > -0.5 and under, "tunnel %s: %s%s drives through heading %+d x (%.1f s, roof %s)" % [c, id, " walls out" if id == "titan" else "", int(dir), res.t, under])
 	# ---------------------------------------------------------------- skyways end to end
-	for sx: float in [1.0, -1.0]:
-		var x0 := sx * Arena.SKY_X
-		var L := Arena._ramp_len(Arena.SKY_TOP)
+	for sx: float in ([1.0, -1.0] if arena is StadiumMap else []):
+		var x0 := sx * StadiumMap.SKY_X
+		var L := Arena._ramp_len(StadiumMap.SKY_TOP)
 		for id in ["titan", "wasp", "ram"]:
 			for dz: float in [1.0, -1.0]:
-				var start := Vector3(x0, 0.3, -dz * (Arena.SKY_HALF.y + L + 8.0))
-				var res: Dictionary = await _drive(id, start, Vector3(0, 0, dz), (Arena.SKY_HALF.y + L + 6.0) * 2.0, false)
-				_check(res.done and res.max_y > Arena.SKY_TOP - 0.3 and res.min_y > -0.5, "skyway x=%+.0f: %s drives over it end to end heading %+d z (top y %.1f, %.1f s)" % [x0, id, int(dz), res.max_y, res.t])
+				var start := Vector3(x0, 0.3, -dz * (StadiumMap.SKY_HALF.y + L + 8.0))
+				var res: Dictionary = await _drive(id, start, Vector3(0, 0, dz), (StadiumMap.SKY_HALF.y + L + 6.0) * 2.0, false)
+				_check(res.done and res.max_y > StadiumMap.SKY_TOP - 0.3 and res.min_y > -0.5, "skyway x=%+.0f: %s drives over it end to end heading %+d z (top y %.1f, %.1f s)" % [x0, id, int(dz), res.max_y, res.t])
+	# ---------------------------------------------------------------- raised centre hub
+	if arena is StadiumMap:
+		var hh := StadiumMap.HUB_HALF
+		var rl := Arena._ramp_len(StadiumMap.HUB_H)
+		_check(arena.in_zone(Vector3(0, StadiumMap.HUB_H, 0)) and arena.zone_height == StadiumMap.HUB_H, "zone is on the hub top (y %.1f, r %.0f)" % [arena.zone_height, arena.zone_radius])
+		# Nothing on the hub top inside the zone: rays straight down land on the deck.
+		var blocked := 0
+		for gx in range(-13, 14, 2):
+			for gz in range(-13, 14, 2):
+				if Vector2(gx, gz).length() > arena.zone_radius - 0.5:
+					continue
+				var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(gx, 12, gz), Vector3(gx, -1, gz), Tank.LAYER_WORLD))
+				if hit.is_empty() or absf(hit.position.y - StadiumMap.HUB_H) > 0.05:
+					blocked += 1
+		_check(blocked == 0, "hub top: the zone is clear deck (%d blocked points)" % blocked)
+		for d: Vector3 in [Vector3(0, 0, 1), Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(-1, 0, 0)]:
+			for id in ["wasp", "titan"]:
+				var start := -d * (hh + rl + 8.0) + Vector3(0, 0.3, 0)
+				var res: Dictionary = await _drive(id, start, d, (hh + rl + 6.0) * 2.0, false)
+				_check(res.done and res.max_y > StadiumMap.HUB_H - 0.3 and res.min_y > -0.5, "hub: %s drives up, across the star and down heading %s (top y %.1f, %.1f s)" % [id, d, res.max_y, res.t])
 	# ---------------------------------------------------------------- nobody falls out
 	var tanks: Array = []
 	var keys := ["wasp", "strongarm", "titan", "ram", "lockdown"]
@@ -107,7 +134,7 @@ func _run() -> void:
 		await get_tree().physics_frame
 		for t: Tank in tanks:
 			worst = minf(worst, t.global_position.y)
-			if absf(t.global_position.x) > Arena.SIZE * 0.5 or absf(t.global_position.z) > Arena.SIZE * 0.5 or t.global_position.y < -2.0:
+			if absf(t.global_position.x) > arena.field_size * 0.5 or absf(t.global_position.z) > arena.field_size * 0.5 or t.global_position.y < -2.0:
 				out += 1
 				if not t.has_meta("out"):
 					t.set_meta("out", true)

@@ -7,7 +7,7 @@ var arena: Arena
 
 func _ready() -> void:
 	var t0 := Time.get_ticks_msec()
-	arena = Arena.new()
+	arena = GameConfig.make_arena(OS.get_environment("MAP"))
 	add_child(arena)
 	print("BUILD_MS ", Time.get_ticks_msec() - t0)
 	cam = Camera3D.new()
@@ -15,10 +15,10 @@ func _ready() -> void:
 	cam.far = 2000.0
 	add_child(cam)
 	cam.make_current()
-	var h := Arena.SIZE * 0.5
+	var h := Arena.DEFAULT_SIZE * 0.5
 	var shots := {
 		"overview": [Vector3(-h * 0.9, h * 0.55, -h * 1.05), Vector3(0, 0, 0)],
-		"spawn_blue": [Vector3(0, 3.5, Arena.HOME_Z + 8.0), Vector3(0, 1, 0)],
+		"spawn_blue": [Vector3(0, 3.5, StadiumMap.HOME_Z + 8.0), Vector3(0, 1, 0)],
 		"centre": [Vector3(20, 3.5, 30), Vector3(-20, 1, -40)],
 	}
 	var total := 0.0

@@ -63,25 +63,25 @@ const EASE_IN := 0.12 ## seconds to slow into a freeze
 const EASE_OUT := 0.2 ## and to speed back up
 
 ## The tunnel: centred on x = 0 in the blue end wall (z = +120), opening toward -Z.
-const GATE_Z := Arena.SIZE * 0.5 - 0.15
+static var GATE_Z := 340.0 * 0.5 - 0.15 ## field_size / 2 (Arena.spot("team_gate_z"))
 ## The walkout, the drift shot and the heli run were laid out for the old 240 m field with the
 ## gate at z 119.85; on the 340 m field (2026-12-23) they keep their shape, moved back with the
 ## gate by Z_OFF.
-const Z_OFF := GATE_Z - 119.85
+static var Z_OFF := GATE_Z - 119.85
 const GATE_W := 12.4
 const GATE_H := 6.2
 const GATE_DEPTH := 4.4
 ## Tank 2's jump: up the blue end ramp of the east skyway and off its crest onto the deck.
-const RAMP_TOP_Z := Arena.SKY_HALF.y
-const RAMP_L := 26.0 ## Arena._ramp_len(Arena.SKY_TOP)
-const RAMP_H := Arena.SKY_TOP
-const RAMP_X := Arena.SKY_X
+static var RAMP_TOP_Z := StadiumMap.SKY_HALF.y ## Arena.spot("team_ramp") = [x, top z, h, length]
+static var RAMP_L := 26.0 ## Arena._ramp_len(StadiumMap.SKY_TOP)
+static var RAMP_H := StadiumMap.SKY_TOP
+static var RAMP_X := StadiumMap.SKY_X
 ## Shot B's camera keys were laid out round the old plaza ramp (x 6, top z 30, 4.4 high) on a
 ## 60 m deck; _b() moves them onto the skyway deck (22 m wide: half the sideways offset).
-const B_OFF := Vector3(RAMP_X - 6.0, RAMP_H - 4.4, RAMP_TOP_Z - 30.0)
+static var B_OFF := Vector3(RAMP_X - 6.0, RAMP_H - 4.4, RAMP_TOP_Z - 30.0)
 const JUMP_V := 34.0
 const JUMP_G := 11.0
-const ENEMY_C := Vector3(-2, 0, 94 + Z_OFF) ## drift shot: the red dummy
+static var ENEMY_C := Vector3(-2, 0, 94 + Z_OFF) ## drift shot: the red dummy
 const CROSS_X := 7.9 ## drift shot: where the two paths cross (z = 94)
 const DRIFT_V := 17.0
 const SMOKE_COL := Color(0.2, 0.44, 1.0)
@@ -126,7 +126,7 @@ var _shake := 0.0
 var _rng := RandomNumberGenerator.new()
 var _hidden: Array = []
 var _paused_nodes: Array = []
-var _deck_y := Arena.DECK_TOP
+var _deck_y := StadiumMap.DECK_TOP
 var _blown := {}
 var _last_look := Vector3.ZERO
 var _cam_keys_cache := {}
@@ -134,6 +134,16 @@ var _freeze_cam := {} ## freeze index -> camera transform when it started (banne
 
 
 func _ready() -> void:
+	# This map's set points (Arena.camera_spots; the stadium's numbers when a map has none).
+	GATE_Z = float(Arena.spot("team_gate_z", (arena.field_size if arena != null else 340.0) * 0.5 - 0.15))
+	Z_OFF = GATE_Z - 119.85
+	var jr: Array = Arena.spot("team_ramp", [StadiumMap.SKY_X, StadiumMap.SKY_HALF.y, StadiumMap.SKY_TOP, 26.0])
+	RAMP_X = float(jr[0])
+	RAMP_TOP_Z = float(jr[1])
+	RAMP_H = float(jr[2])
+	RAMP_L = float(jr[3])
+	B_OFF = Vector3(RAMP_X - 6.0, RAMP_H - 4.4, RAMP_TOP_Z - 30.0)
+	ENEMY_C = Vector3(-2, 0, 94 + Z_OFF)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_base_scale = Engine.time_scale
 	_build_story_table()

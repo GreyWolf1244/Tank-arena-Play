@@ -11,7 +11,7 @@ var targets: Array[Tank] = []
 
 
 func _ready() -> void:
-	arena = Arena.new()
+	arena = GameConfig.make_arena(OS.get_environment("MAP"))
 	add_child(arena)
 	shooter = _tank("res://data/tanks/strongarm.tres", 0, Vector3(0, 0.2, 111), 0.0)
 	# Front-on, angled, side-on, rear-facing targets in a line 40 m ahead.

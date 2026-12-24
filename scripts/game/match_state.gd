@@ -103,7 +103,9 @@ func _physics_process(delta: float) -> void:
 func is_in_zone(p: Vector3) -> bool:
 	if mode == GameConfig.MODE_TDM:
 		return false
-	return Vector2(p.x, p.z).length() < Arena.ZONE_RADIUS
+	if arena != null and is_instance_valid(arena):
+		return arena.in_zone(p)
+	return Vector2(p.x, p.z).length() < 14.0
 
 
 func _on_destroyed(victim: Node, killer: Node) -> void:

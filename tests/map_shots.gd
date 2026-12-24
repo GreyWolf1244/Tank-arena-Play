@@ -11,12 +11,15 @@ var VIEWS := [
 	["map_overpass", Vector3(-12, 18, -70), Vector3(-46, 6, 10), 60.0],
 	["map_deck", Vector3(-8, 16, -60), Vector3(-47, 4, -112), 60.0],
 	["map_ground", Vector3(70, 3.0, 20), Vector3(0, 2.0, -40), 66.0],
+	["map_centre", Vector3(-38, 22, 52), Vector3(0, 2.0, 0), 58.0],
+	["map_centre2", Vector3(30, 9, -40), Vector3(0, 3.0, 0), 64.0],
 	["map_topdown", "top"],
 ]
 var frame := 0
 var view := 0
 var cam := Camera3D.new()
 var out := "user://"
+var arena_size := 340.0
 
 func _ready() -> void:
 	if OS.get_environment("SHOTS_OUT") != "":
@@ -24,8 +27,9 @@ func _ready() -> void:
 	if OS.get_environment("MAP_VIEWS") != "":
 		var keep := OS.get_environment("MAP_VIEWS").split(",")
 		VIEWS = VIEWS.filter(func(v): return keep.has(v[0]))
-	var arena: Arena = load("res://scripts/world/arena.gd").new()
+	var arena: Arena = GameConfig.make_arena(OS.get_environment("MAP"))
 	add_child(arena)
+	arena_size = arena.field_size
 	cam.far = 2500.0
 	add_child(cam)
 	cam.make_current()
@@ -35,7 +39,7 @@ func _view(i: int) -> void:
 	var v: Array = VIEWS[i]
 	if v[1] is String:
 		cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-		cam.size = Arena.SIZE + 20.0
+		cam.size = arena_size + 20.0
 		cam.look_at_from_position(Vector3(0, 300, 0), Vector3.ZERO, Vector3(0, 0, -1))
 		for we in find_children("*", "WorldEnvironment", true, false):
 			we.environment.fog_enabled = false

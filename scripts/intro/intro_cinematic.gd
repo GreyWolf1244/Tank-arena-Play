@@ -42,14 +42,14 @@ const GARAGE_O := Vector3(0, -420, 0) ## the garage set lives far under the aren
 const GARAGE_LAYER := 1 << 9 ## lit only by the garage's own lights
 ## The flight was laid out on the old 240 m field; on the 340 m one (2026-12-23) every
 ## horizontal distance scales by K (heights stay: the stands and roof keep theirs).
-const K := Arena.SIZE / 240.0
-const CAM_A := Vector3(0, 52, 150 * K) ## the jets shot: above the south stand roof
-const ORBIT_R := 85.0 * K
+static var K := 340.0 / 240.0 ## Arena.spot("intro_k")
+static var CAM_A := Vector3(0, 52, 150 * K) ## the jets shot: above the south stand roof
+static var ORBIT_R := 85.0 * K
 const ORBIT_Y := 16.0
 const ORBIT_END := -3.49 ## heli lap: from the south end, clockwise, about 200 degrees
 const CAM_END_PHI := -4.42 ## camera ends on the east side looking west at the fight
 ## Where the staged battle happens (east of the plaza), blue to the south, red to the north.
-const BATTLE_C := Vector3(48 * K, 0, 0)
+static var BATTLE_C := Vector3(48 * K, 0, 0) ## Arena.spot("intro_battle")
 
 var main: Node ## the match scene (main.gd)
 var arena: Arena
@@ -80,6 +80,7 @@ var _heli_bank := 0.0
 var _ui: CanvasLayer
 var _fade: ColorRect
 var _skip_label: Label
+var _map_label: Label
 var _done := false
 var _played := {}
 var _unpaused := false
@@ -124,6 +125,11 @@ static func mark_seen() -> void:
 
 
 func _ready() -> void:
+	# This map's set points (Arena.camera_spots; the stadium's numbers when a map has none).
+	K = float(Arena.spot("intro_k", 340.0 / 240.0))
+	CAM_A = Vector3(0, 52, 150 * K)
+	ORBIT_R = 85.0 * K
+	BATTLE_C = Arena.spot("intro_battle", Vector3(48 * K, 0, 0))
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	can_skip = times_seen() >= 1 or OS.get_environment("INTRO_SKIPPABLE") == "1"
 	_build_ui()
@@ -196,6 +202,8 @@ func _unhandled_input(event: InputEvent) -> void:
 # ---------------------------------------------------------------- timeline
 
 func _update(delta: float) -> void:
+	if _map_label != null:
+		_map_label.modulate.a = clampf((_t - 1.5) / 0.8, 0.0, 1.0)
 	var t := _t
 	_cues()
 	_shake = maxf(_shake - delta * 1.1, 0.0)
@@ -648,6 +656,18 @@ func _build_ui() -> void:
 	_skip_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_skip_label.visible = can_skip
 	_ui.add_child(_skip_label)
+	# The arena's name (GameConfig.MAPS) in the bottom letterbox bar.
+	_map_label = Label.new()
+	_map_label.text = ((arena.display_name if arena != null else "") + "   ·   " + GameConfig.mode_title(GameConfig.mode)).to_upper()
+	_map_label.add_theme_font_size_override("font_size", 24)
+	_map_label.add_theme_color_override("font_color", Color(1, 1, 1, 0.9))
+	_map_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	_map_label.offset_left = 40
+	_map_label.offset_top = -66
+	_map_label.offset_right = 900
+	_map_label.offset_bottom = -30
+	_map_label.modulate.a = 0.0
+	_ui.add_child(_map_label)
 	_fade = ColorRect.new()
 	_fade.color = Color.BLACK
 	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)

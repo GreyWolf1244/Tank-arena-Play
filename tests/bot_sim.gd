@@ -20,6 +20,17 @@ var paradox := {"stamps": 0, "rewinds": 0, "expired": 0, "residue_soaked": 0, "r
 var last_pos := {}
 var map_use := {"samples": 0, "high": 0, "tunnel": 0, "tanks_high": {}, "tanks_tunnel": {}, "parked_max": 0} ## 2026-12-23 map: decks / tunnels
 var still := {}
+## Where the fighting happens: landed hits on tanks (at the target) and kills (at the victim),
+## by third of the field across X (left x < -SIZE/6, centre, right x > SIZE/6).
+var fights := {"hit": [0, 0, 0], "kill": [0, 0, 0]}
+var lane_pos := {"in": 0, "out": 0, "flank_in": 0, "flank_n": 0, "states": {}} ## laned bots: samples inside their lane's third
+
+
+func _third(p: Vector3) -> int:
+	var s := 340.0
+	if main != null and main.arena != null and "size" in main.arena:
+		s = float(main.arena.get("size"))
+	return 0 if p.x < -s / 6.0 else (2 if p.x > s / 6.0 else 1)
 
 
 func _ready() -> void:
@@ -31,6 +42,13 @@ func _ready() -> void:
 	main = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
 	Events.shot_fired.connect(func(_t): shots += 1)
+	Events.shell_hit.connect(func(i):
+		var tg = i.get("target")
+		if tg is Tank and not (tg is MirageHologram) and is_instance_valid(tg) and int(i.get("damage", 0)) > 0:
+			fights.hit[_third(tg.global_position)] += 1)
+	Events.tank_destroyed.connect(func(v, _k):
+		if v is Tank and not (v is MirageHologram):
+			fights.kill[_third(v.global_position)] += 1)
 	Events.shell_hit.connect(func(i): if i.target != null: hits += 1)
 	Events.ability_used.connect(func(_t, n): abilities[n] = abilities.get(n, 0) + 1)
 	Events.shell_hit.connect(func(i):
@@ -122,6 +140,17 @@ func _physics_process(_delta: float) -> void:
 			if t.alive and t.get_node_or_null("Bot") != null and not (t is MirageHologram):
 				map_use.samples += 1
 				var tp: Vector3 = t.global_position
+				var lb := t.get_node("Bot") as BotController
+				if lb.lane != "":
+					var inl := _third(tp) == _third(Vector3(lb._lane_x, 0, 0))
+					lane_pos["in" if inl else "out"] += 1
+					if lb._lane_kind == "flank":
+						lane_pos.flank_n += 1
+						if inl:
+							lane_pos.flank_in += 1
+						else:
+							var sn := lb.get_state_name()
+							lane_pos.states[sn] = int(lane_pos.states.get(sn, 0)) + 1
 				if tp.y > 1.8:
 					map_use.high += 1
 					map_use.tanks_high[t.name] = true
@@ -186,6 +215,17 @@ func _physics_process(_delta: float) -> void:
 					ghost[k] = int(ghost.get(k, 0)) + int(tk.kit.cloak_breaks[k])
 		print("GHOST cloaks ended by: ", ghost)
 		print("MAP USE samples=%d high=%d (%.0f%%) tunnel=%d (%.0f%%) bots_on_high_ground=%d bots_through_tunnels=%d parked_max=%d" % [map_use.samples, map_use.high, 100.0 * map_use.high / maxi(map_use.samples, 1), map_use.tunnel, 100.0 * map_use.tunnel / maxi(map_use.samples, 1), map_use.tanks_high.size(), map_use.tanks_tunnel.size(), map_use.parked_max])
+		var fh: Array = fights.hit
+		var fk: Array = fights.kill
+		var ft := [fh[0] + fk[0], fh[1] + fk[1], fh[2] + fk[2]]
+		var tot := maxi(ft[0] + ft[1] + ft[2], 1)
+		var lanes := {}
+		for n in get_tree().get_nodes_in_group("tanks"):
+			var bc := (n as Node).get_node_or_null("Bot")
+			if bc != null and "lane" in bc:
+				lanes[bc.lane] = int(lanes.get(bc.lane, 0)) + 1
+		print("LANE POS laned bots in their lane's third %d/%d, flankers %d/%d, flankers out of lane by state %s" % [lane_pos.in, lane_pos.in + lane_pos.out, lane_pos.flank_in, lane_pos.flank_n, lane_pos.states])
+		print("FIGHTS left/centre/right hits=%s kills=%s share=%.0f%%/%.0f%%/%.0f%% lanes=%s" % [fh, fk, 100.0 * ft[0] / tot, 100.0 * ft[1] / tot, 100.0 * ft[2] / tot, lanes])
 		print("SIM DONE over=", g.over, " winner=", g.winner, " abilities=", abilities, " heals=", heals, " vehement=", vehement, " burn_dmg=", Burn.total_damage, " enforcer=", enforcer, " clamps fired/latched=%d/%d" % [TreadClamp.fired, TreadClamp.latched], " relentless=", relentless, " mirage=", mirage, " lockdown=", lockdown, " scatter=", scatter, " paradox=", _paradox_report(), " titan=", _titan_report(), " mimic=", _mimic_report(), " ram=", _ram_report())
 		get_tree().quit()
 
