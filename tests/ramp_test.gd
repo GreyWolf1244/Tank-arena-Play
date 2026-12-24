@@ -80,7 +80,8 @@ func _drive(id: String, ri: int, up: bool, wiggle: bool) -> Dictionary:
 	var flips := 0
 	var yaw_err := 0.0
 	var reached := false
-	var top_y: float = float(r.h)
+	var base_y: float = (r.top as Vector3).y # 0 on the stadium; Frostgate's slipways start on the ice
+	var top_y: float = base_y + float(r.h)
 	var limit := int((float(r.length) + 16.0) / maxf(t.data.forward_speed * 0.45, 1.0) * 60.0) + 120
 	for i in limit:
 		t.intent.throttle = 1.0
@@ -105,7 +106,7 @@ func _drive(id: String, ri: int, up: bool, wiggle: bool) -> Dictionary:
 		if up and t.global_position.y > top_y - 0.2 and along < -1.0:
 			reached = true
 			break
-		if not up and t.global_position.y < 1.2 and along + t.data.hull_size.z * 0.5 > float(r.length) + 0.5 and t.is_on_floor():
+		if not up and t.global_position.y < base_y + 1.2 and along + t.data.hull_size.z * 0.5 > float(r.length) + 0.5 and t.is_on_floor():
 			reached = true
 			break
 	var what := "%s ramp %d %s%s" % [id, ri, "up" if up else "down", " wiggle" if wiggle else ""]

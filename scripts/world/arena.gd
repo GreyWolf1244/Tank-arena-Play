@@ -42,6 +42,11 @@ var zone_center := Vector3.ZERO ## Zone Control: the capture zone (horizontal di
 var zone_radius := 14.0
 var zone_height := 0.0 ## height of the zone's floor (a raised pad)
 var home_z := 146.0 ## spawn line distance from the centre (blue +Z, red -Z)
+var zone_min_y := -INF ## Zone Control: only tanks above this height count (a raised zone deck)
+var min_floor := 0.0 ## lowest drivable floor (Frostgate's ice is at -2)
+## Mirror-symmetric map (z -> -z, x kept) instead of point-symmetric: lanes() / via points
+## are used by red with only z negated.
+var mirror_sym := false
 var ground_tex: Texture2D = TEX_GROUND ## baked floor (markings + static shadows)
 var ground_top_tex: Texture2D = TEX_GROUND_TOP ## same, with only on-deck shadows (deck tops)
 ## The arena built last (the match's, or the boot trailer's): cinematics read camera spots here.
@@ -167,7 +172,20 @@ static func spot(key: String, fallback: Variant) -> Variant:
 
 ## Zone Control: is p inside the capture zone (horizontal distance from zone_center).
 func in_zone(p: Vector3) -> bool:
-	return Vector2(p.x - zone_center.x, p.z - zone_center.z).length() < zone_radius
+	return p.y > zone_min_y and Vector2(p.x - zone_center.x, p.z - zone_center.z).length() < zone_radius
+
+
+## Drift grip multiplier of the surface at p (1 = normal; Frostgate's ice is slippery). Virtual.
+func grip_at(_p: Vector3) -> float:
+	return 1.0
+
+
+## World position of a blue-frame point for a team (0 blue, 1 red): point-symmetric maps rotate
+## it 180 degrees for red, mirror maps flip only z.
+func frame_point(p: Vector3, team: int) -> Vector3:
+	if team == 0:
+		return p
+	return Vector3(p.x if mirror_sym else -p.x, p.y, -p.z)
 
 
 static func team_color_at(z: float) -> Color:
@@ -1083,7 +1101,7 @@ func _build_nav() -> void:
 	nm.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
 	nm.geometry_collision_mask = Tank.LAYER_WORLD
 	var h := field_size * 0.5
-	nm.filter_baking_aabb = AABB(Vector3(-h, -1.0, -h), Vector3(field_size, 14.0, field_size))
+	nm.filter_baking_aabb = AABB(Vector3(-h, min_floor - 1.0, -h), Vector3(field_size, 14.0 - min_floor, field_size))
 	var src := NavigationMeshSourceGeometryData3D.new()
 	NavigationServer3D.parse_source_geometry_data(nm, src, self)
 	_obstruct_interiors(src)
@@ -1146,7 +1164,7 @@ func _obstruct_interiors(src: NavigationMeshSourceGeometryData3D) -> void:
 				var side := dn.cross(Vector3.UP).normalized() * (float(r.width) * 0.5)
 				var tp: Vector3 = r.top
 				foot = PackedVector3Array([tp - side, tp + side, tp + side + dn * d0, tp - side + dn * d0])
-				top = 2.4
+				top = tp.y + 2.4
 				break
 		if is_ramp and foot.is_empty():
 			continue
@@ -1192,7 +1210,7 @@ func is_walkable(p: Vector3) -> bool:
 ## The surface a goal stands on: straight down from a little above its own height, so a
 ## goal in a tunnel stays in the tunnel and one on a deck stays on the deck.
 func _surface_below(p: Vector3) -> Vector3:
-	var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, maxf(p.y, 0.0) + 2.5, p.z), Vector3(p.x, -1.0, p.z), Tank.LAYER_WORLD)
+	var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, maxf(p.y, min_floor) + 2.5, p.z), Vector3(p.x, min_floor - 1.0, p.z), Tank.LAYER_WORLD)
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	return hit.position if not hit.is_empty() else Vector3(p.x, 0.0, p.z)
 
@@ -1201,7 +1219,7 @@ func _surface_below(p: Vector3) -> Vector3:
 
 ## Drops a point onto the highest surface under it (a goal on a platform is on its top).
 func _on_surface(p: Vector3) -> Vector3:
-	var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, 20.0, p.z), Vector3(p.x, -1.0, p.z), Tank.LAYER_WORLD)
+	var q := PhysicsRayQueryParameters3D.create(Vector3(p.x, 20.0, p.z), Vector3(p.x, min_floor - 1.0, p.z), Tank.LAYER_WORLD)
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	return hit.position if not hit.is_empty() else Vector3(p.x, 0.0, p.z)
 

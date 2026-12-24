@@ -72,20 +72,27 @@ func _run() -> void:
 			var end: Vector3 = raw[raw.size() - 1] if raw.size() > 0 else Vector3.INF
 			var miss := end.distance_to(to)
 			var level_ok := absf(end.y - to.y) < 1.2
+			if String(h.name).begins_with("zone") and arena.zone_min_y > -INF:
+				# A raised zone deck with things standing on it (Frostgate's generator housing):
+				# reaching the zone itself is what counts.
+				level_ok = arena.in_zone(end + Vector3(0, 0.3, 0))
+				miss = minf(miss, 0.0 if level_ok else miss)
 			_check(raw.size() > 1 and miss < 2.0 and level_ok, "nav team %d -> %s %s (%s): end %s, miss %.1f m" % [team, h.name, to, h.kind, end, miss])
 	# ---------------------------------------------------------------- tunnels
-	var tunnels := []
 	for tn in arena.tunnels():
-		tunnels.append(tn[0])
-	for c: Vector3 in tunnels:
+		var c: Vector3 = tn[0]
+		# Along the tunnel's long axis (x when equal: the stadium's skyway/hangar tunnels).
+		var ax := Vector3(1, 0, 0) if float(tn[1]) >= float(tn[2]) else Vector3(0, 0, 1)
+		var half := maxf(float(tn[1]), float(tn[2]))
+		var out := maxf(15.0, half + 4.0)
 		for id in ["titan", "wasp"]:
 			for dir: float in [1.0, -1.0]:
 				# From 15 m out (the skyway tunnels' inner mouths face the hub's side ramps, which
 				# end 4 m short of them) to 15 m past the far mouth.
-				var start := c + Vector3(-dir * 15.0, 0.3, 0)
-				var res: Dictionary = await _drive(id, start, Vector3(dir, 0, 0), 30.0, id == "titan")
+				var start := c - ax * dir * out + Vector3(0, 0.3, 0)
+				var res: Dictionary = await _drive(id, start, ax * dir, out * 2.0, id == "titan")
 				var under := _roof_over(c + Vector3(0, 1, 0))
-				_check(res.done and res.min_y > -0.5 and under, "tunnel %s: %s%s drives through heading %+d x (%.1f s, roof %s)" % [c, id, " walls out" if id == "titan" else "", int(dir), res.t, under])
+				_check(res.done and res.min_y > -0.5 and under, "tunnel %s: %s%s drives through heading %s (%.1f s, roof %s)" % [c, id, " walls out" if id == "titan" else "", ax * dir, res.t, under])
 	# ---------------------------------------------------------------- skyways end to end
 	for sx: float in ([1.0, -1.0] if arena is StadiumMap else []):
 		var x0 := sx * StadiumMap.SKY_X
@@ -115,6 +122,21 @@ func _run() -> void:
 				var start := -d * (hh + rl + 8.0) + Vector3(0, 0.3, 0)
 				var res: Dictionary = await _drive(id, start, d, (hh + rl + 6.0) * 2.0, false)
 				_check(res.done and res.max_y > StadiumMap.HUB_H - 0.3 and res.min_y > -0.5, "hub: %s drives up, across the star and down heading %s (top y %.1f, %.1f s)" % [id, d, res.max_y, res.t])
+	# ---------------------------------------------------------------- Frostgate
+	if arena is FrostgateMap:
+		_check(arena.in_zone(Vector3(0, 7.2, 10)) and arena.in_zone(Vector3(-10, 7.2, -9)) and not arena.in_zone(Vector3(0, 0.4, 13)) and not arena.in_zone(Vector3(13, 3.5, 0)),
+			"zone counts only tanks on the Crown deck (y > %.0f)" % arena.zone_min_y)
+		_check(arena.grip_at(Vector3(-130, -1.6, 60)) < 0.8 and arena.grip_at(Vector3(-90, 0.4, 60)) == 1.0 and arena.grip_at(Vector3(-153, 6.4, 80)) == 1.0,
+			"ice is slippery (grip x%.2f), snow and the shelf are not" % arena.grip_at(Vector3(-130, -1.6, 60)))
+		for d: Vector3 in [Vector3(0, 0, 1), Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(-1, 0, 0)]:
+			for id in ["wasp", "titan"]:
+				var start := -d * (FrostgateMap.CROWN_HALF + 36.0 + 8.0) + Vector3(0, 0.3, 0)
+				var res: Dictionary = await _drive(id, start, d, 8.0 + 36.0 + 5.0, false)
+				_check(res.done and res.max_y > FrostgateMap.CROWN_H - 0.3, "Crown: %s drives up the ramp heading %s onto the deck (top y %.1f, %.1f s)" % [id, d, res.max_y, res.t])
+		# Slipways: off the ice onto the snow
+		for z: float in [-134.0, -74.0, -40.0, 40.0, 74.0, 134.0]:
+			var res2: Dictionary = await _drive("strongarm", Vector3(-119, -1.7, z), Vector3(1, 0, 0), 26.0, false)
+			_check(res2.done and res2.max_y > -0.2, "slipway z %+.0f: off the ice up onto the snow (top y %.1f)" % [z, res2.max_y])
 	# ---------------------------------------------------------------- nobody falls out
 	var tanks: Array = []
 	var keys := ["wasp", "strongarm", "titan", "ram", "lockdown"]
@@ -134,12 +156,12 @@ func _run() -> void:
 		await get_tree().physics_frame
 		for t: Tank in tanks:
 			worst = minf(worst, t.global_position.y)
-			if absf(t.global_position.x) > arena.field_size * 0.5 or absf(t.global_position.z) > arena.field_size * 0.5 or t.global_position.y < -2.0:
+			if absf(t.global_position.x) > arena.field_size * 0.5 or absf(t.global_position.z) > arena.field_size * 0.5 or t.global_position.y < arena.min_floor - 2.0:
 				out += 1
 				if not t.has_meta("out"):
 					t.set_meta("out", true)
 					print("   OUT %s at %s (frame %d, started %s)" % [t.data.key(), t.global_position, f, t.get_meta("start")])
-	_check(out == 0 and worst > -1.0, "40 tanks driving at random for 12 s: none left the world (lowest y %.2f)" % worst)
+	_check(out == 0 and worst > arena.min_floor - 1.0, "40 tanks driving at random for 12 s: none left the world (lowest y %.2f)" % worst)
 	for t in tanks:
 		t.queue_free()
 	print("MAP TEST DONE fails=%d" % fails)

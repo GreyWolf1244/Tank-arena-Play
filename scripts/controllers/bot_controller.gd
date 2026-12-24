@@ -575,7 +575,7 @@ func _set_lane(nm: String) -> void:
 	for l in arena.lanes():
 		if l.name == nm:
 			lane = nm
-			_lane_x = float(l.x) * own
+			_lane_x = float(l.x) * (1.0 if arena.mirror_sym else own)
 			_lane_kind = String(l.kind)
 	_plan_via()
 
@@ -601,7 +601,7 @@ func _plan_via() -> void:
 		var r: Array = routes[_rng.randi() % routes.size()]
 		for q in r:
 			var v: Vector3 = q[0] if q is Array else q
-			_via.append(Vector3(v.x * own, 0.0, v.z * own))
+			_via.append(arena.frame_point(v, tank.team)) # keeps its height (decks, the ice)
 			_via_hold.append(float(q[1]) if q is Array else 0.0)
 
 
@@ -668,15 +668,15 @@ func _via_run() -> bool:
 			_post_t = 0.0
 			_via_i += 1
 		return true
-	if me.distance_to(_via[_via_i]) < 7.0:
+	if me.distance_to(_flat(_via[_via_i])) < 7.0:
 		var hold := _via_hold[_via_i] if _via_i < _via_hold.size() else 0.0
-		if hold > 0.0 and not _ally_near(_via[_via_i], 9.0):
+		if hold > 0.0 and not _ally_near(_flat(_via[_via_i]), 9.0):
 			_post = me
 			_post_t = hold
 			return _via_run()
 		_via_i += 1
 		return _via_run()
-	if _via_i == 0 and _via.size() > 1 and me.distance_to(_via[1]) < me.distance_to(_via[0]) * 0.6:
+	if _via_i == 0 and _via.size() > 1 and me.distance_to(_flat(_via[1])) < me.distance_to(_flat(_via[0])) * 0.6:
 		_via_i = 1 # already past the first point
 	_go(_via[_via_i], 1.0)
 	return true
@@ -1090,7 +1090,15 @@ func _zone_spot() -> Vector3:
 	var a := id * 2.39996
 	var r := (arena.zone_radius if arena != null else 14.0) * (0.25 + 0.4 * fmod(id * 0.618, 1.0))
 	var zc := arena.zone_center if arena != null else Vector3.ZERO
-	return zc + Vector3(cos(a) * r, (arena.zone_height if arena != null else 0.0), sin(a) * r)
+	var zy := arena.zone_height if arena != null else 0.0
+	var spot := zc + Vector3(cos(a) * r, zy, sin(a) * r)
+	# Something solid on the zone (Frostgate's generator housing): turn to an open spot.
+	for k in 6:
+		if arena == null or arena.is_walkable(spot):
+			break
+		a += 1.05
+		spot = zc + Vector3(cos(a) * r, zy, sin(a) * r)
+	return spot
 
 
 ## Team deathmatch target: the nearest living enemy, or mid field when none is up.

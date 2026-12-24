@@ -44,6 +44,7 @@ const MODES: Array = [
 const MAPS: Array = [
 	{"id": "stadium", "name": "Tank Arena", "script": "res://scripts/world/maps/stadium_map.gd",
 		"casters": "res://tools/shadow_casters.json"}, # shadow bake input (default tools/maps/<id>_casters.json)
+	{"id": "frostgate", "name": "Frostgate", "script": "res://scripts/world/maps/frostgate_map.gd"},
 ]
 ## The map the next match builds; set by Net (online: the host's pick) or by the offline cycle.
 ## main.gd takes it (and clears it) when the match starts. "" = pick.
@@ -133,6 +134,8 @@ static func next_offline_map() -> String:
 
 ## Online: the host picks a random map for each match.
 static func random_map() -> String:
+	if OS.get_environment("MAP") != "":
+		return String(map_def(OS.get_environment("MAP")).id) # tests: force the host's pick
 	return String(MAPS[randi() % MAPS.size()].id)
 
 

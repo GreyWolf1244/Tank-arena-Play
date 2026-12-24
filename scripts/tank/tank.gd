@@ -315,6 +315,7 @@ const CLASS_DRIFT := {"light": 1.2, "medium": 1.0, "assault": 1.0, "support": 0.
 const SLIDE_FX_MIN := 2.2 ## sideways m/s before the tracks throw dust and leave skid marks
 var lat_speed := 0.0 ## sideways speed in the hull frame (+ = to the right)
 var grip_now := GRIP
+var surface_grip := 1.0 ## grip multiplier of the ground under the tracks (Arena.grip_at)
 var slide := 0.0 ## 0..1 how hard the tank is sliding (dust, skid marks, sound)
 var _skid_t := 0.0
 
@@ -378,6 +379,11 @@ func _drive(delta: float) -> void:
 	if speed_mult <= 0.05:
 		want_grip = GRIP * 2.0 # locked down (Lockdown legs, Enforcer): no sliding about
 	want_grip = maxf(want_grip, GRIP_MIN)
+	# The surface: Frostgate's river ice holds x0.75 (Ram's thrusters still bite: traction).
+	surface_grip = 1.0
+	if is_on_floor() and Arena.active != null and is_instance_valid(Arena.active):
+		surface_grip = minf(1.0, Arena.active.grip_at(global_position) * maxf(traction, 1.0))
+	want_grip *= surface_grip
 	grip_now += (want_grip - grip_now) * (1.0 - exp(-GRIP_RECOVER * delta))
 	lat_speed += (0.0 - lat_speed) * (1.0 - exp(-grip_now * delta))
 	slide = clampf((absf(lat_speed) - SLIDE_FX_MIN) / 4.0, 0.0, 1.0) if is_on_floor() else 0.0

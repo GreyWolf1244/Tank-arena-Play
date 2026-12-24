@@ -17,6 +17,12 @@ var fails := 0
 var ground: StaticBody3D
 
 
+## Stand-in for Frostgate's river ice: the whole test ground has its grip.
+class IceArena extends Arena:
+	func grip_at(_p: Vector3) -> float:
+		return FrostgateMap.ICE_GRIP
+
+
 func _ready() -> void:
 	# A big flat test ground (layer WORLD) for the handling checks; the arena comes in for the bots.
 	ground = StaticBody3D.new()
@@ -116,6 +122,33 @@ func _run() -> void:
 	_check(rm.drift_factor() < 1.0 / AbilityKit.RAM_TRACTION + 0.7 and rm.traction > 1.0, "Ram boost grip: traction %.2f, drift factor %.2f" % [rm.traction, rm.drift_factor()])
 	rm.queue_free()
 	await _frames(2)
+
+	# --- slippery ice (Frostgate's river, Arena.grip_at x0.75): more slide, grip still recovers,
+	# Ram's thrusters still bite
+	var ice := IceArena.new()
+	Arena.active = ice
+	var on_ice := await _turn("strongarm", true, 1.0)
+	var t_ice := _tank("strongarm", OPEN, 0.0)
+	var sg := 1.0
+	for i in 40:
+		t_ice.intent.throttle = 1.0
+		await get_tree().physics_frame
+		sg = minf(sg, t_ice.surface_grip)
+	t_ice.queue_free()
+	var rm2 := _tank("ram", OPEN, 0.0)
+	await _frames(2)
+	rm2.kit.charge = 1.0
+	rm2.kit.rm_left = 5.0
+	rm2.intent.throttle = 1.0
+	await _frames(3)
+	var sg_ram := rm2.surface_grip
+	rm2.queue_free()
+	Arena.active = null
+	ice.free()
+	await _frames(2)
+	_check(absf(sg - 0.75) < 0.001 and on_ice.slip > peak["strongarm_true"].slip * 1.1 and on_ice.after < 1.5,
+		"ice: grip x%.2f, strongarm slides more (%.1f > %.1f deg) and still grips again after (%.2f m/s)" % [sg, on_ice.slip, peak["strongarm_true"].slip, on_ice.after])
+	_check(sg_ram > 0.99, "ice: Ram's Coming through still grips (surface grip %.2f)" % sg_ram)
 
 	# --- bots in a real match don't park
 	await _bots()

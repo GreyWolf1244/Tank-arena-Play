@@ -24,11 +24,15 @@ var arena_size := 340.0
 func _ready() -> void:
 	if OS.get_environment("SHOTS_OUT") != "":
 		out = OS.get_environment("SHOTS_OUT").trim_suffix("/") + "/"
-	if OS.get_environment("MAP_VIEWS") != "":
-		var keep := OS.get_environment("MAP_VIEWS").split(",")
-		VIEWS = VIEWS.filter(func(v): return keep.has(v[0]))
 	var arena: Arena = GameConfig.make_arena(OS.get_environment("MAP"))
 	add_child(arena)
+	# A map may bring its own set of stills (camera_spots "shots").
+	if arena.camera_spots().has("shots") and OS.get_environment("MAP_VIEWS") == "":
+		VIEWS = arena.camera_spots().shots
+	if OS.get_environment("MAP_VIEWS") != "":
+		var keep := OS.get_environment("MAP_VIEWS").split(",")
+		var all: Array = VIEWS + (arena.camera_spots().get("shots", []) as Array)
+		VIEWS = all.filter(func(v): return keep.has(v[0]))
 	arena_size = arena.field_size
 	cam.far = 2500.0
 	add_child(cam)

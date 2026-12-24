@@ -89,6 +89,7 @@ var _rng := RandomNumberGenerator.new()
 var _cam_vel_pos := Vector3.ZERO
 var _last_look := Vector3.ZERO
 var _cam_key_cache := []
+var _fly_cache := []
 var _arena_sun: DirectionalLight3D
 var _hidden_ui: Array = []
 var _paused_nodes: Array = []
@@ -415,6 +416,9 @@ func _update_heli(t: float) -> void:
 
 func _heli_shot(t: float, _delta: float) -> void:
 	_cam.environment = null
+	if not _fly_keys().is_empty():
+		_fly_shot(t)
+		return
 	# The camera flies its own smooth path (a time-keyed spline, see _cam_keys) and is never
 	# attached to the heli: it only turns to keep the heli framed, banks into its own turns,
 	# and widens its lens when it dives. Everything is a pure function of t, so seeking works.
@@ -469,6 +473,63 @@ func _cam_keys() -> Array:
 	keys.append([T_END + 1.0, end_pos + (end_pos - Vector3(0, 19.0, 0)).normalized() * 1.5])
 	_cam_key_cache = keys
 	return keys
+
+
+## A map's own flyover (Arena.camera_spots "intro_fly": [spec seconds, position, look at],
+## Frostgate): from the heli's entrance to the end, the camera flies that path on its own (the
+## heli keeps its lap in the background). Spec time 0..20 s maps onto T_HELI..T_END - 0.8; the
+## first key starts where the jets shot left the camera, so there's no cut. No bank or tilt.
+func _fly_keys() -> Array:
+	if _fly_cache.is_empty():
+		var src: Array = Arena.spot("intro_fly", [])
+		if src.is_empty():
+			_fly_cache = [null]
+			return []
+		var span: float = float(src[src.size() - 1][0])
+		var k := (T_END - 0.8 - T_HELI) / maxf(span, 0.1)
+		var jets_end := CAM_A + Vector3(0, 0, -(T_HELI - T_CUT) * 2.5)
+		for i in src.size():
+			var e: Array = src[i]
+			var pos: Vector3 = e[1]
+			if i == 0:
+				pos = jets_end
+			_fly_cache.append([T_HELI + float(e[0]) * k, pos, e[2]])
+		_fly_cache.append([T_END + 1.0, _fly_cache[_fly_cache.size() - 1][1] + Vector3(0, 0.6, 1.2), _fly_cache[_fly_cache.size() - 1][2]])
+	return [] if _fly_cache[0] == null else _fly_cache
+
+
+func _fly_eval(k: Array, t: float, c: int) -> Vector3:
+	t = clampf(t, k[0][0], k[k.size() - 1][0])
+	var i := 0
+	while i < k.size() - 2 and t > k[i + 1][0]:
+		i += 1
+	var t0: float = k[i][0]
+	var t1: float = k[i + 1][0]
+	var h := t1 - t0
+	var u := (t - t0) / h
+	var u2 := u * u
+	var u3 := u2 * u
+	var p0: Vector3 = k[i][c]
+	var p1: Vector3 = k[i + 1][c]
+	var a0: int = maxi(i - 1, 0)
+	var b0: int = mini(i + 1, k.size() - 1)
+	var m0: Vector3 = (k[b0][c] - k[a0][c]) / (k[b0][0] - k[a0][0])
+	var a1: int = maxi(i, 0)
+	var b1: int = mini(i + 2, k.size() - 1)
+	var m1: Vector3 = (k[b1][c] - k[a1][c]) / (k[b1][0] - k[a1][0])
+	return p0 * (2 * u3 - 3 * u2 + 1) + m0 * h * (u3 - 2 * u2 + u) + p1 * (-2 * u3 + 3 * u2) + m1 * h * (u3 - u2)
+
+
+func _fly_shot(t: float) -> void:
+	var k := _fly_keys()
+	var pos := _fly_eval(k, t, 1)
+	var look := _fly_eval(k, t, 2)
+	# Ease out of the jets shot's view (ahead and down) onto the path's look point.
+	var jet_dir := Vector3(0, tan(deg_to_rad(-16.0)) * 40.0, -40.0).normalized()
+	var dir := jet_dir.slerp((look - pos).normalized(), smoothstep(T_HELI, T_HELI + 1.2, t))
+	var speed := (_fly_eval(k, t + 0.1, 1) - _fly_eval(k, t - 0.1, 1)).length() / 0.2
+	_cam.fov = clampf(52.0 + (speed - 14.0) * 0.2, 52.0, 62.0)
+	_place_cam(pos, pos + dir * 30.0, 0.0) # bank / tilt off (Daniel)
 
 
 ## Cubic Hermite through the keys with time-based tangents: smooth position and speed.

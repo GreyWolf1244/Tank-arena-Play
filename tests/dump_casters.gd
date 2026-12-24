@@ -19,6 +19,8 @@ func _ready() -> void:
 			stack.append(c)
 		if not (n is CollisionShape3D) or not (n.get_parent() is StaticBody3D):
 			continue
+		if n.get_parent().has_meta("floor"):
+			continue # a map's own floor slabs (Frostgate's ground and ice)
 		var cs := n as CollisionShape3D
 		var xf := cs.global_transform
 		var pts: Array = []

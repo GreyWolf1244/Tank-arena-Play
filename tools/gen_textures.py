@@ -234,7 +234,7 @@ def _hull(pts):
     return lo[:-1] + up[:-1]
 
 
-def ground_shadows(col, n, casters=None, names=("ground.jpg", "ground_top.jpg")):
+def ground_shadows(col, n, casters=None, names=("ground.jpg", "ground_top.jpg"), strength=0.48, blur=1.6, ao_k=0.28):
     """Bakes the sun's static shadows and soft contact shading into the floor, using the
     collider dump from tests/dump_casters.tscn (tools/shadow_casters.json). Writes
     ground.jpg (the field) and ground_top.jpg (tops of decks and platforms, which show the
@@ -281,11 +281,11 @@ def ground_shadows(col, n, casters=None, names=("ground.jpg", "ground_top.jpg"))
             foot = _hull([(round(p[0], 2), round(p[2], 2)) for p in pts])
             if len(foot) >= 3:
                 dt.polygon([pix(a, b) for a, b in foot], fill=255)
-    sh = np.asarray(shadow.filter(ImageFilter.GaussianBlur(1.6)), dtype=float) / 255.0
+    sh = np.asarray(shadow.filter(ImageFilter.GaussianBlur(blur)), dtype=float) / 255.0
     aom = np.asarray(ao.filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.GaussianBlur(9)), dtype=float) / 255.0
     tp = np.asarray(tops.filter(ImageFilter.GaussianBlur(1.6)), dtype=float) / 255.0
-    field = col * (1 - 0.48 * sh)[..., None] * (1 - 0.28 * aom)[..., None]
-    top = col * (1 - 0.48 * tp)[..., None]
+    field = col * (1 - strength * sh)[..., None] * (1 - ao_k * aom)[..., None]
+    top = col * (1 - strength * tp)[..., None]
     save(field, names[0], 90)
     save(top, names[1], 90)
 
@@ -466,7 +466,13 @@ if __name__ == "__main__":
     import sys
     if len(sys.argv) > 2 and sys.argv[1] == "--map":
         # python3 tools/gen_textures.py --map <id>: one map's floor only (stadium = ground()).
-        ground() if sys.argv[2] == "stadium" else ground_for_map(sys.argv[2])
+        if sys.argv[2] == "stadium":
+            ground()
+        elif sys.argv[2] == "frostgate":
+            import gen_frostgate
+            gen_frostgate.main()
+        else:
+            ground_for_map(sys.argv[2])
         sys.exit(0)
     ground()
     concrete()

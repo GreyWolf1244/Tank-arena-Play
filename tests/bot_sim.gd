@@ -203,6 +203,14 @@ func _physics_process(_delta: float) -> void:
 		lockdown.tanks = lds.size()
 		if not lds.is_empty():
 			print("lockdowns ", lds)
+		if OS.get_environment("LANE_DEBUG") != "":
+			var lp := []
+			for n in get_tree().get_nodes_in_group("tanks"):
+				var tk := n as Tank
+				var bc := tk.get_node_or_null("Bot") as BotController
+				if bc != null and bc.lane != "" and tk.alive:
+					lp.append("%s%d:%s(%.0f,%.0f,%.0f)%s" % ["B" if tk.team == 0 else "R", tk.team, bc.lane.substr(0, 1), tk.global_position.x, tk.global_position.y, tk.global_position.z, bc.get_state_name()])
+			print("lanes ", lp)
 		map_use.parked_max = maxi(map_use.parked_max, parked)
 		print("t=%ds score=%d-%d kills=%d-%d capture=%.2f owner=%d shots=%d hits=%d states=%s parked=%d %s stuck=%s" % [
 			frame / 60, g.score[0], g.score[1], g.kills[0], g.kills[1], g.capture, g.zone_owner, shots, hits, states, parked, parked_names, stuck])

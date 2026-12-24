@@ -53,7 +53,8 @@ const T_SHOT_D := 27.0
 const T_SWEEP := 29.0
 const T_PP := 29.85 ## Power Play fires; the freeze catches it 0.3 s in (ring half out, pillar thinning)
 const FIN_CAM := Vector3(12.0, 2.4, 9.0) ## finale camera at the freeze, from the centre star
-const FIN_R := 12.0 ## radius the three red tanks circle at
+static var FIN_R := 12.0 ## radius the three red tanks circle at (Arena.spot("team_star")[2])
+static var STAR := Vector2.ZERO ## the finale spot (x, z): Arena.spot("team_star")
 const T_BOOM := [32.25, 32.44, 32.62]
 const T_FADE := 34.4
 const T_END := 35.1
@@ -158,7 +159,10 @@ func _ready() -> void:
 	_cam.far = 1200.0
 	add_child(_cam)
 	_cam.make_current()
-	_deck_y = _ground(0.0, 0.0, 30.0)
+	var ts: Array = Arena.spot("team_star", [0.0, 0.0, 12.0])
+	STAR = Vector2(float(ts[0]), float(ts[1]))
+	FIN_R = float(ts[2])
+	_deck_y = _ground(STAR.x, STAR.y, 30.0)
 	_build_gate()
 	_build_smoke()
 	_build_tanks()
@@ -550,7 +554,7 @@ func _drift_pose(sc: float) -> void:
 func _finale_pose(sd: float, t: float) -> void:
 	var tk := _team[4]
 	tk.visible = true
-	var c := Vector3(0, _deck_y, 0)
+	var c := Vector3(STAR.x, _deck_y, STAR.y)
 	var spin := 0.9 * minf(sd, _sd_settle()) + 0.9 * _ease_after(sd - _sd_settle(), 1.4)
 	tk.global_transform = Transform3D(Basis(Vector3.UP, 0.4 + spin), c)
 	tk.turret.rotation.y = spin * 0.65
@@ -746,7 +750,7 @@ func _update_camera(t: float) -> void:
 		look = look.lerp(Vector3(29, 1.8, 80 + Z_OFF), smoothstep(25.9, 26.9, t) * 0.0)
 		fov = lerpf(44.0, 50.0, smoothstep(T_SHOT_C, 24.0, t)) + 10.0 * smoothstep(25.5, 26.8, t)
 	else:
-		var c := Vector3(0, _deck_y, 0)
+		var c := Vector3(STAR.x, _deck_y, STAR.y)
 		var top := c + Vector3(0, 46, 0.4)
 		pos = hermite([[T_SHOT_D - 1.0, top + Vector3(0, 2, 0)], [T_SHOT_D, top + Vector3(0, 0.5, 0)],
 			[T_SWEEP, top + Vector3(0.5, -6.0, 0.5)], [29.4, c + Vector3(9, 24, 12)], [29.75, c + Vector3(16, 8, 10)],
