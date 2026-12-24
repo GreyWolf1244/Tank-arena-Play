@@ -86,8 +86,11 @@ var _tick: AudioStreamPlayer
 
 func _ready() -> void:
 	LIP = Arena.spot("end_lip", LIP)
-	CAM_START = LIP + Vector3(-20.0, 2.6, -36.0)
-	CAM_NEAR = LIP + Vector3(-11.0, 2.2, -36.0)
+	# A map can move the camera ("end_cam": offset from the lip), e.g. to keep it out from
+	# under a bridge; CAM_NEAR keeps its 9 m drift to the right.
+	var co: Vector3 = Arena.spot("end_cam", Vector3(-20.0, 2.6, -36.0))
+	CAM_START = LIP + co
+	CAM_NEAR = LIP + co + Vector3(9.0, -0.4, 0.0)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_theta = atan2(RAMP_H, RAMP_L)
 	team = player.team if player != null else 0

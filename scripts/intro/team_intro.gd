@@ -77,6 +77,7 @@ static var RAMP_TOP_Z := StadiumMap.SKY_HALF.y ## Arena.spot("team_ramp") = [x, 
 static var RAMP_L := 26.0 ## Arena._ramp_len(StadiumMap.SKY_TOP)
 static var RAMP_H := StadiumMap.SKY_TOP
 static var RAMP_X := StadiumMap.SKY_X
+static var RAMP_SIDE := 1.0 ## -1 puts shot B's camera on the other side of the ramp (a wall on this one)
 ## Shot B's camera keys were laid out round the old plaza ramp (x 6, top z 30, 4.4 high) on a
 ## 60 m deck; _b() moves them onto the skyway deck (22 m wide: half the sideways offset).
 static var B_OFF := Vector3(RAMP_X - 6.0, RAMP_H - 4.4, RAMP_TOP_Z - 30.0)
@@ -143,6 +144,7 @@ func _ready() -> void:
 	RAMP_TOP_Z = float(jr[1])
 	RAMP_H = float(jr[2])
 	RAMP_L = float(jr[3])
+	RAMP_SIDE = float(jr[4]) if jr.size() > 4 else 1.0
 	B_OFF = Vector3(RAMP_X - 6.0, RAMP_H - 4.4, RAMP_TOP_Z - 30.0)
 	ENEMY_C = Vector3(-2, 0, 94 + Z_OFF)
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -769,7 +771,7 @@ func _update_camera(t: float) -> void:
 
 
 static func _b(v: Vector3) -> Vector3:
-	return Vector3(RAMP_X + (v.x - 6.0) * 0.5, v.y + B_OFF.y, v.z + B_OFF.z)
+	return Vector3(RAMP_X + (v.x - 6.0) * 0.5 * RAMP_SIDE, v.y + B_OFF.y, v.z + B_OFF.z)
 
 
 ## Camera at tank 1's freeze: ahead of it and to its right, at ground level, looking back.

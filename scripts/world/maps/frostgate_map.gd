@@ -14,7 +14,9 @@ extends Arena
 ## The shell is the canyon (rock walls east and west, the two dams at the ends, snowy peaks
 ## beyond) instead of the stadium. Overcast light, no shadows: the floor is baked by
 ## tools/gen_frostgate.py (python3 tools/gen_textures.py --map frostgate).
-## Deviations from the spec table (to keep 8 m clear at ramp feet/crests, map_test): Crow's
+## Deviations from the spec table (to keep 8 m clear at ramp feet/crests, map_test): the Intake
+## Bridges sit at z -+84 (spec -+100) so the team intro's walkout from the blue gate isn't under
+## one, and the two ice blocks that would sit under them moved to (-+30, -+70); Crow's
 ## Shelf front ramp ends at z -6 (not -2) so the two front ramps' feet don't meet; Pump Hall P1
 ## moved 1 m east (x 92); the ice gate pump station and gate wall W start at x -91.5; revetments
 ## 2 and 3 end at z -148 (not -140 / -142), else the pad at x 30 was boxed in (gaps < 6 m).
@@ -25,9 +27,10 @@ const QUAY_X := -112.0
 const SLIP_X := -100.0 ## slipways run from the quay (x -112) up to here
 const CROWN_HALF := 22.0
 const CROWN_H := 7.0
-const BRIDGE_Z := 100.0
+const BRIDGE_Z := 84.0 ## spec: 100; moved in 16 m so the team intro walkout clears it
 const BRIDGE_TOP := 7.5
 const ROOF_Y := 8.0
+const HOUSING_H := 1.8 ## generator housing on the Crown deck (spec 2.5)
 const ICE_GRIP := 0.75 ## drift grip on the ice (Hark's pick from the spec's 0.7-0.85)
 
 ## Spawn pads (blue frame, +Z; red is the mirror z -> -z), slot 0..4. Slot 2 (the player's) is
@@ -55,7 +58,7 @@ const PIECES := [
 	["iceblock", -84.0, -20.0, 6.0, 6.0, 0.0, 3.5, false],
 	["pipe", -48.0, -44.0, 16.0, 3.0, 0.0, 2.5, false],
 	["berm", -80.0, -56.0, 20.0, 4.0, 0.0, 1.6, false],
-	["iceblock", -26.0, -86.0, 6.0, 6.0, 0.0, 3.5, false],
+	["iceblock", -30.0, -70.0, 6.0, 6.0, 0.0, 3.5, false],
 	["pipe", -40.0, -30.0, 3.0, 14.0, 0.0, 2.5, false],
 	["iceblock", -60.0, -26.0, 6.0, 6.0, 0.0, 3.5, false],
 	["valve", -93.0, 0.0, 38.0, 24.0, 0.0, 7.0, true],
@@ -68,7 +71,7 @@ const PIECES := [
 	["transformer", 78.0, -44.0, 16.0, 8.0, 0.0, 5.0, false],
 	["spool", 56.0, -38.0, 5.0, 5.0, 0.0, 4.0, false],
 	["pipe", 40.0, -36.0, 16.0, 3.0, 0.0, 2.5, false],
-	["iceblock", 26.0, -86.0, 6.0, 6.0, 0.0, 3.5, false],
+	["iceblock", 30.0, -70.0, 6.0, 6.0, 0.0, 3.5, false],
 	["spool", 48.0, -56.0, 5.0, 5.0, 0.0, 4.0, false],
 	["berm", 64.0, -60.0, 20.0, 4.0, 0.0, 1.6, false],
 	# East: Penstock Yard
@@ -102,8 +105,8 @@ const RAMPS := [
 	[-112.0, -100.0, -50.0, -30.0, -2.0, 0.0, "+x", false], # SL3 front slipway
 	[-160.0, -146.0, -150.0, -110.0, -2.0, 6.0, "+z", false], # Crow's Shelf rear
 	[-160.0, -146.0, -45.0, -6.0, -2.0, 6.0, "-z", false], # Crow's Shelf front
-	[-76.0, -40.0, -108.0, -92.0, 0.0, 7.5, "+x", false], # Intake Bridge W
-	[40.0, 76.0, -108.0, -92.0, 0.0, 7.5, "-x", false], # Intake Bridge E
+	[-76.0, -40.0, -92.0, -76.0, 0.0, 7.5, "+x", false], # Intake Bridge W
+	[40.0, 76.0, -92.0, -76.0, 0.0, 7.5, "-x", false], # Intake Bridge E
 	[62.0, 102.0, -28.0, -12.0, 0.0, 8.0, "+x", false], # Switchyard roof
 ]
 
@@ -547,15 +550,18 @@ func _build_ice_run() -> void:
 func _build_crown() -> void:
 	_platform(Vector3.ZERO, Vector2(CROWN_HALF, CROWN_HALF), CROWN_H, C_CONC * 0.9, C_YEL)
 	var y := CROWN_H
-	var housing := _block(0, 0, 20.0, 6.0, y, y + 2.5, _steel(Color(0.42, 0.46, 0.5)))
-	_band(housing, Vector3(0, -1.25, 0), Vector3(20, 2.5, 6), 1.7, 2.1, C_YEL)
+	# Generator housing: 1.8 m (spec 2.5; lowered so tanks on the deck see each other's turrets
+	# over it - the spec's own fix for Crown turtling, and bots fought there too little)
+	var hh := HOUSING_H
+	var housing := _block(0, 0, 20.0, 6.0, y, y + hh, _steel(Color(0.42, 0.46, 0.5)))
+	_band(housing, Vector3(0, -hh * 0.5, 0), Vector3(20, hh, 6), hh - 0.7, hh - 0.35, C_YEL)
 	for sx: float in [-6.0, 0.0, 6.0]:
-		_visual_box(Vector3(sx, y + 2.65, 0), Vector3(3.0, 0.3, 4.0), _steel(Color(0.2, 0.22, 0.25)))
+		_visual_box(Vector3(sx, y + hh + 0.15, 0), Vector3(3.0, 0.3, 4.0), _steel(Color(0.2, 0.22, 0.25)))
 	# Spire: four legs and bracing, solid thin core for shots
-	_col_only(0, 0, 1.5, 1.5, y + 2.5, 34.0)
+	_col_only(0, 0, 1.5, 1.5, y + hh, 34.0)
 	var steel := _steel(Color(0.28, 0.3, 0.33))
 	for c: Vector2 in [Vector2(-0.7, -0.7), Vector2(0.7, -0.7), Vector2(-0.7, 0.7), Vector2(0.7, 0.7)]:
-		_visual_box(Vector3(c.x, (y + 2.5 + 34.0) * 0.5, c.y), Vector3(0.25, 34.0 - y - 2.5, 0.25), steel)
+		_visual_box(Vector3(c.x, (y + hh + 34.0) * 0.5, c.y), Vector3(0.25, 34.0 - y - hh, 0.25), steel)
 	var k := y + 4.0
 	while k < 33.0:
 		_visual_box(Vector3(0, k, 0), Vector3(1.6, 0.18, 1.6), steel)
@@ -962,8 +968,8 @@ func hotspots() -> Array:
 		out.append({"name": "crown_corner_w_" + nm, "pos": Vector3(-15, CROWN_H, 15 * t), "kind": "high"})
 		out.append({"name": "crown_corner_e_" + nm, "pos": Vector3(15, CROWN_H, 15 * t), "kind": "high"})
 		out.append({"name": "crows_shelf_" + nm, "pos": Vector3(-152, 6.0, 72 * t), "kind": "high"})
-		out.append({"name": "bridge_deck_" + nm, "pos": Vector3(-8, BRIDGE_TOP, 100 * t), "kind": "high"})
-		out.append({"name": "underpass_" + nm, "pos": Vector3(0, 0, 100 * t), "kind": "tunnel"})
+		out.append({"name": "bridge_deck_" + nm, "pos": Vector3(-8, BRIDGE_TOP, BRIDGE_Z * t), "kind": "high"})
+		out.append({"name": "underpass_" + nm, "pos": Vector3(0, 0, BRIDGE_Z * t), "kind": "tunnel"})
 		out.append({"name": "switchyard_roof_" + nm, "pos": Vector3(128, ROOF_Y, 15 * t), "kind": "high"})
 		out.append({"name": "icebreaker_bow_" + nm, "pos": Vector3(-130, ICE_Y, 30 * t), "kind": "ground"})
 		out.append({"name": "ice_mid_" + nm, "pos": Vector3(-128, ICE_Y, 80 * t), "kind": "ground"})
@@ -982,12 +988,12 @@ func hotspots() -> Array:
 ## Crow's Shelf for a spell, or down the ice; the Switchyard roof, the N-S tunnel, or the spur.
 func lanes() -> Array:
 	return [
-		{"name": "left", "x": -124.0, "kind": "flank", "via": [
+		{"name": "left", "x": -124.0, "kind": "flank", "share": 0.35, "via": [
 			[Vector3(-106, 0, 134), Vector3(-124, ICE_Y, 136), Vector3(-153, ICE_Y, 156), [Vector3(-153, 6.0, 80), 14.0], Vector3(-153, 6.0, 50), Vector3(-153, ICE_Y, 2)],
 			[Vector3(-106, 0, 134), Vector3(-126, ICE_Y, 116), [Vector3(-140, ICE_Y, 66), 8.0], Vector3(-148, ICE_Y, 26)],
 			[Vector3(-96, 0, 74), [Vector3(-84, 0, 26), 8.0], Vector3(-104, 0, 40), Vector3(-120, ICE_Y, 34)]]},
-		{"name": "centre", "x": 0.0, "kind": "centre"},
-		{"name": "right", "x": 112.0, "kind": "flank", "via": [
+		{"name": "centre", "x": 0.0, "kind": "centre", "share": 0.3},
+		{"name": "right", "x": 112.0, "kind": "flank", "share": 0.35, "via": [
 			[Vector3(56, 0, 20), Vector3(98, ROOF_Y, 20), [Vector3(126, ROOF_Y, 8), 14.0], Vector3(98, ROOF_Y, -20), Vector3(58, 0, -20)],
 			[Vector3(106, 0, 60), Vector3(129, 0, 40), [Vector3(129, 0, 14), 12.0], Vector3(129, 0, -40)],
 			[Vector3(84, 0, 40), Vector3(90, 0, 4), [Vector3(110, 0, 0), 8.0], Vector3(129, 0, -10), Vector3(120, 0, -44)]]},
@@ -1001,25 +1007,33 @@ func tunnels() -> Array:
 
 func camera_spots() -> Dictionary:
 	return {
-		"intro_k": field_size / 240.0,
+		"intro_k": 1.0, # keeps the jets shot (and its hand-over to the flyover) inside the canyon
 		"intro_battle": Vector3(70, 0, 0),
 		# Match intro flyover (spec b.14), mirrored to start over the Lower Dam where the jets
 		# shot leaves the camera: [spec time s, camera position, look at]
 		"intro_fly": [
 			[0.0, Vector3(0, 55, 205), Vector3(0, 10, 60)],
 			[3.0, Vector3(-128, 14, 120), Vector3(-128, 4, 0)],
-			[6.0, Vector3(-112, 9, 32), Vector3(-124, 8, 0)],
+			[6.0, Vector3(-106, 13, 34), Vector3(-124, 8, 0)],
+			[7.2, Vector3(-88, 18, 6), Vector3(-30, 8, -6)],
 			[8.5, Vector3(-60, 22, -28), Vector3(0, 8, 0)],
 			[11.0, Vector3(40, 26, -40), Vector3(0, 8, 0)],
 			[13.5, Vector3(110, 12, -50), Vector3(129, 3, -30)],
 			[15.0, Vector3(129, 3.4, -36), Vector3(129, 3.4, 40)],
-			[17.0, Vector3(129, 3.4, 40), Vector3(129, 6, 80)],
-			[20.0, Vector3(112, 30, 36), Vector3(70, 2, 0)],
+			[16.6, Vector3(129, 3.8, 33), Vector3(128, 8, 70)],
+			[17.4, Vector3(124, 14, 40), Vector3(90, 6, 20)],
+			[18.4, Vector3(116, 24, 38), Vector3(70, 2, 0)],
+			[20.0, Vector3(108, 30, 34), Vector3(70, 2, 0)],
 		],
 		"team_gate_z": 134.6, # team intro: the walkout portal in the blue centre-gate baffle
-		"team_ramp": [0.0, CROWN_HALF, CROWN_H, 36.0], # tank 2 jumps the Crown's blue ramp
+		# team intro: tank 2 jumps off Crow's Shelf rear ramp onto the shelf [x, top z, top h, run,
+		# camera side]: base on the ice (-2), so top 6 over a 30 m run keeps the real slope
+		"team_ramp": [-153.0, 110.0, 6.0, 30.0, -1.0],
 		"team_star": [0.0, 12.5, 8.0], # finale on the Crown deck, clear of the housing [x, z, r]
-		"end_lip": Vector3(0, 0, 84),
+		# end cinematic: ramp behind the blue Intake Bridge (deck z 76..92, pillars x -+20); the
+		# team flies through the underpass, the camera waits south of the deck clear of the pillars
+		"end_lip": Vector3(0, 0, 112),
+		"end_cam": Vector3(-8.0, 2.6, -42.0),
 		"boot_lip": Vector3(0, 0, 84),
 		"boot_lip2": Vector3(0, 0, -84),
 		# stills for tests/map_shots.tscn: [name, camera, look at, fov] / [name, "top"]

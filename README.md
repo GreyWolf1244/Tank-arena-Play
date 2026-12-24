@@ -291,12 +291,27 @@ the bot nav mesh, `find_path` / `is_walkable`. A map is a subclass in `scripts/w
 
 - Map #1: **Tank Arena** (id `stadium`, `scripts/world/maps/stadium_map.gd`): the 340 m field,
   skyways and tunnels, team decks, hangars, and the raised centre hub with the star / zone on top.
+- Map #2: **Frostgate** (id `frostgate`, `scripts/world/maps/frostgate_map.gd`, 2026-12-24): a frozen
+  hydro-dam canyon, 320 m, mirror-symmetric (red under the Upper Dam at -Z, blue under the Lower
+  Dam at +Z). West: the Ice Run, a frozen river 2 m down (slippery: `Arena.grip_at` x0.75, the
+  drift code multiplies its grip by it; Ram's boost still grips) with three slipways per half, the
+  Icebreaker wreck and Crow's Shelf (sniper ledge). Centre: the Turbine Crown, a 44 m plateau 7 m
+  up with 4 ramps; the zone is on its deck and only counts tanks up there (`Arena.zone_min_y`);
+  each team's Intake Bridge overpass (01 / 02). East: the Penstock Yard, turbine halls and the
+  Switchyard with a 22 m drive-through tunnel, an E-W spur and a drivable roof. Its own shell (canyon
+  walls, dams, peaks, overcast light) instead of the stadium (`build_steps()` override). Textures:
+  `python3 tools/gen_textures.py --map frostgate` (tools/gen_frostgate.py: tiles + the baked floor).
+  Mirror maps set `mirror_sym` so bot lanes / via routes flip only z for red (`Arena.frame_point`);
+  via points keep their height (the shelf, the roof, the ice). A map can bring its own match intro
+  flight (`camera_spots` "intro_fly"), team intro finale spot ("team_star" [x, z, r]) and stills
+  ("shots", used by tests/map_shots.tscn).
 - Offline matches (the menu's PLAY) go through the maps in registry order; the next index is
   saved in `user://progress.cfg` `[maps] next`, so it carries on across sessions.
 - Online: the host picks a random map (`GameConfig.random_map()`), sends it in the `st` message
   with the plan (`Net.map`), every client builds that map, and the host's `begin` names it again
   (a mismatch is logged; net_test checks the client built the host's map id).
-- Tests build map #1, or `MAP=<id>` picks one (main.tscn, smoke_test, map_test, ramp_test, bot_sim, map_shots, dump_casters).
+- Tests build map #1, or `MAP=<id>` picks one (main.tscn, smoke_test, map_test, ramp_test, bot_sim, map_shots, dump_casters,
+  drift_test's bot match). Online, `MAP=<id>` on the host forces its pick (net_test map check).
 - The loading screen and the match intro show the map's name.
 
 ### Adding a map
@@ -312,7 +327,7 @@ the bot nav mesh, `find_path` / `is_walkable`. A map is a subclass in `scripts/w
    `lanes()` (bot lanes in blue frame: left / centre / right with an x each, optional tunnel
    `via` routes), `tunnels()` (tunnel interiors bots may hold as cover), `camera_spots()` (set
    points for the cinematics: `intro_k`, `intro_battle`, `team_gate_z`, `team_ramp`
-   `[x, top z, h, length]`, `end_lip`, `boot_lip`, `boot_lip2`; a missing key uses the stadium's).
+   `[x, top z, h, length]`, `end_lip`, `end_cam` (camera offset from the lip), `boot_lip`, `boot_lip2`; a missing key uses the stadium's).
 4. Add one line to `GameConfig.MAPS`: `{"id": "<id>", "name": "<Display Name>", "script": "res://scripts/world/maps/<id>_map.gd"}`.
 5. Bake its floor: `MAP=<id> godot --headless --path . res://tests/dump_casters.tscn` (writes
    `tools/maps/<id>_casters.json`), then `python3 tools/gen_textures.py --map <id>` (writes

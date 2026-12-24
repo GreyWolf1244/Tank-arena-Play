@@ -58,7 +58,7 @@ func _process(_d: float) -> void:
 					print("  banner ", outro._banner.global_position if outro._banner else null, " fwd+z=", outro._banner.global_basis.z if outro._banner else null)
 					print("  cam ", outro._cam.global_position, " looks ", -outro._cam.global_basis.z, " current=", outro._cam.current)
 					for c in main.arena.get_children():
-						if c is StaticBody3D and c.position.distance_to(EndCinematic.LIP) < 1.0:
+						if c is StaticBody3D and c.position.distance_to(outro.LIP) < 1.0:
 							for m in c.get_children():
 								if m is MeshInstance3D:
 									print("  ramp aabb ", m.global_transform * m.get_aabb())

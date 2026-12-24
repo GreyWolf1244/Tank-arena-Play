@@ -57,6 +57,7 @@ var _tactic_t := 0.0 ## time in the current tactic
 var _cover := Vector3.INF
 var _peek := Vector3.INF ## where we last had a clear shot
 var _strafe_dir := 1.0
+var _strafe_block := 0.0 ## seconds a strafe has been pushing against something
 var _strafe_t := 0.0
 var _aggression := 1.0 ## > 1 pushes more, < 1 plays cover more
 var _zone_wander := Vector3.INF
@@ -559,7 +560,8 @@ func _assign_lane() -> void:
 	var best_room := -INF
 	for l in lanes:
 		var nm: String = l.name
-		var room := float(LANE_SHARE.get(nm, 1.0 / lanes.size())) * maxi(team_n, 5) - float(counts.get(nm, 0))
+		var share := float(l.get("share", LANE_SHARE.get(nm, 1.0 / lanes.size()))) # a map may set its own
+		var room := share * maxi(team_n, 5) - float(counts.get(nm, 0))
 		if nm == want and room >= 0.5:
 			best = nm
 			break
@@ -956,7 +958,25 @@ func _strafe(fp: Vector3, d: float) -> void:
 	if _holo == null and target != null and target.alive and tank.reload_left <= 0.0 \
 			and tank.dispersion > deg_to_rad(tank.data.base_dispersion) * 2.4:
 		speed = 0.35
-	_steer_to(p, speed)
+	# The new side is behind the hull (just flipped): back up into it instead of pivoting on
+	# the spot, and flip again when something (a teammate's hull) blocks the slide, so a
+	# strafing tank never sits still (2026-12-24: a hologram next to its Mirage pivoted back and
+	# forth for seconds).
+	var ang := _angle_to(p)
+	if absf(ang) > 2.1:
+		var back := ang - signf(ang) * PI
+		tank.intent.steer = clampf(-back / 0.45, -1.0, 1.0)
+		tank.intent.throttle = -speed * 0.8
+	else:
+		_steer_to(p, speed)
+	if tank.get_slide_collision_count() > 0 and absf(tank.current_speed) < 0.8:
+		_strafe_block += get_physics_process_delta_time()
+		if _strafe_block > 0.5:
+			_strafe_dir = -_strafe_dir
+			_strafe_t = _rng.randf_range(1.5, 2.5)
+			_strafe_block = 0.0
+	else:
+		_strafe_block = 0.0
 
 
 ## Path to a point, re-planning when the goal moves or every couple of seconds.

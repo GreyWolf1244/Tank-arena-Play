@@ -189,6 +189,14 @@ func _physics_process(_d: float) -> void:
 		_check(pulse.kit.allies_in_heal_range().all(func(t): return not (t is MirageHologram)), "Pulse's heal skips holograms")
 		var a2: MirageHologram = holos[0]
 		_check(a2.heal(300) == 0, "holograms take no healing")
+	if frame > p0 and frame <= p0 + 240 and hold.has("a0"):
+		# Path driven by each hologram (a strafing tank can end near where it started).
+		for i in holos.size():
+			if is_instance_valid(holos[i]):
+				var k := "path%d" % i
+				var now := (holos[i] as Node3D).global_position
+				hold[k] = float(hold.get(k, 0.0)) + now.distance_to(hold.get("last%d" % i, now))
+				hold["last%d" % i] = now
 	if frame > p0 and frame < p0 + 240 and frame % 30 == 0 and OS.get_environment("DBG") == "1":
 		for h in holos:
 			if is_instance_valid(h):
@@ -199,7 +207,8 @@ func _physics_process(_d: float) -> void:
 		for i in holos.size():
 			if is_instance_valid(holos[i]):
 				moved = maxf(moved, (holos[i] as Node3D).global_position.distance_to(hold["a0" if i == 0 else "b0"]))
-		_check(moved > 4.0, "holograms drive (%.1f m in 4 s)" % moved)
+		var driven := maxf(float(hold.get("path0", 0.0)), float(hold.get("path1", 0.0)))
+		_check(driven > 8.0, "holograms drive (%.1f m driven in 4 s, %.1f m from the start)" % [driven, moved])
 		_check(holo_shots > 0, "holograms fire (%d rounds)" % holo_shots)
 		_check(fake_hits > 0 and e.hp == hold["e_hp"] and real_on_e == 0, "their hits on the enemy are fake: %d hits (%d pens), %d 'damage', real HP lost %d" % [fake_any, fake_hits, fake_dmg, hold["e_hp"] - e.hp])
 		_check(int(hud._fake_hit[0]) > 0 and hud._hit_flash >= 0.0, "the hit tank's HUD got the fake-damage indicator (%d)" % int(hud._fake_hit[0]))
@@ -230,8 +239,8 @@ func _physics_process(_d: float) -> void:
 			for n in get_tree().get_nodes_in_group("tanks"):
 				if (n as Node3D).global_position.distance_to(c) < 7.0:
 					crowded = true
-			if crowded or c.distance_to((holos[0] as Node3D).global_position) < 28.0:
-				continue # not on top of a tank, and B clearly the nearer hologram
+			if crowded or c.distance_to((holos[0] as Node3D).global_position) < 28.0 or c.distance_to(r.global_position) < 22.0 + 8.0:
+				continue # not on top of a tank, and B clearly the nearest target (holo A and the Mirage farther)
 			var q := PhysicsRayQueryParameters3D.create(c + Vector3(0, 2.0, 0), hp0 + Vector3(0, 1.2, 0), Tank.LAYER_WORLD)
 			if not get_world_3d().direct_space_state.intersect_ray(q).is_empty():
 				continue
@@ -245,6 +254,14 @@ func _physics_process(_d: float) -> void:
 		hunter.global_transform = Transform3D(Basis(Vector3.UP, fy), Vector3(spot.x, 0.2, spot.z))
 		hunter._yaw = fy
 		hold["bot"] = bot
+		# B holds its spot while the hunter takes its shot (this part checks the hunter's
+		# targeting; a strafing hologram 22 m away is a coin flip for one round). Its bot wakes
+		# up again when the part ends.
+		var bb := (holos[1] as Node).get_node_or_null("Bot")
+		if bb != null:
+			bb.process_mode = Node.PROCESS_MODE_DISABLED
+			(holos[1] as Tank).intent.clear()
+			hold["b_bot"] = bb
 	if frame > p0 + 240 and frame < p0 + 420 and frame % 20 == 0 and OS.get_environment("DBG") == "1":
 		var hb: BotController = hold["bot"]
 		var tn: String = "-"
@@ -268,6 +285,8 @@ func _physics_process(_d: float) -> void:
 		_check(picked or nearest is MirageHologram, "an enemy bot targets a hologram (target %s)" % [bot.target.name if bot.target else "none"])
 	if frame == p0 + 420:
 		_check(hunter_on_holo > 0, "the enemy bot shoots holograms (%d hits)" % hunter_on_holo)
+		if hold.has("b_bot") and is_instance_valid(hold["b_bot"]):
+			(hold["b_bot"] as Node).process_mode = Node.PROCESS_MODE_INHERIT
 		(hold["bot"] as BotController).queue_free()
 		hunter.intent.clear()
 		hunter.process_mode = Node.PROCESS_MODE_DISABLED
