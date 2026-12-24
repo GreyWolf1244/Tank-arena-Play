@@ -291,48 +291,128 @@ func _update_engine(delta: float) -> void:
 		+ (CLOAK_ENGINE_DB if _cloaked else 0.0)
 
 
+# ---------------------------------------------------------------- driving feel
+## Drift physics (Daniel, 2026-12-23): every speed has a target and the real value eases
+## toward it, current + (target - current) x k each tick with k = 1 - exp(-rate x dt) (his
+## "(target - speed) / 4" made frame-rate independent). Worked in the hull's own frame:
+## forward speed eases toward the throttle's target (top speed from TankData, unchanged);
+## sideways speed eases toward zero at the grip rate. When the hull turns, the old velocity
+## keeps its world direction for a moment, so part of it becomes sideways speed. Grip drops
+## when the tank is fast AND turning hard (more on light hulls, less on heavy), so the tank
+## slides out through the turn and bites again when the steering eases off.
+## All the tuning lives here.
+const ACCEL_EASE := 2.6 ## forward ease rate = this x TankData.acceleration / top speed (x2.6 pull off the line, 0-90% ~12% quicker)
+const ACCEL_FLOOR := 0.5 ## plus at least this x acceleration (m/s^2) so the last bit is reached, not approached forever
+const COAST_EASE := 1.4 ## throttle off: ease rate x this
+const BRAKE_EASE := 2.0 ## throttle against the motion: ease rate x this
+const GRIP := 13.0 ## sideways ease rate (1/s) with full grip
+const GRIP_MIN := 2.2 ## sideways ease rate at the deepest slide
+const DRIFT_DROP := 0.8 ## how much of GRIP a flat-out hard turn takes away (0..1)
+const DRIFT_SPEED := Vector2(0.45, 0.95) ## the drop fades in between these fractions of top speed
+const GRIP_RECOVER := 7.0 ## how fast grip comes back / goes (1/s)
+const BOT_DRIFT := 0.45 ## bots keep this share of the drift (they have to hold their paths)
+const CLASS_DRIFT := {"light": 1.2, "medium": 1.0, "assault": 1.0, "support": 0.95, "heavy": 0.75}
+const SLIDE_FX_MIN := 2.2 ## sideways m/s before the tracks throw dust and leave skid marks
+var lat_speed := 0.0 ## sideways speed in the hull frame (+ = to the right)
+var grip_now := GRIP
+var slide := 0.0 ## 0..1 how hard the tank is sliding (dust, skid marks, sound)
+var _skid_t := 0.0
+
+
+## How readily this hull slides (1 = medium): class, bots, Ram's thrusters (traction).
+func drift_factor() -> float:
+	var f: float = CLASS_DRIFT.get(data.role_class, 1.0)
+	if not (is_player or net_human):
+		f *= BOT_DRIFT
+	return f / maxf(traction, 1.0)
+
+
 func _drive(delta: float) -> void:
+	var fwd_old := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
+	var right_old := Vector3(cos(_yaw), 0.0, -sin(_yaw))
+	var plan := fwd_old * current_speed + right_old * lat_speed # where the tracks were carrying it
 	if is_immobilized():
 		# Clamped or shocked: the tracks are locked. Stop hard, no hull turning.
 		current_speed = move_toward(current_speed, 0.0, 45.0 * delta)
-		var f := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
-		velocity.x = f.x * current_speed
-		velocity.z = f.z * current_speed
+		lat_speed = move_toward(lat_speed, 0.0, 45.0 * delta)
+		slide = 0.0
+		velocity.x = fwd_old.x * current_speed + right_old.x * lat_speed
+		velocity.z = fwd_old.z * current_speed + right_old.z * lat_speed
 		_apply_gravity(delta)
 		_apply_knock(delta)
 		move_and_slide()
 		_tilt_to_ground(delta)
 		return
+
+	# Turning slows a little at top speed so heavy tanks feel heavy.
+	var top := maxf(data.forward_speed, 0.01)
+	var ratio := absf(current_speed) / top
+	var turn_scale := 1.0 - 0.3 * minf(absf(current_speed) / (top * maxf(traction, 1.0)), 1.0)
+	_yaw -= intent.steer * deg_to_rad(data.hull_turn_rate) * turn_scale * delta
+	var fwd := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
+	var right := Vector3(cos(_yaw), 0.0, -sin(_yaw))
+	# The momentum keeps its world direction: re-read it in the turned hull's frame.
+	current_speed = plan.dot(fwd)
+	lat_speed = plan.dot(right)
+
+	# Forward: ease toward the throttle's target.
 	var target := 0.0
 	if intent.throttle > 0.0:
 		target = intent.throttle * data.forward_speed * speed_mult
 	elif intent.throttle < 0.0:
 		target = intent.throttle * data.reverse_speed * speed_mult
-	var rate := data.acceleration * maxf(speed_mult, 1.0) * accel_mult
+	var rate := ACCEL_EASE * data.acceleration / top * accel_mult
+	var floor_step := ACCEL_FLOOR * data.acceleration * maxf(speed_mult, 1.0) * accel_mult
 	if is_zero_approx(target):
-		rate *= 1.4 # coasting to a stop
-	elif signf(target) != signf(current_speed) and not is_zero_approx(current_speed):
-		rate *= 2.0 # braking into reverse
-	current_speed = move_toward(current_speed, target, rate * delta)
+		rate *= COAST_EASE
+		floor_step *= COAST_EASE
+	elif signf(target) != signf(current_speed) and absf(current_speed) > 0.3:
+		rate *= BRAKE_EASE
+		floor_step *= BRAKE_EASE
+	var eased := current_speed + (target - current_speed) * (1.0 - exp(-rate * delta))
+	current_speed = move_toward(current_speed, target, maxf(absf(eased - current_speed), floor_step * delta))
 
-	# Turning slows a little at top speed so heavy tanks feel heavy.
-	var turn_scale := 1.0 - 0.3 * minf(absf(current_speed) / maxf(data.forward_speed * maxf(traction, 1.0), 0.01), 1.0)
-	_yaw -= intent.steer * deg_to_rad(data.hull_turn_rate) * turn_scale * delta
+	# Sideways: ease toward zero at the grip rate; grip drops fast + turning hard.
+	var fast := smoothstep(DRIFT_SPEED.x, DRIFT_SPEED.y, ratio)
+	var want_grip := GRIP * (1.0 - clampf(DRIFT_DROP * drift_factor(), 0.0, 0.95) * fast * absf(intent.steer))
+	if speed_mult <= 0.05:
+		want_grip = GRIP * 2.0 # locked down (Lockdown legs, Enforcer): no sliding about
+	want_grip = maxf(want_grip, GRIP_MIN)
+	grip_now += (want_grip - grip_now) * (1.0 - exp(-GRIP_RECOVER * delta))
+	lat_speed += (0.0 - lat_speed) * (1.0 - exp(-grip_now * delta))
+	slide = clampf((absf(lat_speed) - SLIDE_FX_MIN) / 4.0, 0.0, 1.0) if is_on_floor() else 0.0
 
-	var fwd := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
-	velocity.x = fwd.x * current_speed
-	velocity.z = fwd.z * current_speed
+	velocity.x = fwd.x * current_speed + right.x * lat_speed
+	velocity.z = fwd.z * current_speed + right.z * lat_speed
 	_apply_gravity(delta)
 	_apply_knock(delta)
 	move_and_slide()
 	_tilt_to_ground(delta)
+	if slide > 0.0:
+		_slide_fx(delta)
 
-	# Bumping into something bleeds off speed instead of grinding at full throttle.
+	# Bumping into something bleeds off speed instead of grinding at full throttle (both ways:
+	# a slide into a wall stops against it).
 	if get_slide_collision_count() > 0:
-		_check_ram(fwd * current_speed)
-		var real := get_real_velocity().dot(fwd)
-		if absf(real) < absf(current_speed):
-			current_speed = lerpf(current_speed, real, 0.5)
+		_check_ram(fwd * current_speed + right * lat_speed)
+		var real := get_real_velocity()
+		var rf := real.dot(fwd)
+		if absf(rf) < absf(current_speed):
+			current_speed = lerpf(current_speed, rf, 0.5)
+		var rl := real.dot(right)
+		if absf(rl) < absf(lat_speed):
+			lat_speed = lerpf(lat_speed, rl, 0.7)
+
+
+## Sliding: dust off the tracks and short skid marks on the ground (cheap, pooled in Effects).
+func _slide_fx(delta: float) -> void:
+	if DisplayServer.get_name() == "headless" or not is_inside_tree():
+		return
+	_skid_t -= delta
+	if _skid_t > 0.0:
+		return
+	_skid_t = 0.06
+	Effects.skid(get_parent(), self, slide)
 
 
 ## Knockback: the shove rides on top of the tracks and fades; the lift is used once.
@@ -462,13 +542,66 @@ func _check_ram_remote() -> void:
 
 
 ## Lean the hull with ramps and slopes; yaw stays under the driver's control.
+## The lean comes from the ground under the hull (rays at the nose, tail and both sides), not
+## from the physics contact normal: at the foot and the crest of a ramp the box touches the
+## ground and the ramp at once and the contact normal flipped between them every frame, which
+## shook the hull back and forth (the ramp glitch, 2026-12-23). The rays give one normal that
+## turns smoothly as the nose climbs and the tail follows.
+const TILT_RATE := 9.0 ## 1/s
+const TILT_MAX := deg_to_rad(32.0)
+var _ray_q: PhysicsRayQueryParameters3D
+
+
+func ground_normal() -> Vector3:
+	var space := get_world_3d().direct_space_state if is_inside_tree() else null
+	if space == null:
+		return get_floor_normal() if is_on_floor() else Vector3.UP
+	if _ray_q == null:
+		_ray_q = PhysicsRayQueryParameters3D.new()
+		_ray_q.collision_mask = LAYER_WORLD
+	var fwd := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
+	var right := Vector3(cos(_yaw), 0.0, -sin(_yaw))
+	var hz := data.hull_size.z * 0.45
+	var hx := data.hull_size.x * 0.45
+	var p := global_position
+	var hf := _ground_y(space, p + fwd * hz)
+	var hb := _ground_y(space, p - fwd * hz)
+	var hr := _ground_y(space, p + right * hx)
+	var hl := _ground_y(space, p - right * hx)
+	if is_nan(hf) or is_nan(hb):
+		hf = 0.0; hb = 0.0
+	if is_nan(hr) or is_nan(hl):
+		hr = 0.0; hl = 0.0
+	var f := fwd * (2.0 * hz) + Vector3.UP * (hf - hb)
+	var r := right * (2.0 * hx) + Vector3.UP * (hr - hl)
+	var n := r.cross(f).normalized()
+	if n.y < cos(TILT_MAX):
+		n = Vector3.UP.slerp(n, TILT_MAX / maxf(acos(clampf(n.y, -1.0, 1.0)), 0.001)).normalized()
+	return n
+
+
+## Height of the ground below a point near the hull (NAN when nothing is there).
+func _ground_y(space: PhysicsDirectSpaceState3D, at: Vector3) -> float:
+	_ray_q.from = at + Vector3(0, 1.6, 0)
+	_ray_q.to = at - Vector3(0, 2.5, 0)
+	var hit := space.intersect_ray(_ray_q)
+	if hit.is_empty():
+		return NAN
+	return float(hit.position.y)
+
+
 func _tilt_to_ground(delta: float) -> void:
-	var target_up := get_floor_normal() if is_on_floor() else Vector3.UP
-	_up = _up.lerp(target_up, 1.0 - exp(-10.0 * delta)).normalized()
+	var target_up := ground_normal() if (is_on_floor() or _near_ground()) else Vector3.UP
+	_up = _up.lerp(target_up, 1.0 - exp(-TILT_RATE * delta)).normalized()
 	var back := Vector3(sin(_yaw), 0.0, cos(_yaw))
 	var right := _up.cross(back).normalized()
 	back = right.cross(_up).normalized()
 	global_basis = Basis(right, _up, back)
+
+
+## Airborne for a frame over a crest still counts as on the ground (no flick to level).
+func _near_ground() -> bool:
+	return velocity.y > -6.0 and test_move(global_transform, Vector3(0, -0.35, 0))
 
 
 func _apply_gravity(delta: float) -> void:
@@ -780,6 +913,7 @@ func add_shock(amount: float, by: Node = null) -> bool:
 		return false
 	stunned_left = SHOCK_STUN
 	current_speed = 0.0
+	lat_speed = 0.0
 	_volley_left = 0
 	if kit != null:
 		kit.drain_charge(SHOCK_PP_LOSS)
@@ -946,6 +1080,7 @@ func reset_for_match() -> void:
 	_up = Vector3.UP
 	velocity = Vector3.ZERO
 	current_speed = 0.0
+	lat_speed = 0.0
 	turret.rotation = Vector3.ZERO
 	gun.rotation = Vector3.ZERO
 	reload_left = 0.0
@@ -979,6 +1114,7 @@ func _respawn() -> void:
 	_up = Vector3.UP
 	velocity = Vector3.ZERO
 	current_speed = 0.0
+	lat_speed = 0.0
 	turret.rotation = Vector3.ZERO
 	gun.rotation = Vector3.ZERO
 	reload_left = 0.0

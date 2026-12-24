@@ -1106,6 +1106,7 @@ func _ld_deploy() -> void:
 	ld_t = 0.0
 	_ld_perk_ok = false
 	tank.current_speed = 0.0
+	tank.lat_speed = 0.0
 	if tank.is_inside_tree():
 		Effects.flash(tank.get_parent(), tank.global_position + Vector3(0, 0.4, 0), Color(1.0, 0.35, 0.2, 0.7), 6.0, 0.4)
 		Sfx.play_at(tank.get_parent(), Sfx.CLAMP_LATCH, tank.get_center(), 0.0 if tank.is_player else -3.0, 0.62, 16.0, 180.0)
@@ -1392,6 +1393,7 @@ func rewind() -> void:
 	tank._up = st.up
 	tank.velocity = Vector3.ZERO
 	tank.current_speed = 0.0
+	tank.lat_speed = 0.0
 	tank.turret.rotation = st.turret
 	tank.gun.rotation = st.gun
 	var hp := maxi(int(st.hp), tank.hp)

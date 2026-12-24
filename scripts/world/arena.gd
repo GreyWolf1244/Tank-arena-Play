@@ -59,6 +59,9 @@ const ROOF_FRONT_H := 29.0
 
 ## Field footprints (x/z rects) of solid cover, used to build the bots' path grid.
 var obstacles: Array[Rect2] = [] ## footprints of cover (kept for reference / tools)
+## Every drivable ramp: {top (high edge centre, ground plane), down (unit, the way down), width,
+## length, h} (tests/ramp_test.tscn drives each one).
+var ramps: Array = []
 var nav_map: RID
 var _nav_region: RID
 
@@ -1166,6 +1169,7 @@ func _platform(center: Vector3, half: Vector2, h: float, base: Color, band: Colo
 
 ## A wedge ramp. top_edge is the high edge (on the ground plane); down is the way down.
 func _ramp(top_edge: Vector3, down: Vector3, width: float, length: float, h: float, stripe: Color) -> void:
+	ramps.append({"top": top_edge, "down": down.normalized(), "width": width, "length": length, "h": h})
 	var profile := PackedVector2Array([Vector2(0, 0), Vector2(length, 0), Vector2(0, h)])
 	var body := StaticBody3D.new()
 	body.collision_layer = Tank.LAYER_WORLD

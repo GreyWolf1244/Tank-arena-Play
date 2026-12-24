@@ -1214,6 +1214,7 @@ func _client_rewind(t: Tank, from: Vector3, x) -> void:
 		t._up = to.basis.y
 		t.velocity = Vector3.ZERO
 		t.current_speed = 0.0
+		t.lat_speed = 0.0
 		t.turret.rotation.y = float(x[8])
 		t.gun.rotation.x = float(x[9])
 		if t.kit != null:

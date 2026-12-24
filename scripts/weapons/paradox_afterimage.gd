@@ -69,6 +69,7 @@ func _setup_look() -> void:
 	turret.rotation = _pose_turret
 	gun.rotation = _pose_gun
 	current_speed = 0.0
+	lat_speed = 0.0
 	# Pinned where it was left: it never moves, so it collides with nothing itself (other tanks
 	# still bump into it) and never pushes or gets pushed by its own Paradox (a rewind of a few
 	# metres leaves the two overlapping, which shoved one of them into the ground).
@@ -91,6 +92,7 @@ func _setup_look() -> void:
 func _physics_process(delta: float) -> void:
 	intent.clear() # it never drives or fires
 	current_speed = 0.0
+	lat_speed = 0.0
 	super(delta)
 	if net_mode != NetMode.PUPPET:
 		global_transform = _anchor

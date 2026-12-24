@@ -26,7 +26,7 @@ const BLAST_RADIUS := 55.0 ## explosions further away than this don't shake
 const BLAST_TRAUMA := 0.6 ## a power-1 blast right next to you; falls off as (1 - d/R)^2
 
 # --- motion ---------------------------------------------------------------------------------
-const SPEED_FOV := 6.0 ## extra degrees of FOV at top speed (starts at 30% speed)
+const SPEED_FOV := 8.0 ## extra degrees of FOV at top speed (starts at 30% speed; 6 before drift, 2026-12-23)
 const FOV_TAU := 0.35
 const LAG_TAU := 0.22 ## how far behind the "smoothed" velocity runs
 const LAG_GAIN := 0.15 ## metres of lag per m/s of velocity change
