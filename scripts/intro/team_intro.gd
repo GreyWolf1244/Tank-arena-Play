@@ -63,18 +63,25 @@ const EASE_IN := 0.12 ## seconds to slow into a freeze
 const EASE_OUT := 0.2 ## and to speed back up
 
 ## The tunnel: centred on x = 0 in the blue end wall (z = +120), opening toward -Z.
-const GATE_Z := 119.85
+const GATE_Z := Arena.SIZE * 0.5 - 0.15
+## The walkout, the drift shot and the heli run were laid out for the old 240 m field with the
+## gate at z 119.85; on the 340 m field (2026-12-23) they keep their shape, moved back with the
+## gate by Z_OFF.
+const Z_OFF := GATE_Z - 119.85
 const GATE_W := 12.4
 const GATE_H := 6.2
 const GATE_DEPTH := 4.4
-## Plaza ramp on the blue side (Arena._build_half): top edge z = 30, foot z = 46, 4.4 high.
-const RAMP_TOP_Z := 30.0
-const RAMP_L := 16.0
-const RAMP_H := Arena.DECK_TOP
-const RAMP_X := 6.0
+## Tank 2's jump: up the blue end ramp of the east skyway and off its crest onto the deck.
+const RAMP_TOP_Z := Arena.SKY_HALF.y
+const RAMP_L := 26.0 ## Arena._ramp_len(Arena.SKY_TOP)
+const RAMP_H := Arena.SKY_TOP
+const RAMP_X := Arena.SKY_X
+## Shot B's camera keys were laid out round the old plaza ramp (x 6, top z 30, 4.4 high) on a
+## 60 m deck; _b() moves them onto the skyway deck (22 m wide: half the sideways offset).
+const B_OFF := Vector3(RAMP_X - 6.0, RAMP_H - 4.4, RAMP_TOP_Z - 30.0)
 const JUMP_V := 34.0
 const JUMP_G := 11.0
-const ENEMY_C := Vector3(-2, 0, 94) ## drift shot: the red dummy
+const ENEMY_C := Vector3(-2, 0, 94 + Z_OFF) ## drift shot: the red dummy
 const CROSS_X := 7.9 ## drift shot: where the two paths cross (z = 94)
 const DRIFT_V := 17.0
 const SMOKE_COL := Color(0.2, 0.44, 1.0)
@@ -309,9 +316,9 @@ func _real_at(t0: float, ds: float) -> float:
 # ---------------------------------------------------------------- the helicopter
 
 func _heli_keys() -> Array:
-	return [[-1.0, Vector3(46, 30, 26)], [0.0, Vector3(38, 26, 40)], [1.5, Vector3(26, 19.5, 62)],
-		[3.0, Vector3(13, 13.5, 84)], [4.5, Vector3(5, 10.5, 100)], [5.6, Vector3(9, 15, 110)],
-		[6.7, Vector3(24, 26, 117)], [8.2, Vector3(48, 40, 128)], [9.8, Vector3(72, 52, 136)]]
+	return [[-1.0, Vector3(46, 30, 26 + Z_OFF)], [0.0, Vector3(38, 26, 40 + Z_OFF)], [1.5, Vector3(26, 19.5, 62 + Z_OFF)],
+		[3.0, Vector3(13, 13.5, 84 + Z_OFF)], [4.5, Vector3(5, 10.5, 100 + Z_OFF)], [5.6, Vector3(9, 15, 110 + Z_OFF)],
+		[6.7, Vector3(24, 26, 117 + Z_OFF)], [8.2, Vector3(48, 40, 128 + Z_OFF)], [9.8, Vector3(72, 52, 136 + Z_OFF)]]
 
 
 func _heli_pos(t: float) -> Vector3:
@@ -393,20 +400,20 @@ func _update_strobes(t: float) -> void:
 func _walk_keys(i: int) -> Array:
 	match i:
 		0: # tank 1: out to the left, toward the ground-level shot
-			return [[0.35, Vector3(-3.6, 0, 129)], [1.35, Vector3(-4.5, 0, 115)], [2.6, Vector3(-12, 0, 104)],
-				[4.0, Vector3(-20, 0, 95)], [5.5, Vector3(-24, 0, 83)], [7.5, Vector3(-18, 0, 70)]]
+			return [[0.35, Vector3(-3.6, 0, 129 + Z_OFF)], [1.35, Vector3(-4.5, 0, 115 + Z_OFF)], [2.6, Vector3(-12, 0, 104 + Z_OFF)],
+				[4.0, Vector3(-20, 0, 95 + Z_OFF)], [5.5, Vector3(-24, 0, 83 + Z_OFF)], [7.5, Vector3(-18, 0, 70 + Z_OFF)]]
 		1: # tank 2: straight down the field toward the plaza ramp
-			return [[0.35, Vector3(3.6, 0, 129)], [1.35, Vector3(4.5, 0, 115)], [2.6, Vector3(6.5, 0, 103)],
-				[4.0, Vector3(7, 0, 90)], [6.0, Vector3(7, 0, 66)]]
+			return [[0.35, Vector3(3.6, 0, 129 + Z_OFF)], [1.35, Vector3(4.5, 0, 115 + Z_OFF)], [2.6, Vector3(6.5, 0, 103 + Z_OFF)],
+				[4.0, Vector3(7, 0, 90 + Z_OFF)], [6.0, Vector3(7, 0, 66 + Z_OFF)]]
 		2:
-			return [[0.8, Vector3(-2.5, 0, 133)], [1.8, Vector3(-2.5, 0, 119)], [3.0, Vector3(-9, 0, 108)],
-				[4.5, Vector3(-24, 0, 104)], [6.0, Vector3(-40, 0, 100)]]
+			return [[0.8, Vector3(-2.5, 0, 133 + Z_OFF)], [1.8, Vector3(-2.5, 0, 119 + Z_OFF)], [3.0, Vector3(-9, 0, 108 + Z_OFF)],
+				[4.5, Vector3(-24, 0, 104 + Z_OFF)], [6.0, Vector3(-40, 0, 100 + Z_OFF)]]
 		3:
-			return [[0.8, Vector3(2.5, 0, 133)], [1.8, Vector3(2.5, 0, 119)], [3.0, Vector3(11, 0, 110)],
-				[4.5, Vector3(26, 0, 109)], [6.0, Vector3(40, 0, 106)]]
+			return [[0.8, Vector3(2.5, 0, 133 + Z_OFF)], [1.8, Vector3(2.5, 0, 119 + Z_OFF)], [3.0, Vector3(11, 0, 110 + Z_OFF)],
+				[4.5, Vector3(26, 0, 109 + Z_OFF)], [6.0, Vector3(40, 0, 106 + Z_OFF)]]
 		_: # tank 5, the player: leads the way out, center
-			return [[0.0, Vector3(0, 0, 126)], [1.0, Vector3(0, 0, 112)], [2.5, Vector3(0.5, 0, 96)],
-				[4.0, Vector3(1.5, 0, 80)], [6.0, Vector3(2, 0, 56)]]
+			return [[0.0, Vector3(0, 0, 126 + Z_OFF)], [1.0, Vector3(0, 0, 112 + Z_OFF)], [2.5, Vector3(0.5, 0, 96 + Z_OFF)],
+				[4.0, Vector3(1.5, 0, 80 + Z_OFF)], [6.0, Vector3(2, 0, 56 + Z_OFF)]]
 
 
 func _update_tanks(t: float) -> void:
@@ -481,7 +488,7 @@ func _jump_pose(sb: float) -> void:
 			# Touchdown on the deck: slam, then roll on, slowing.
 			var since := tau - air
 			var d := vh * air + vh * 0.7 * since - 6.0 * since * since
-			p = Vector3(RAMP_X, _deck_y, RAMP_TOP_Z - d)
+			p = Vector3(RAMP_X, RAMP_H, RAMP_TOP_Z - d)
 			pitch = (th - air * 0.32) * exp(-since * 10.0) - 0.05 * sin(clampf(since * 7.0, 0.0, PI))
 			if not _played.has("land"):
 				_played["land"] = true
@@ -687,8 +694,8 @@ func _update_camera(t: float) -> void:
 		# Behind the heli, then settling on the tunnel mouth for the smoke and the strobes.
 		# Chase: a little behind, above and to the right of the heli, on its own lagging path.
 		var chase := _heli_pos(t - 0.85) + Vector3(4.0, 4.2, -3.0)
-		var settle := hermite([[3.6, _heli_pos(3.6 - 0.85) + Vector3(4.0, 4.2, -3.0)], [4.6, Vector3(9.5, 6.5, 87)],
-			[6.0, Vector3(5, 4.0, 95)], [9.0, Vector3(3.2, 2.9, 101)], [10.0, Vector3(3.6, 2.6, 101.5)]], t)
+		var settle := hermite([[3.6, _heli_pos(3.6 - 0.85) + Vector3(4.0, 4.2, -3.0)], [4.6, Vector3(9.5, 6.5, 87 + Z_OFF)],
+			[6.0, Vector3(5, 4.0, 95 + Z_OFF)], [9.0, Vector3(3.2, 2.9, 101 + Z_OFF)], [10.0, Vector3(3.6, 2.6, 101.5 + Z_OFF)]], t)
 		pos = chase.lerp(settle, smoothstep(3.6, 5.2, t))
 		var hl := Vector3.ZERO
 		for i in 7:
@@ -701,11 +708,11 @@ func _update_camera(t: float) -> void:
 		var u := story(t) - story(T_DROP)
 		var a := _team[0]
 		var fz := _freeze_pose_a()
-		pos = hermite([[T_DROP - 1.0, Vector3(3.2, 2.9, 101)], [T_DROP, Vector3(3.6, 2.6, 101.5)],
-			[10.5, Vector3(13.5, 1.9, 101)], [T_SHOT_A, Vector3(16, 2.4, 96)], [12.6, Vector3(8, 6.5, 99)],
-			[13.1, Vector3(-8, 4.5, 93)], [13.5, fz[0]], [15.0, fz[0] - fz[2] * 1.3], [16.5, fz[0] - fz[2] * 1.8]], t)
+		pos = hermite([[T_DROP - 1.0, Vector3(3.2, 2.9, 101 + Z_OFF)], [T_DROP, Vector3(3.6, 2.6, 101.5 + Z_OFF)],
+			[10.5, Vector3(13.5, 1.9, 101 + Z_OFF)], [T_SHOT_A, Vector3(16, 2.4, 96 + Z_OFF)], [12.6, Vector3(8, 6.5, 99 + Z_OFF)],
+			[13.1, Vector3(-8, 4.5, 93 + Z_OFF)], [13.5, fz[0]], [15.0, fz[0] - fz[2] * 1.3], [16.5, fz[0] - fz[2] * 1.8]], t)
 		var lead := _team[4].get_center()
-		look = Vector3(1, 2.4, 116).lerp(lead + Vector3(0, 0.5, 0), smoothstep(T_DROP + 0.2, 11.2, t))
+		look = Vector3(1, 2.4, 116 + Z_OFF).lerp(lead + Vector3(0, 0.5, 0), smoothstep(T_DROP + 0.2, 11.2, t))
 		look = look.lerp(a.get_center() + Vector3(0, 1.5, 0), smoothstep(11.6, 13.3, t))
 		roll = 0.14 * smoothstep(12.8, 13.5, t)
 		fov = lerpf(62.0, 56.0, smoothstep(T_DROP, 12.0, t))
@@ -715,18 +722,18 @@ func _update_camera(t: float) -> void:
 	elif t < T_SHOT_C:
 		var tk := _team[1]
 		var c := tk.get_center()
-		pos = hermite([[T_SHOT_B - 1.0, Vector3(-13, 5.4, 26)], [T_SHOT_B, Vector3(-12, 5.4, 22)],
-			[17.6, Vector3(-9, 5.6, 12)], [18.0, Vector3(-8.5, 5.7, 10.5)], [19.5, Vector3(-6.5, 5.9, 8.5)],
-			[20.4, Vector3(-4, 6.5, 2)], [21.0, Vector3(-2, 7.0, -4)]], t)
+		pos = hermite([[T_SHOT_B - 1.0, _b(Vector3(-13, 5.4, 26))], [T_SHOT_B, _b(Vector3(-12, 5.4, 22))],
+			[17.6, _b(Vector3(-9, 5.6, 12))], [18.0, _b(Vector3(-8.5, 5.7, 10.5))], [19.5, _b(Vector3(-6.5, 5.9, 8.5))],
+			[20.4, _b(Vector3(-4, 6.5, 2))], [21.0, _b(Vector3(-2, 7.0, -4))]], t)
 		look = c + Vector3(0, 0.6, 0)
 		fov = lerpf(46.0, 56.0, smoothstep(T_SHOT_B, 17.9, t)) - 4.0 * smoothstep(18.0, 19.5, t) + 8.0 * smoothstep(19.5, 20.6, t)
 	elif t < T_SHOT_D:
 		# Front three-quarter, off the line they drive along, so the X of their paths shows.
-		pos = hermite([[T_SHOT_C - 1.0, Vector3(30, 4.4, 111)], [T_SHOT_C, Vector3(29, 4.2, 110.5)],
-			[24.0, Vector3(23.5, 3.4, 109)], [25.5, Vector3(22.5, 3.5, 110.5)], [27.0, Vector3(25, 4.2, 111.5)]], t)
+		pos = hermite([[T_SHOT_C - 1.0, Vector3(30, 4.4, 111 + Z_OFF)], [T_SHOT_C, Vector3(29, 4.2, 110.5 + Z_OFF)],
+			[24.0, Vector3(23.5, 3.4, 109 + Z_OFF)], [25.5, Vector3(22.5, 3.5, 110.5 + Z_OFF)], [27.0, Vector3(25, 4.2, 111.5 + Z_OFF)]], t)
 		var mid := (_team[2].get_center() + _team[3].get_center()) * 0.5
 		look = ENEMY_C.lerp(mid, smoothstep(T_SHOT_C + 1.0, 23.8, t)) + Vector3(0, 1.4, 0)
-		look = look.lerp(Vector3(29, 1.8, 80), smoothstep(25.9, 26.9, t) * 0.0)
+		look = look.lerp(Vector3(29, 1.8, 80 + Z_OFF), smoothstep(25.9, 26.9, t) * 0.0)
 		fov = lerpf(44.0, 50.0, smoothstep(T_SHOT_C, 24.0, t)) + 10.0 * smoothstep(25.5, 26.8, t)
 	else:
 		var c := Vector3(0, _deck_y, 0)
@@ -745,6 +752,10 @@ func _update_camera(t: float) -> void:
 		_place_cam(pos, look, 0.0, fov, up)
 		return
 	_place_cam(pos, look, roll, fov)
+
+
+static func _b(v: Vector3) -> Vector3:
+	return Vector3(RAMP_X + (v.x - 6.0) * 0.5, v.y + B_OFF.y, v.z + B_OFF.z)
 
 
 ## Camera at tank 1's freeze: ahead of it and to its right, at ground level, looking back.

@@ -7,7 +7,9 @@ func _ready() -> void:
 	await get_tree().physics_frame
 	var sun_basis := Basis.from_euler(Arena.SUN_ROT * PI / 180.0)
 	var dir := -sun_basis.z # direction the light travels
-	var out := {"sun": [dir.x, dir.y, dir.z], "casters": []}
+	var out := {"sun": [dir.x, dir.y, dir.z], "casters": [], "ramps": [], "size": Arena.SIZE}
+	for r in arena.ramps:
+		out.ramps.append({"top": [r.top.x, r.top.y, r.top.z], "down": [r.down.x, r.down.y, r.down.z], "length": r.length, "width": r.width, "h": r.h})
 	var stack: Array[Node] = [arena]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
@@ -20,7 +22,7 @@ func _ready() -> void:
 		var pts: Array = []
 		if cs.shape is BoxShape3D:
 			var h: Vector3 = (cs.shape as BoxShape3D).size * 0.5
-			if h.x > 100.0 and h.z > 100.0:
+			if h.x > 140.0 and h.z > 140.0:
 				continue # the floor
 			for sx in [-1, 1]:
 				for sy in [-1, 1]:

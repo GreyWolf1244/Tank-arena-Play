@@ -76,6 +76,7 @@ const BLIND_FIRE := 1.2
 var _blind_t := 0.0
 var _blind_at := Vector3.INF
 var _flank_goal := Vector3.INF ## Ghost: where we're sneaking to under the cloak
+var _roam := Vector3.INF ## this life's route spot (high ground or a tunnel; Arena.hotspots)
 var _reveal_ok := false ## Ghost: cloaked and in place behind a target: fire (and decloak)
 ## Driving a Mirage hologram (personality "holo", Hark's picks): nothing to lose, so it never
 ## retreats or hides; it fake-pushes first (MirageHologram.push_point, fanned out to its own
@@ -127,6 +128,7 @@ func _ready() -> void:
 
 func _on_respawned() -> void:
 	_flank_done = false
+	_roam = Vector3.INF
 	_retreat_t = 0.0
 	_path = PackedVector3Array()
 	_goal = Vector3.INF
@@ -348,7 +350,7 @@ func _decide() -> void:
 		if state != State.RETREAT:
 			_cover = Vector3.INF
 		state = State.RETREAT
-	elif foe != null:
+	elif foe != null and not _far_route():
 		state = State.FIGHT
 		_pick_tactic(hp_frac)
 	else:
@@ -358,7 +360,9 @@ func _decide() -> void:
 			"support":
 				state = State.SUPPORT if _support_buddy() != null else State.CAPTURE
 			_:
-				state = State.CAPTURE
+				# Most lives start by taking a route over the high ground or through a tunnel
+				# (the 2026-12-23 map), then head for the zone / the hunt.
+				state = State.CAPTURE if _flank_done else State.ROAM
 
 
 func _pick_target() -> Tank:
@@ -441,7 +445,7 @@ func _visible_enemies() -> int:
 ## A nearby spot the enemy can't see (walls, decks, containers), preferring close spots that
 ## don't walk toward the enemy. Falls back to INF when there's nothing within reach.
 func _find_cover(from_p: Vector3, min_r := 7.0, max_r := 22.0) -> Vector3:
-	var me := _flat(tank.global_position)
+	var me := tank.global_position
 	var foe_eye := from_p + Vector3(0, 1.6, 0)
 	var best := Vector3.INF
 	var best_s := INF
@@ -544,11 +548,11 @@ func _move(delta: float) -> void:
 			else:
 				_go(zp, 1.0)
 		State.ROAM:
-			var side := 1.0 if (tank.get_instance_id() % 2) == 0 else -1.0
-			var lane := Vector3(side * Arena.FLANK_X, 0, 0)
-			if tank.global_position.distance_to(lane) < 10.0:
+			var spot := _roam_spot()
+			if spot == Vector3.INF or tank.global_position.distance_to(spot) < 9.0:
 				_flank_done = true
-			_go(lane, 1.0)
+			else:
+				_go(spot, 1.0)
 		State.SUPPORT:
 			var buddy := _support_buddy()
 			if buddy == null:
@@ -660,12 +664,18 @@ func _strafe(fp: Vector3, d: float) -> void:
 		_strafe_dir = -_strafe_dir
 		_strafe_t = _rng.randf_range(1.5, 2.5)
 		p = _flat(tank.global_position) + (radial * range_fix - side).normalized() * 10.0
-	_steer_to(p, 0.85)
+	# Loaded with a target in sight but the aim bloomed from driving: ease off (never stop) so
+	# the cone settles enough to take the shot (2026-12-23: strafing flat out on the bigger map
+	# kept fast guns from ever firing).
+	var speed := 0.85
+	if _holo == null and target != null and target.alive and tank.reload_left <= 0.0 \
+			and tank.dispersion > deg_to_rad(tank.data.base_dispersion) * 2.4:
+		speed = 0.35
+	_steer_to(p, speed)
 
 
 ## Path to a point, re-planning when the goal moves or every couple of seconds.
 func _go(goal: Vector3, speed: float) -> void:
-	goal.y = 0.0
 	if _goal == Vector3.INF or _goal.distance_to(goal) > 6.0 or _repath <= 0.0 or _path_i >= _path.size():
 		_goal = goal
 		_path = arena.find_path(tank.global_position, goal)
@@ -684,7 +694,9 @@ func _steer_to(p: Vector3, speed: float) -> void:
 	var ang := _angle_to(p)
 	it.steer = clampf(-ang / 0.45, -1.0, 1.0)
 	var a := absf(ang)
-	it.throttle = speed * (1.0 if a < 0.5 else (0.4 if a < 1.3 else 0.0))
+	# Holograms roll on through a hard turn instead of pivoting on the spot (a pivot plus a
+	# strafe flip could leave one nearly still for seconds).
+	it.throttle = speed * (1.0 if a < 0.5 else (0.4 if a < 1.3 else (0.3 if _holo != null else 0.0)))
 
 
 ## Stop and turn the hull toward a point (optionally angled).
@@ -742,6 +754,45 @@ func _check_stuck(delta: float) -> void:
 		_reverse_t = _rng.randf_range(0.8, 1.4)
 		_reverse_steer = _rng.randf_range(-1.0, 1.0)
 		_reverse_dir = -1.0
+
+
+## On the way to this life's route spot with the enemy still far off: keep driving the
+## route (shooting on the move) instead of stopping for a long-range duel.
+func _far_route() -> bool:
+	if _flank_done or personality == "support" or foe == null or _holo != null:
+		return false
+	if _roam_spot() == Vector3.INF:
+		return false
+	return tank.global_position.distance_to(foe.global_position) > maxf(_preferred_range * 1.5, 60.0)
+
+
+## This life's route spot: a deck, balcony, terrace or tunnel from Arena.hotspots, picked
+## fresh each life, never deep in the enemy base. Capture bots skip it now and then (straight
+## to the zone); flankers always take one. INF = no route, go straight on.
+func _roam_spot() -> Vector3:
+	if _roam != Vector3.INF:
+		return _roam
+	if arena == null or not arena.has_method("hotspots") or _holo != null:
+		_flank_done = true # holograms fake a push, then hunt like they always did
+		return Vector3.INF
+	if personality != "flank" and _rng.randf() < 0.2:
+		_flank_done = true
+		return Vector3.INF
+	var own := 1.0 if tank.team == 0 else -1.0
+	var sniper := tank.data.role.to_lower().contains("sniper")
+	var picks: Array = []
+	for h in arena.hotspots():
+		var p: Vector3 = h.pos
+		if p.z * own < -70.0:
+			continue # deep in their half
+		if sniper and h.kind != "high":
+			continue # snipers want height
+		picks.append(p)
+	if picks.is_empty():
+		_flank_done = true
+		return Vector3.INF
+	_roam = picks[_rng.randi() % picks.size()]
+	return _roam
 
 
 func _zone_spot() -> Vector3:

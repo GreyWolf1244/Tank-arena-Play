@@ -25,7 +25,7 @@ var e: Tank ## red Strongarm 40 m east, no driver: the holograms' target
 var hunter: Tank ## red Strongarm with a bot, south east
 var pulse: Tank ## blue Pulse next to the Mirage
 var emp: Tank ## red Relentless parked far away until the EMP part
-var start := Vector3(-36, 0.2, 100)
+var start := Vector3(4, 0.2, 64) ## open lane in front of the blue base, facing the centre (2026-12-23 map)
 var shots: Array[float] = []
 var holo_shots := 0
 var fake_hits := 0
@@ -48,16 +48,16 @@ func _ready() -> void:
 	game.mode = GameConfig.MODE_TDM
 	game.auto_restart = false
 	add_child(game)
-	r = _tank("mirage", 0, start, -PI * 0.5, GameConfig.PLAYER_NUMBERS["mirage"])
+	r = _tank("mirage", 0, start, 0.0, GameConfig.PLAYER_NUMBERS["mirage"])
 	r.is_player = true
 	r.username = "TESTER"
-	e = _tank("strongarm", 1, Vector3(-4, 0.2, 100), 0.0) # side on to the holograms
-	hunter = _tank("strongarm", 1, Vector3(-8, 0.2, 108), PI * 0.5)
+	e = _tank("strongarm", 1, Vector3(4, 0.2, 32), PI * 0.5) # side on to the holograms
+	hunter = _tank("strongarm", 1, Vector3(12, 0.2, 36), PI)
 	hunter.name = "Hunter"
 	hunter.process_mode = Node.PROCESS_MODE_DISABLED # wakes up for the bot part
 	hunter.remove_from_group.call_deferred("tanks")
-	pulse = _tank("pulse", 0, Vector3(-44, 0.2, 100), -PI * 0.5)
-	emp = _tank("relentless_tank", 1, Vector3(-31, 0.2, 45), 0.0)
+	pulse = _tank("pulse", 0, Vector3(4, 0.2, 72), 0.0)
+	emp = _tank("relentless_tank", 1, Vector3(-12, 0.2, 120), PI * 0.5)
 	hud = Hud.new()
 	hud.setup(e, null)
 	add_child(hud)
@@ -204,6 +204,10 @@ func _physics_process(_d: float) -> void:
 		_check(fake_hits > 0 and e.hp == hold["e_hp"] and real_on_e == 0, "their hits on the enemy are fake: %d hits (%d pens), %d 'damage', real HP lost %d" % [fake_any, fake_hits, fake_dmg, hold["e_hp"] - e.hp])
 		_check(int(hud._fake_hit[0]) > 0 and hud._hit_flash >= 0.0, "the hit tank's HUD got the fake-damage indicator (%d)" % int(hud._fake_hit[0]))
 		_check(e.kit.charge < 0.3 and is_equal_approx(r.kit.charge, 0.0), "fake hits charge nothing (enemy %.2f, Mirage %.2f)" % [e.kit.charge, r.kit.charge])
+		# The Pulse's part is done: out of the way so the bot's nearest blue targets are the holograms.
+		pulse.remove_from_group("tanks")
+		pulse.process_mode = Node.PROCESS_MODE_DISABLED
+		pulse.global_position = Vector3(-60, 0.2, 150)
 		# An enemy bot: wake it up next to the holograms.
 		hunter.process_mode = Node.PROCESS_MODE_INHERIT
 		hunter.add_to_group("tanks")
@@ -214,8 +218,49 @@ func _physics_process(_d: float) -> void:
 		bot.game = game
 		hunter.add_child(bot)
 		var hp0 := (holos[1] as Node3D).global_position
-		hunter.global_position = Vector3(clampf(hp0.x + 18.0, -45.0, -5.0), 0.2, clampf(hp0.z - 4.0, 92.0, 110.0))
+		# On open ground 22 m from hologram B (far enough for the turret to track it) with a clear shot at it, as far from the Mirage as
+		# that allows, so B is the nearer target (2026-12-23 map: placed by checks, not numbers).
+		var spot := hp0 + Vector3(0, 0, -13)
+		var best := -INF
+		for k in 16:
+			var c := hp0 + Vector3(sin(k * TAU / 16.0), 0, cos(k * TAU / 16.0)) * 22.0
+			if not arena.is_walkable(c) or arena._surface_below(Vector3(c.x, 15.0, c.z)).y > 0.3:
+				continue
+			var crowded := false
+			for n in get_tree().get_nodes_in_group("tanks"):
+				if (n as Node3D).global_position.distance_to(c) < 7.0:
+					crowded = true
+			if crowded or c.distance_to((holos[0] as Node3D).global_position) < 28.0:
+				continue # not on top of a tank, and B clearly the nearer hologram
+			var q := PhysicsRayQueryParameters3D.create(c + Vector3(0, 2.0, 0), hp0 + Vector3(0, 1.2, 0), Tank.LAYER_WORLD)
+			if not get_world_3d().direct_space_state.intersect_ray(q).is_empty():
+				continue
+			var sc := c.distance_to(r.global_position) - c.distance_to((holos[0] as Node3D).global_position) * 0.5
+			if sc > best:
+				best = sc
+				spot = c
+		# Hull (and so the gun) turned toward B: the bot's job here is to shoot, not to swing a
+		# 60 deg/s turret round from facing away.
+		var fy := atan2(-(hp0.x - spot.x), -(hp0.z - spot.z))
+		hunter.global_transform = Transform3D(Basis(Vector3.UP, fy), Vector3(spot.x, 0.2, spot.z))
+		hunter._yaw = fy
 		hold["bot"] = bot
+	if frame > p0 + 240 and frame < p0 + 420 and frame % 20 == 0 and OS.get_environment("DBG") == "1":
+		var hb: BotController = hold["bot"]
+		var tn: String = "-"
+		if hb.target:
+			tn = "%s %s" % [hb.target.name, hb.target.global_position]
+		var mo := hunter.get_muzzle_position()
+		var ex := hunter.armor_rids.duplicate()
+		ex.append(hunter.get_rid())
+		var qq := PhysicsRayQueryParameters3D.create(mo, mo + hunter.get_gun_direction() * 250.0, Tank.LAYER_WORLD | Tank.LAYER_ARMOR, ex)
+		qq.collide_with_areas = true
+		var hh := get_world_3d().direct_space_state.intersect_ray(qq)
+		var ang := -1.0
+		if hb.target:
+			ang = rad_to_deg(hunter.get_gun_direction().angle_to(hb.target.get_center() - mo))
+		print("  ray=%s at %s gunang=%.1f aimpt=%s" % [hh.collider.name if hh else "none", hh.position if hh else "", ang, hunter.intent.aim_point])
+		print("hunter st=%s tgt=%s fire=%s rl=%.2f disp=%.2f/%.2f react=%.2f pos=%s holos=%s/%s" % [hb.get_state_name(), tn, hunter.intent.fire, hunter.reload_left, rad_to_deg(hunter.dispersion), hunter.data.base_dispersion, hb._react_t, hunter.global_position, (holos[0] as Node3D).global_position if is_instance_valid(holos[0]) else "x", (holos[1] as Node3D).global_position if is_instance_valid(holos[1]) else "x"])
 	if frame == p0 + 300:
 		var bot: BotController = hold["bot"]
 		var picked := bot.target is MirageHologram or bot.foe is MirageHologram
@@ -229,7 +274,7 @@ func _physics_process(_d: float) -> void:
 		# Shoot hologram A down: 300 then 250 (it has 500).
 		var a: MirageHologram = holos[0]
 		var before_taken := a.taken
-		a.apply_hit(300, e)
+		a.apply_hit(mini(300, 499 - a.taken), e) # the bot may already have landed one on it
 		_check(a.alive and not a.gone, "300 damage: still up (plate %d)" % a.hp)
 		hold["kills"] = game.kills.duplicate()
 		hold["stats"] = game.stats.size()
@@ -306,7 +351,7 @@ func _physics_process(_d: float) -> void:
 		_check(emp.kit.emp_stopped.has("mirage:hologram") or emp.kit.emp_stopped.has("mirage:holograms"), "EMP report: %s" % [emp.kit.emp_stopped])
 	if frame == x0 + 12:
 		_check(r.kit.real_me_fires == 1 and r.kit.passive_left == 0.0, "the Mirage was in it too: no The real me")
-		emp.global_position = Vector3(-31, 0.2, 45)
+		emp.global_position = Vector3(-12, 0.2, 120)
 		r.kit.emp_left = 0.0
 
 	# ---------------------------------------------------------------- MatchReset

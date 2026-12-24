@@ -261,13 +261,22 @@ scripts/weapons/shell.gd    ray-cast shells with armor rules
 scripts/ui/hud.gd           reticles, gun marker, HP, reload, callouts
 scripts/controllers/bot_controller.gd  bot AI (fills the same TankIntent as the player)
 scripts/game/match_state.gd zone control, score, timer, kill feed, restart
-scripts/world/arena.gd      daylight stadium: concrete field, cover, grandstands, partial roof
+scripts/world/arena.gd      daylight stadium: 340 x 340 m concrete field (2026-12-23), cover, grandstands, partial roof
 textures/                   baked ground, concrete, container and crowd textures (no custom shaders)
 tools/gen_textures.py       regenerates textures/ (pip install numpy pillow)
 data/tanks/                 one .tres per tank: every stat lives here
 tests/                      headless smoke test and a screenshot tool
 audio/SOURCES.md            every sound's source and license
 ```
+
+## The map (2026-12-23, Daniel's reference)
+340 x 340 m (twice the old 240 m field's area), point-symmetric: everything on the blue half (+Z) is mirrored 180 degrees for red. Built in code in `scripts/world/arena.gd`:
+- Two skyway overpasses at x = +-46: 7 m decks running end to end with a tunnel (6 m clearance) through the middle, balcony hubs and ramps at both ends.
+- Team decks (red 01 / blue 02, 5 m) near each base, a watchtower per side, a hangar block with a tunnel through it on the far flank, raised terraces along the side walls, a long sniper side deck, loading docks, container and crate cover.
+- 24 ramps, every one listed in `Arena.ramps` (single convex wedge colliders, stair ribs visual only). `Arena.hotspots()` lists the decks, balconies, terraces and tunnels bots route through.
+- Bots: most lives start by driving a route spot (high ground or a tunnel) before heading for the zone / the hunt (`BotController._roam_spot`), shooting on the move; strafing bots ease off the throttle when loaded but bloomed so the shot settles.
+- Intro, team intro and end cinematic paths were re-laid for the new size (camera flies its own path, no bank/tilt). Shadows re-baked into `tools/shadow_casters.json`.
+- Tests: `tests/map_test.tscn` (every ramp and skyway driven end to end, 40 random tanks stay in the world), `tests/map_shots.tscn` (overview/topdown/tunnel stills, needs a display), `tests/map_perf.tscn`.
 
 ## Running locally
 Open the folder in Godot 4.7 and press Play. Headless armor test:

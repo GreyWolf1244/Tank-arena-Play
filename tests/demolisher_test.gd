@@ -177,9 +177,10 @@ func _run() -> void:
 
 	# ---------------------------------------------------------------- ramming
 	P.global_position = Vector3(-36, 0.2, 140)
-	var wasp2 := _tank("wasp", 0, Vector3(4, 0.2, 100), 0.0)
-	V.global_position = Vector3(-40, 0.2, 100)
-	V._yaw = -PI * 0.5 # +X: toward the Wasp
+	# (2026-12-23 map: in the open lane in front of the blue base, along -Z)
+	var wasp2 := _tank("wasp", 0, Vector3(6, 0.2, 91), 0.0)
+	V.global_position = Vector3(6, 0.2, 135)
+	V._yaw = 0.0 # -Z: toward the Wasp
 	await _wait(0.3)
 	var whp := wasp2.hp
 	var t3 := 0.0
@@ -193,10 +194,10 @@ func _run() -> void:
 	_check(ram > 150, "Vehement at speed rams a Wasp: %d damage" % ram)
 	# A Wasp creeping into a Vehement.
 	await _wait(1.5)
-	wasp2.global_position = Vector3(-70, 0.2, 60)
-	V.global_position = Vector3(-10, 0.2, 100)
+	wasp2.global_position = Vector3(14, 0.2, 40)
+	V.global_position = Vector3(12, 0.2, 100)
 	V._yaw = -PI * 0.5
-	var wasp3 := _tank("wasp", 0, Vector3(-28, 0.2, 100), -PI * 0.5)
+	var wasp3 := _tank("wasp", 0, Vector3(-6, 0.2, 100), -PI * 0.5)
 	await _wait(0.4)
 	var vhp := V.hp
 	for i in 150:

@@ -18,6 +18,7 @@ var lockdown := {"tanks": 0, "deploys": 0, "pierce_shots": 0, "pierce_hits": 0, 
 var scatter := {"salvos": 0, "pellets": 0, "pellet_hits": 0, "nail_hits": 0, "nail_dmg": 0, "blasts": 0, "blast_dmg": 0} ## Scatter
 var paradox := {"stamps": 0, "rewinds": 0, "expired": 0, "residue_soaked": 0, "residue_hits": 0, "residue_dmg": 0, "shot_at_residue": 0} ## Paradox
 var last_pos := {}
+var map_use := {"samples": 0, "high": 0, "tunnel": 0, "tanks_high": {}, "tanks_tunnel": {}, "parked_max": 0} ## 2026-12-23 map: decks / tunnels
 var still := {}
 
 
@@ -118,6 +119,16 @@ func _physics_process(_delta: float) -> void:
 	var g: MatchState = main.game
 	if frame % 60 == 0:
 		for t in get_tree().get_nodes_in_group("tanks"):
+			if t.alive and t.get_node_or_null("Bot") != null and not (t is MirageHologram):
+				map_use.samples += 1
+				var tp: Vector3 = t.global_position
+				if tp.y > 1.8:
+					map_use.high += 1
+					map_use.tanks_high[t.name] = true
+				elif not t.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(tp + Vector3(0, 2.5, 0), tp + Vector3(0, 9.0, 0), Tank.LAYER_WORLD)).is_empty():
+					map_use.tunnel += 1
+					map_use.tanks_tunnel[t.name] = true
+		for t in get_tree().get_nodes_in_group("tanks"):
 			var p: Vector3 = t.global_position
 			if t.is_immobilized():
 				still[t] = 0 # clamped or shocked by an Enforcer: held still on purpose, not parked
@@ -163,6 +174,7 @@ func _physics_process(_delta: float) -> void:
 		lockdown.tanks = lds.size()
 		if not lds.is_empty():
 			print("lockdowns ", lds)
+		map_use.parked_max = maxi(map_use.parked_max, parked)
 		print("t=%ds score=%d-%d kills=%d-%d capture=%.2f owner=%d shots=%d hits=%d states=%s parked=%d %s stuck=%s" % [
 			frame / 60, g.score[0], g.score[1], g.kills[0], g.kills[1], g.capture, g.zone_owner, shots, hits, states, parked, parked_names, stuck])
 	if frame >= SIM_SECONDS * 60 or g.over:
@@ -173,6 +185,7 @@ func _physics_process(_delta: float) -> void:
 				for k in tk.kit.cloak_breaks:
 					ghost[k] = int(ghost.get(k, 0)) + int(tk.kit.cloak_breaks[k])
 		print("GHOST cloaks ended by: ", ghost)
+		print("MAP USE samples=%d high=%d (%.0f%%) tunnel=%d (%.0f%%) bots_on_high_ground=%d bots_through_tunnels=%d parked_max=%d" % [map_use.samples, map_use.high, 100.0 * map_use.high / maxi(map_use.samples, 1), map_use.tunnel, 100.0 * map_use.tunnel / maxi(map_use.samples, 1), map_use.tanks_high.size(), map_use.tanks_tunnel.size(), map_use.parked_max])
 		print("SIM DONE over=", g.over, " winner=", g.winner, " abilities=", abilities, " heals=", heals, " vehement=", vehement, " burn_dmg=", Burn.total_damage, " enforcer=", enforcer, " clamps fired/latched=%d/%d" % [TreadClamp.fired, TreadClamp.latched], " relentless=", relentless, " mirage=", mirage, " lockdown=", lockdown, " scatter=", scatter, " paradox=", _paradox_report(), " titan=", _titan_report(), " mimic=", _mimic_report(), " ram=", _ram_report())
 		get_tree().quit()
 

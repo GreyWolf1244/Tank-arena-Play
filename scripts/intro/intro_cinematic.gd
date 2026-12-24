@@ -40,13 +40,16 @@ const T_END := 40.7
 
 const GARAGE_O := Vector3(0, -420, 0) ## the garage set lives far under the arena
 const GARAGE_LAYER := 1 << 9 ## lit only by the garage's own lights
-const CAM_A := Vector3(0, 52, 150) ## the jets shot: above the south stand roof
-const ORBIT_R := 85.0
+## The flight was laid out on the old 240 m field; on the 340 m one (2026-12-23) every
+## horizontal distance scales by K (heights stay: the stands and roof keep theirs).
+const K := Arena.SIZE / 240.0
+const CAM_A := Vector3(0, 52, 150 * K) ## the jets shot: above the south stand roof
+const ORBIT_R := 85.0 * K
 const ORBIT_Y := 16.0
 const ORBIT_END := -3.49 ## heli lap: from the south end, clockwise, about 200 degrees
 const CAM_END_PHI := -4.42 ## camera ends on the east side looking west at the fight
 ## Where the staged battle happens (east of the plaza), blue to the south, red to the north.
-const BATTLE_C := Vector3(48, 0, 0)
+const BATTLE_C := Vector3(48 * K, 0, 0)
 
 var main: Node ## the match scene (main.gd)
 var arena: Arena
@@ -329,14 +332,14 @@ func _heli_pos(t: float) -> Vector3:
 	if t < T_ROOF:
 		# From behind the camera, under it, toward the south roof edge.
 		var k := (t - T_HELI) / (T_ROOF - T_HELI)
-		return Vector3(6, 37, 152).lerp(Vector3(12, 32, 118), k)
+		return _k(Vector3(6, 37, 152)).lerp(_k(Vector3(12, 32, 118)), k)
 	if t < T_ORBIT:
 		# Down through the open roof, curving left onto the lap.
 		var k := (t - T_ROOF) / (T_ORBIT - T_ROOF)
-		var p0 := Vector3(12, 32, 118) # same point the approach ends on, so there's no hop
-		var p1 := p0 + Vector3(3, -4, -17) # carries the approach's heading on, then one long left turn
+		var p0 := _k(Vector3(12, 32, 118)) # same point the approach ends on, so there's no hop
+		var p1 := p0 + _k(Vector3(3, -4, -17)) # carries the approach's heading on, then one long left turn
 		var p3 := Vector3(0, ORBIT_Y, ORBIT_R)
-		var p2 := p3 + Vector3(18, 2, 0)
+		var p2 := p3 + _k(Vector3(18, 2, 0))
 		var u := 1.0 - k
 		return p0 * u * u * u + p1 * 3.0 * u * u * k + p2 * 3.0 * u * k * k + p3 * k * k * k
 	if t < T_VEER:
@@ -348,6 +351,10 @@ func _heli_pos(t: float) -> Vector3:
 	var phi2 := _heli_phi(T_VEER) + _heli_dphi() * k2 * 0.8
 	var r := ORBIT_R + k2 * k2 * 5.0
 	return Vector3(sin(phi2) * r, e.y + k2 * k2 * 3.5 + k2 * 5.0, cos(phi2) * r)
+
+
+static func _k(v: Vector3) -> Vector3:
+	return Vector3(v.x * K, v.y, v.z * K)
 
 
 ## Angular speed at the end of the lap (rad/s), so the veer carries on from it.
@@ -436,20 +443,20 @@ func _cam_keys() -> Array:
 	var keys := []
 	keys.append([T_HELI - 0.5, CAM_A + Vector3(0, 0, -(T_HELI - 0.5 - T_CUT) * 2.5)])
 	keys.append([T_HELI, CAM_A + Vector3(0, 0, -(T_HELI - T_CUT) * 2.5)])
-	keys.append([19.9, Vector3(-7, 49.5, 133)])
-	keys.append([21.0, Vector3(-15, 42, 121)])
-	keys.append([22.3, Vector3(-19, 33, 104)])
+	keys.append([19.9, _k(Vector3(-7, 49.5, 133))])
+	keys.append([21.0, _k(Vector3(-15, 42, 121))])
+	keys.append([22.3, _k(Vector3(-19, 33, 104))])
 	# On the lap: its own arc inside the heli's, starting behind it and drifting ahead.
 	var arc := [[23.6, 0.55, 64.0, 26.0], [25.0, 0.42, 60.0, 21.0], [26.5, 0.2, 58.0, 16.0],
 		[28.0, -0.02, 62.0, 12.5], [29.5, -0.2, 66.0, 13.5], [30.9, -0.3, 64.0, 17.0]]
 	for a in arc:
 		var phi: float = _heli_phi(a[0]) + a[1]
-		keys.append([a[0], Vector3(sin(phi) * a[2], a[3], cos(phi) * a[2])])
+		keys.append([a[0], Vector3(sin(phi) * a[2] * K, a[3], cos(phi) * a[2] * K)])
 	# Peel off with the heli climbing out, then a long sweep to the east side.
-	var end_pos := Vector3(sin(CAM_END_PHI) * 84.0, 19.0, cos(CAM_END_PHI) * 84.0)
+	var end_pos := Vector3(sin(CAM_END_PHI) * 84.0 * K, 19.0, cos(CAM_END_PHI) * 84.0 * K)
 	var phi_v := _heli_phi(T_VEER) - 0.3
-	keys.append([32.6, Vector3(sin(phi_v - 0.35) * 66.0, 22.0, cos(phi_v - 0.35) * 66.0)])
-	keys.append([35.0, Vector3(sin(lerpf(phi_v - 0.35, CAM_END_PHI, 0.7)) * 78.0, 21.0, cos(lerpf(phi_v - 0.35, CAM_END_PHI, 0.7)) * 78.0)])
+	keys.append([32.6, Vector3(sin(phi_v - 0.35) * 66.0 * K, 22.0, cos(phi_v - 0.35) * 66.0 * K)])
+	keys.append([35.0, Vector3(sin(lerpf(phi_v - 0.35, CAM_END_PHI, 0.7)) * 78.0 * K, 21.0, cos(lerpf(phi_v - 0.35, CAM_END_PHI, 0.7)) * 78.0 * K)])
 	keys.append([T_END, end_pos])
 	keys.append([T_END + 1.0, end_pos + (end_pos - Vector3(0, 19.0, 0)).normalized() * 1.5])
 	_cam_key_cache = keys
@@ -508,7 +515,7 @@ func _stage_battle() -> void:
 		for i in list.size():
 			var tk := list[i]
 			var side := 1.0 if tk.team == 0 else -1.0
-			var p := BATTLE_C + Vector3(-14.0 + i * 8.0 + (side * 2.0), 0.0, side * (26.0 + (i % 2) * 7.0))
+			var p := BATTLE_C + Vector3(-14.0 + i * 8.0 + (side * 2.0), 0.0, side * (26.0 + (i % 2) * 7.0) * K)
 			if arena.nav_map.is_valid():
 				p = NavigationServer3D.map_get_closest_point(arena.nav_map, p)
 			p.y += 0.3

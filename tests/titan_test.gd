@@ -26,7 +26,7 @@ var T: Tank ## blue Titan (player)
 var A: Tank ## blue Wasp ally
 var A2: Tank ## blue Pulse ally, far away
 var E: Tank ## red Strongarm: shooter / enemy
-var start := Vector3(-36, 0.2, 100)
+var start := Vector3(4, 0.2, 120) ## open lane in front of the blue base (2026-12-23 map)
 var absorbed_events := 0
 
 

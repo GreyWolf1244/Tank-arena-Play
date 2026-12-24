@@ -14,8 +14,8 @@ OUT = os.path.join(os.path.dirname(__file__), "..", "textures")
 os.makedirs(OUT, exist_ok=True)
 rng = np.random.default_rng(1944)
 
-HALF = 120.0
-ZONE_R = 12.0
+HALF = 170.0
+ZONE_R = 14.0
 SLAB = 4.0
 CONCRETE = np.array([0.42, 0.41, 0.39])
 BLUE = np.array([0.12, 0.32, 0.78])
@@ -95,8 +95,11 @@ def rect(px, pz, x0, x1, z0, z1):
 
 def ground(n=2048):
     """Whole field. Layout (blue half, +Z; red is the same rotated 180 degrees) must match
-    scripts/world/arena.gd: plaza 60 m square, bastion at (34, 62), skybridge x 20..30,
-    hangar at (-50, 48), side deck at (88, 0), ramps as listed in hazard_pads."""
+    scripts/world/arena.gd (SIZE 340, 2026-12-23): star pad r 14 at the centre, skyways at
+    x = +-46 (deck x +-11, z +-34, tunnel |z| < 11, balcony 7 m toward the centre), team deck
+    at (47, 112) half (21, 14), hangar at (-112, 100), side deck at (112, 0) half (9, 26).
+    Hazard pads at every ramp foot come from the ramps list in tools/shadow_casters.json."""
+    import json
     m_per_px = HALF * 2 / n
     ys, xs = np.mgrid[0:n, 0:n]
     # Image row 0 is world z = -HALF (Godot PlaneMesh: UV v grows toward +Z).
@@ -108,7 +111,7 @@ def ground(n=2048):
     fx = (p_x / SLAB) % 1.0
     fz = (p_z / SLAB) % 1.0
     e = np.minimum(np.minimum(fx, 1 - fx), np.minimum(fz, 1 - fz)) * SLAB
-    seam = 1 - np.clip((e - 0.03) / 0.06, 0, 1)
+    seam = 1 - np.clip((e - 0.04) / 0.08, 0, 1)
     stain = value_noise((n, n), 12, 1) * 0.6 + value_noise((n, n), 56, 2) * 0.4
     grain = value_noise((n, n), 600, 3)
     shade = (0.9 + 0.12 * slab_h) * (0.78 + 0.3 * stain) * (0.93 + 0.1 * grain) * (1 - seam * 0.3)
@@ -132,52 +135,84 @@ def ground(n=2048):
         c = team if color is None else color
         col = col * (1 - m) + c * paint_shade * m
 
+    def chevrons(spots, size=4.0, w=0.5):
+        # White chevrons pointing toward -Z (the centre, seen from the blue half).
+        ch = np.zeros_like(X)
+        for cx, cz in spots:
+            d = np.minimum(seg_dist(X, Z, cx - size, cz + size * 0.62, cx, cz - size * 0.38),
+                           seg_dist(X, Z, cx + size, cz + size * 0.62, cx, cz - size * 0.38))
+            ch = np.maximum(ch, band(d, w, px))
+        return ch
+
     X, Z = p_x, p_z
-    # Perimeter band, spawn boxes, centre line.
+    # Perimeter band, spawn box, centre line, lane lines.
     layer(band(edge - 2.6, 0.3, px), None)
-    layer(sym(band(sd_box(X, Z - 100.0, 34.0, 10.0), 0.3, px)), None)
-    layer(band(Z, 0.25, px) * (np.abs(X) > 31) * (np.abs(X) < HALF - 2.6), WHITE)
-    # Main lane edges in front of the plaza ramp, and white chevrons pointing at the plaza.
-    lane = band(np.abs(X) - 12.0, 0.35, px) * (Z > 50) * (Z < 92)
-    layer(sym(lane), None)
-    chev = np.zeros_like(X)
-    for cx, cz in [(0, 58), (0, 66), (0, 74), (100, 66), (100, 74), (-100, 62), (-100, 70)]:
-        d = np.minimum(seg_dist(X, Z, cx - 4, cz + 2.5, cx, cz - 1.5), seg_dist(X, Z, cx + 4, cz + 2.5, cx, cz - 1.5))
-        chev = np.maximum(chev, band(d, 0.45, px))
-    layer(sym(chev), WHITE)
-    # Hazard pads at ramp feet and tunnel mouths.
+    layer(sym(band(sd_box(X, Z - 146.0, 34.0, 10.0), 0.3, px)), None)
+    layer(band(Z, 0.25, px) * (np.abs(X) > 60) * (np.abs(X) < HALF - 2.6), WHITE)
+    lanes = (band(np.abs(X) - 22.0, 0.35, px) * (Z > 26) * (Z < 136))
+    lanes = lanes + band(np.abs(X) - 96.0, 0.3, px) * (Z > 44) * (Z < 156) * ((Z % 6.0) < 3.6)
+    layer(sym(np.clip(lanes, 0, 1)), None)
+    # Red/white lane edge strips beside the team deck ramp (like the reference's painted kerbs).
+    kerb = (band(np.abs(X - 46.0) - 9.6, 0.5, px) * (Z > 60) * (Z < 80)) * (((Z) % 2.0) < 1.0)
+    layer(sym(kerb), None)
+    # Big white arrows and chevrons pointing at the centre.
+    layer(sym(chevrons([(0, 58), (0, 66), (0, 74), (96, 62), (96, 70), (-96, 62), (-96, 70), (46, 66), (46, 73),
+                        (-46, 66), (-46, 73), (138, 120), (138, 127), (-136, 30)])), WHITE)
+    shaft = sym(band(np.abs(X) - 0.0, 0.5, px) * (Z > 76) * (Z < 90))
+    layer(shaft, WHITE)
+    # Hazard pads at every ramp foot (from the dump) and at the tunnel mouths.
     hz = np.zeros_like(X)
-    for r in [(-10, 10, 46, 48.5), (46, 48.5, 0, 10), (34, 46, 88, 90.5), (64, 66.5, 57, 67),
-              (-56, -44, 74, 76.5), (-56, -44, 21.5, 24), (-61, -58.5, 43, 53), (-41.5, -39, 43, 53),
-              (83, 93, 32, 34.5), (109, 119, 25.5, 28), (-119, -109, 25.5, 28)]:
-        hz = np.maximum(hz, rect(X, Z, *r))
-    hz = sym(hz)
+    ramps = []
+    path = os.path.join(os.path.dirname(__file__), "shadow_casters.json")
+    if os.path.exists(path):
+        ramps = json.load(open(path)).get("ramps", [])
+    for r in ramps:
+        tx, tz = r["top"][0], r["top"][2]
+        dx, dz = r["down"][0], r["down"][2]
+        L, W = r["length"], r["width"]
+        fxp, fzp = tx + dx * L, tz + dz * L
+        # 2.4 m strip just past the foot, as wide as the ramp.
+        along = (X - fxp) * dx + (Z - fzp) * dz
+        across = np.abs((X - fxp) * -dz + (Z - fzp) * dx)
+        hz = np.maximum(hz, ((along > 0.2) & (along < 2.6) & (across < W * 0.5)).astype(float))
+    for cx, hx, hzw in [(46, 11, 11), (-46, 11, 11)]:
+        for s in (-1, 1):
+            x_m = cx + s * (hx + 1.4)
+            hz = np.maximum(hz, rect(X, Z, x_m - 1.2, x_m + 1.2, -hzw, hzw))
+    for s in (-1, 1):
+        x_m = -112 + s * 12.4
+        hz = np.maximum(hz, sym(rect(X, Z, x_m - 1.2, x_m + 1.2, 91, 109)))
     stripe = (((X + Z) / 0.9) % 1.0) < 0.5
     layer(hz * stripe, YELLOW, 0.4)
     layer(hz * (1 - stripe), DARK, 0.4)
-    # Plaza top: team band inside the edge, corner ticks, and the star emblem.
-    plaza = (np.abs(X) < 30) & (np.abs(Z) < 30)
-    layer(band(sd_box(X, Z, 28.0, 28.0), 0.35, px) * plaza, None)
+    # Centre star pad: red/blue disc split across the middle, white rings and star.
     r = np.hypot(X, Z)
-    disc = 1 - np.clip((r - 12.0) / 0.05, 0, 1)
+    disc = 1 - np.clip((r - 14.0) / 0.05, 0, 1)
     layer(disc * 0.92, None, 0.35)
-    ring = band(r - 12.4, 0.35, px) + band(r - 10.6, 0.18, px)
+    ring = band(r - 14.5, 0.4, px) + band(r - 12.3, 0.2, px)
     layer(np.clip(ring, 0, 1), WHITE, 0.35)
-    sd = sd_star5(X, -Z, 7.5, 0.45)
-    star = 1 - np.clip((sd + 0.05) / 0.1, 0, 1)
+    sdc = sd_star5(X, -Z, 9.0, 0.45)
+    star = 1 - np.clip((sdc + 0.05) / 0.1, 0, 1)
     layer(star, WHITE, 0.3)
-    layer(band(Z, 0.12, px) * disc * (1 - star), WHITE, 0.3)
-    # Bastion tops: star pad and edge line.
-    pad = sym((np.abs(X - 34) < 6) & (np.abs(Z - 62) < 6))
-    layer(pad.astype(float), None, 0.4)
-    bst = sym(1 - np.clip((sd_star5(X - 34, -(Z - 62), 4.2, 0.45) + 0.05) / 0.1, 0, 1))
-    layer(bst, WHITE, 0.4)
-    layer(sym(band(sd_box(X - 34, Z - 62, 12.6, 8.6), 0.22, px)), WHITE)
-    # Skybridge dashed centre line; side deck and hangar edge lines.
-    dash = band(X - 25, 0.15, px) * (Z > 31) * (Z < 51) * ((Z % 3.0) < 1.6)
-    layer(sym(dash), WHITE)
-    layer(sym(band(sd_box(X - 88, Z, 9.0, 17.0), 0.2, px)), WHITE)
-    layer(sym(band(sd_box(X + 50, Z - 48, 7.0, 9.0), 0.2, px)), None)
+    layer(band(Z, 0.14, px) * disc * (1 - star), WHITE, 0.3)
+    layer(band(r - 18.0, 0.25, px) * ((np.arctan2(Z, X) * 12 / np.pi) % 2.0 < 1.0), WHITE, 0.4)
+    # Team deck top: star pad, edge line.
+    pad = sym(((np.abs(X - 47) < 7) & (np.abs(Z - 112) < 7)).astype(float))
+    layer(pad, None, 0.4)
+    layer(sym(1 - np.clip((sd_star5(X - 47, -(Z - 112), 5.0, 0.45) + 0.05) / 0.1, 0, 1)), WHITE, 0.4)
+    layer(sym(band(sd_box(X - 47, Z - 112, 20.0, 13.0), 0.22, px)), WHITE)
+    # Skyway decks: dashed centre line, edge lines, hazard edge at the balcony drop.
+    for cx in (46.0, -46.0):
+        dash = band(X - cx, 0.18, px) * (np.abs(Z) < 33) * ((Z % 4.0) < 2.2)
+        layer(dash, WHITE)
+        layer(band(sd_box(X - cx, Z, 10.2, 33.2), 0.18, px), None)
+        s = np.sign(cx)
+        xe = cx - s * 18.0
+        layer(rect(X, Z, xe - 0.0, xe + s * 1.2, -4, 4) * stripe, YELLOW, 0.3)
+        layer(band(sd_box(X - (cx - s * 14.5), Z, 3.2, 13.2), 0.15, px), WHITE)
+    # Side deck and hangar edge lines.
+    layer(sym(band(sd_box(X - 112, Z, 8.0, 25.0), 0.2, px)), WHITE)
+    layer(sym(band(sd_box(X + 112, Z - 100, 10.0, 14.0), 0.2, px)), None)
     ground_shadows(col, n)
 
 
