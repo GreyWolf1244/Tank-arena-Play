@@ -480,16 +480,22 @@ func hotspots() -> Array:
 
 
 ## Bot lanes (blue frame): the two flanks run between the skyways and the hangars / side decks,
-## the centre over the hub. "via" routes are the tunnel ways a flanker may take: on the left
-## through the team's own hangar tunnel and out along the wall, on the right down the flank
-## and through the enemy's hangar tunnel round behind them.
+## the centre over the hub. "via" routes are the tunnel ways a flanker may take each life (a
+## point is a Vector3 or [Vector3, seconds to hold it]): into the skyway tunnel from the flank
+## side, holding it a while (it looks straight out over the hub), then on down the flank; on
+## the left also through the team's own hangar tunnel and out along the wall; on the right
+## down the flank and through the enemy's hangar tunnel round behind them.
 func lanes() -> Array:
 	return [
 		{"name": "left", "x": -94.0, "kind": "flank", "via": [
-			[Vector3(-92, 0, 100), Vector3(-112, 0, 100), Vector3(-136, 0, 98), Vector3(-136, 0, 50), Vector3(-104, 0, 20)]]},
+			[Vector3(-82, 0, 56), Vector3(-66, 0, 6), [Vector3(-46, 0, 0), 20.0], Vector3(-72, 0, -10)],
+			[Vector3(-82, 0, 56), Vector3(-66, 0, 6), [Vector3(-46, 0, 0), 20.0], Vector3(-72, 0, -10)],
+			[Vector3(-92, 0, 100), [Vector3(-112, 0, 100), 10.0], Vector3(-136, 0, 98), Vector3(-136, 0, 50), Vector3(-104, 0, 20)]]},
 		{"name": "centre", "x": 0.0, "kind": "centre"},
 		{"name": "right", "x": 94.0, "kind": "flank", "via": [
-			[Vector3(96, 0, 40), Vector3(98, 0, -60), Vector3(90, 0, -100), Vector3(112, 0, -100), Vector3(136, 0, -98), Vector3(136, 0, -50)]]},
+			[Vector3(82, 0, 56), Vector3(66, 0, -6), [Vector3(46, 0, 0), 20.0], Vector3(72, 0, 10)],
+			[Vector3(82, 0, 56), Vector3(66, 0, -6), [Vector3(46, 0, 0), 20.0], Vector3(72, 0, 10)],
+			[Vector3(96, 0, 40), Vector3(98, 0, -60), Vector3(90, 0, -100), [Vector3(112, 0, -100), 10.0], Vector3(136, 0, -98), Vector3(136, 0, -50)]]},
 	]
 
 

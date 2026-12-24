@@ -270,10 +270,12 @@ audio/SOURCES.md            every sound's source and license
 ```
 
 ## The map (2026-12-23, Daniel's reference)
-340 x 340 m (twice the old 240 m field's area), point-symmetric: everything on the blue half (+Z) is mirrored 180 degrees for red. Built in code in `scripts/world/arena.gd`:
+340 x 340 m (twice the old 240 m field's area), point-symmetric: everything on the blue half (+Z) is mirrored 180 degrees for red. Map #1 "Tank Arena", built in code in `scripts/world/maps/stadium_map.gd` (on the `Arena` base):
+- Raised centre hub (2026-12-24): a 36 x 36 m platform 3.5 m up with the star pad / Zone Control zone (r 14) on top, a 14 m wide stair ramp on each side (blue end, red end, toward each skyway tunnel), crate stacks on its four corners (outside the zone), rails on the edge stubs, team panels with stars.
 - Two skyway overpasses at x = +-46: 7 m decks running end to end with a tunnel (6 m clearance) through the middle, balcony hubs and ramps at both ends.
 - Team decks (red 01 / blue 02, 5 m) near each base, a watchtower per side, a hangar block with a tunnel through it on the far flank, raised terraces along the side walls, a long sniper side deck, loading docks, container and crate cover.
 - 24 ramps, every one listed in `Arena.ramps` (single convex wedge colliders, stair ribs visual only). `Arena.hotspots()` lists the decks, balconies, terraces and tunnels bots route through.
+- Bot lanes (2026-12-24): each bot gets a lane from `lanes()` at match start (about 2 left / 1 centre / 2 right per team; lights, flankers and snipers take the flanks, heavies and assaults the centre), drives its lane in TDM, keeps to it through mid-range fights (targets on its own lane first, out-of-lane enemies only shot on the move), regroups on a teammate when outnumbered there, and rotates in through a skyway tunnel when its flank is empty. Flankers often take a tunnel route (`via`): into the skyway tunnel from the flank side and hold it ~20 s (shuffling, never parked), or through a hangar tunnel. bot_sim prints `FIGHTS` (hits and kills per third of the field) and `LANE POS`.
 - Bots: most lives start by driving a route spot (high ground or a tunnel) before heading for the zone / the hunt (`BotController._roam_spot`), shooting on the move; strafing bots ease off the throttle when loaded but bloomed so the shot settles.
 - Intro, team intro and end cinematic paths were re-laid for the new size (camera flies its own path, no bank/tilt). Shadows re-baked into `tools/shadow_casters.json`.
 - Tests: `tests/map_test.tscn` (every ramp and skyway driven end to end, 40 random tanks stay in the world), `tests/map_shots.tscn` (overview/topdown/tunnel stills, needs a display), `tests/map_perf.tscn`.

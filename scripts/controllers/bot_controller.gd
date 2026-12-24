@@ -97,7 +97,11 @@ var _lane_x := 0.0 ## world x of the lane's line
 var _lane_kind := "centre"
 var _via := PackedVector3Array() ## this life's tunnel way in (world), driven in order
 var _via_i := 0
+var _via_hold := PackedFloat32Array() ## seconds to hold each via point (a tunnel post), 0 = drive on
+var _post_t := 0.0 ## holding a tunnel post: time left
+var _post := Vector3.INF
 var _lane_push := 0.0 ## how far past the enemies' depth the lane sweep has pushed
+var _rot_ok := true ## this life may rotate in (rolled at respawn)
 var _rotated := false ## this life: left an empty flank for the centre fight (through a tunnel)
 const LOCK_MIN_RANGE := 20.0
 
@@ -143,6 +147,7 @@ func _ready() -> void:
 
 func _on_respawned() -> void:
 	_rotated = false
+	_rot_ok = _rng.randf() < 0.7
 	_plan_via()
 	_lane_push = 0.0
 	_flank_done = false
@@ -370,7 +375,7 @@ func _decide() -> void:
 		if state != State.RETREAT:
 			_cover = Vector3.INF
 		state = State.RETREAT
-	elif foe != null and not _far_route() and not _off_lane_foe():
+	elif foe != null and not _far_route() and not _off_lane_foe() and _post_t <= 0.0:
 		state = State.FIGHT
 		_pick_tactic(hp_frac)
 	else:
@@ -579,7 +584,9 @@ func _set_lane(nm: String) -> void:
 ## flankers more often), everyone else drives straight.
 func _plan_via() -> void:
 	_via = PackedVector3Array()
+	_via_hold = PackedFloat32Array()
 	_via_i = 0
+	_post_t = 0.0
 	if lane == "" or arena == null or _holo != null:
 		return
 	var own := 1.0 if tank.team == 0 else -1.0
@@ -587,13 +594,15 @@ func _plan_via() -> void:
 		if l.name != lane or not l.has("via"):
 			continue
 		var role := tank.data.role.to_lower()
-		var p := 0.85 if role.contains("light") or role.contains("flank") else 0.65
+		var p := 0.92 if role.contains("light") or role.contains("flank") else 0.8
 		if role.contains("sniper") or _rng.randf() > p:
 			return
 		var routes: Array = l.via
 		var r: Array = routes[_rng.randi() % routes.size()]
-		for q: Vector3 in r:
-			_via.append(Vector3(q.x * own, 0.0, q.z * own))
+		for q in r:
+			var v: Vector3 = q[0] if q is Array else q
+			_via.append(Vector3(v.x * own, 0.0, v.z * own))
+			_via_hold.append(float(q[1]) if q is Array else 0.0)
 
 
 ## Flanker whose lane is empty while the fight is in the centre: rotate in through the nearest
@@ -621,6 +630,7 @@ func _rotate_in(enemy: Vector3) -> bool:
 	var hx: float = best[1]
 	var sx := signf(c2.x)
 	_via = PackedVector3Array([c2 + Vector3(sx * (hx + 12.0), 0, 0), c2, c2 - Vector3(sx * (hx + 9.0), 0, 0)])
+	_via_hold = PackedFloat32Array([0.0, 10.0, 0.0])
 	_via_i = 0
 	return true
 
@@ -636,6 +646,7 @@ func _zone_via() -> void:
 			var sx := signf(c.x)
 			var hx: float = tn[1]
 			_via = PackedVector3Array([c + Vector3(sx * (hx + 14.0), 0, 0), c, c - Vector3(sx * (hx + 6.0), 0, 0)])
+			_via_hold = PackedFloat32Array([0.0, 5.0, 0.0])
 			_via_i = 0
 			return
 
@@ -645,7 +656,24 @@ func _via_run() -> bool:
 	if _via_i >= _via.size() or _holo != null:
 		return false
 	var me := _flat(tank.global_position)
+	if _post_t > 0.0:
+		# Holding a tunnel post: nose toward the threat (or out of the nearer mouth), rolling a
+		# few metres to and fro inside (never parked). Hurt badly: give it up.
+		var dt := get_physics_process_delta_time()
+		_post_t -= dt
+		var threat := foe.global_position if foe != null and foe.alive else (_last_seen if _last_seen != Vector3.INF else Vector3(0, 0, 0))
+		_cover = _post
+		_shuffle(threat, dt, _angle_offset)
+		if _post_t <= 0.0 or float(tank.hp) < float(tank.data.max_hp) * 0.4:
+			_post_t = 0.0
+			_via_i += 1
+		return true
 	if me.distance_to(_via[_via_i]) < 7.0:
+		var hold := _via_hold[_via_i] if _via_i < _via_hold.size() else 0.0
+		if hold > 0.0 and not _ally_near(_via[_via_i], 9.0):
+			_post = me
+			_post_t = hold
+			return _via_run()
 		_via_i += 1
 		return _via_run()
 	if _via_i == 0 and _via.size() > 1 and me.distance_to(_via[1]) < me.distance_to(_via[0]) * 0.6:
@@ -696,7 +724,7 @@ func _lane_hunt() -> Vector3:
 				best = p
 	if _rotated:
 		return _hunt_spot()
-	if best == Vector3.INF and near_any != Vector3.INF and _rotate_in(near_any):
+	if best_d > 100.0 and near_any != Vector3.INF and _rot_ok and _rotate_in(near_any):
 		return _via[_via_i] if _via_i < _via.size() else near_any
 	if foes >= friends + 3 and mate != Vector3.INF and mate_d > 25.0 and mate_d < 140.0:
 		return mate # outnumbered on the lane: regroup on a teammate (behind us)
