@@ -1296,7 +1296,7 @@ func _build() -> void:
 	var y0 := GROUND_CLEARANCE
 	var y1 := y0 + s.y
 	var hz := s.z * 0.5
-	var detailed := data.model != ""
+	var detailed := data.model != "" or data.model_hull != ""
 
 	var col := CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -1369,47 +1369,52 @@ func _build() -> void:
 	muzzle.position = Vector3(0, 0, -data.barrel_length - 0.2) + data.muzzle_offset
 	gun.add_child(muzzle)
 
+	var model_meshes: Array = []
 	if detailed:
 		var mats: Dictionary = {}
-		match data.model:
-			"strongarm":
-				mats = StrongarmModel.build(self, visual, tvis, gvis)
-			"wasp":
-				mats = WaspModel.build(self, visual, tvis, gvis)
-			"hamr":
-				mats = HamrModel.build(self, visual, tvis, gvis)
-			"commander":
-				mats = CommanderModel.build(self, visual, tvis, gvis)
-			"ripoff":
-				mats = RipoffModel.build(self, visual, tvis, gvis)
-			"duo":
-				mats = DuoModel.build(self, visual, tvis, gvis)
-			"pulse":
-				mats = PulseModel.build(self, visual, tvis, gvis)
-			"vehement":
-				mats = VehementModel.build(self, visual, tvis, gvis)
-			"enforcer":
-				mats = EnforcerModel.build(self, visual, tvis, gvis)
-			"ghost":
-				mats = GhostModel.build(self, visual, tvis, gvis)
-			"relentless_tank":
-				mats = RelentlessTankModel.build(self, visual, tvis, gvis)
-			"mirage":
-				mats = MirageModel.build(self, visual, tvis, gvis)
-			"lockdown":
-				mats = LockdownModel.build(self, visual, tvis, gvis)
-			"scatter":
-				mats = ScatterModel.build(self, visual, tvis, gvis)
-			"paradox":
-				mats = ParadoxModel.build(self, visual, tvis, gvis)
-			"demolisher":
-				mats = DemolisherModel.build(self, visual, tvis, gvis)
-			"titan":
-				mats = TitanModel.build(self, visual, tvis, gvis)
-			"mimic":
-				mats = MimicModel.build(self, visual, tvis, gvis)
-			"ram":
-				mats = RamModel.build(self, visual, tvis, gvis)
+		if MeshyModel.available(data):
+			mats = MeshyModel.build(self, visual, tvis, gvis)
+			model_meshes = mats.meshes
+		else:
+			match data.model:
+				"strongarm":
+					mats = StrongarmModel.build(self, visual, tvis, gvis)
+				"wasp":
+					mats = WaspModel.build(self, visual, tvis, gvis)
+				"hamr":
+					mats = HamrModel.build(self, visual, tvis, gvis)
+				"commander":
+					mats = CommanderModel.build(self, visual, tvis, gvis)
+				"ripoff":
+					mats = RipoffModel.build(self, visual, tvis, gvis)
+				"duo":
+					mats = DuoModel.build(self, visual, tvis, gvis)
+				"pulse":
+					mats = PulseModel.build(self, visual, tvis, gvis)
+				"vehement":
+					mats = VehementModel.build(self, visual, tvis, gvis)
+				"enforcer":
+					mats = EnforcerModel.build(self, visual, tvis, gvis)
+				"ghost":
+					mats = GhostModel.build(self, visual, tvis, gvis)
+				"relentless_tank":
+					mats = RelentlessTankModel.build(self, visual, tvis, gvis)
+				"mirage":
+					mats = MirageModel.build(self, visual, tvis, gvis)
+				"lockdown":
+					mats = LockdownModel.build(self, visual, tvis, gvis)
+				"scatter":
+					mats = ScatterModel.build(self, visual, tvis, gvis)
+				"paradox":
+					mats = ParadoxModel.build(self, visual, tvis, gvis)
+				"demolisher":
+					mats = DemolisherModel.build(self, visual, tvis, gvis)
+				"titan":
+					mats = TitanModel.build(self, visual, tvis, gvis)
+				"mimic":
+					mats = MimicModel.build(self, visual, tvis, gvis)
+				"ram":
+					mats = RamModel.build(self, visual, tvis, gvis)
 		_body_mat = mats.body
 		_trim_mat = mats.trim
 		_accent_mat = mats.accent
@@ -1427,6 +1432,8 @@ func _build() -> void:
 		var mine: Array = _visual_meshes.filter(func(m: MeshInstance3D) -> bool: return m.get_parent() == part)
 		merged.append_array(MeshUtil.merge_meshes(part, mine, [_paint_mat, _body_mat, _trim_mat, _accent_mat, _track_mat]))
 	_visual_meshes = merged
+	for mm: Variant in model_meshes: # artist model parts: already one mesh each, kept as they are
+		_visual_meshes.append(mm)
 	# Small details (decals, tail lights) aren't visible from far away: skip drawing them.
 	for mi in merged:
 		var m := mi.material_override as BaseMaterial3D
@@ -1472,7 +1479,10 @@ func _placeholder_gun(gvis: Node3D, ts: Vector3) -> void:
 
 
 func _apply_colors() -> void:
-	_body_mat.albedo_color = data.body_color if data.model == "" else Color(0.88, 0.88, 0.88)
+	if MeshyModel.available(data):
+		_body_mat.albedo_color = Color(1, 1, 1) # artist texture as painted
+	else:
+		_body_mat.albedo_color = data.body_color if data.model == "" else Color(0.88, 0.88, 0.88)
 	if _paint_mat != null:
 		_paint_mat.albedo_color = _paint_color
 	_trim_mat.albedo_color = TEAM_COLORS[team]

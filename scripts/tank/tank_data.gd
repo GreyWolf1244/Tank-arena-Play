@@ -26,6 +26,27 @@ extends Resource
 @export var model := "" ## detailed model builder ("strongarm"); empty = placeholder blocks
 @export var gun_pivot := Vector3.ZERO ## gun pivot in turret space; zero = automatic
 
+@export_group("Model (Meshy GLB)")
+## Artist model split by tools/split_tank_glb.py (README "Adding a Meshy tank model").
+## model_hull empty = the code-built model above. Hitboxes, collision and the turret pivot stay
+## from Body; the model is scaled and slid onto them. Numbers in model units come from the
+## split script's printout (split_info.json).
+@export_file("*.glb") var model_hull := ""
+@export_file("*.glb") var model_turret := ""
+@export_file("*.glb") var model_barrel := "" ## empty = gun part of the turret (no pitch/recoil)
+@export var model_albedo: Texture2D ## team blue (and the default)
+@export var model_albedo_red: Texture2D ## team red (hue-swapped); null = model_albedo
+@export var model_orm: Texture2D ## glTF metallic-roughness (G roughness, B metal)
+@export var model_normal: Texture2D
+@export var model_scale := 1.0 ## model units -> metres
+@export var model_offset := Vector3.ZERO ## extra nudge of the whole model, metres
+@export var model_hull_box := Vector3.ZERO ## hull bounds in model units (w, h, l), for the light strips
+@export var model_turret_ring := Vector3.ZERO ## turret ring centre in hull-model space
+@export var model_trunnion := Vector3.ZERO ## gun pivot in turret-model space
+@export var model_muzzle := 0.0 ## barrel length from the trunnion to the tip, model units
+@export var model_strip_height := 0.4 ## team light strips: height on the hull side (share of hull height)
+@export var model_strip_inset := 1.0 ## team light strips: share of the half width
+
 @export_group("Mobility")
 @export var max_hp := 1500
 @export var forward_speed := 12.0

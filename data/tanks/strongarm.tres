@@ -1,6 +1,10 @@
-[gd_resource type="Resource" script_class="TankData" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="TankData" load_steps=6 format=3]
 
 [ext_resource type="Script" path="res://scripts/tank/tank_data.gd" id="1_data"]
+[ext_resource type="Texture2D" path="res://models/strongarm/albedo_blue.jpg" id="2_ab"]
+[ext_resource type="Texture2D" path="res://models/strongarm/albedo_red.jpg" id="3_ar"]
+[ext_resource type="Texture2D" path="res://models/strongarm/orm.jpg" id="4_orm"]
+[ext_resource type="Texture2D" path="res://models/strongarm/normal.png" id="5_nrm"]
 
 [resource]
 script = ExtResource("1_data")
@@ -17,6 +21,18 @@ barrel_radius = 0.15
 body_color = Color(0.2, 0.42, 0.95, 1)
 model = "strongarm"
 gun_pivot = Vector3(0, 0.44, -1.35)
+model_hull = "res://models/strongarm/hull.glb"
+model_turret = "res://models/strongarm/turret.glb"
+model_barrel = "res://models/strongarm/barrel.glb"
+model_albedo = ExtResource("2_ab")
+model_albedo_red = ExtResource("3_ar")
+model_orm = ExtResource("4_orm")
+model_normal = ExtResource("5_nrm")
+model_scale = 3.82
+model_hull_box = Vector3(1.0343, 0.4368, 1.7264)
+model_turret_ring = Vector3(0, 0.4361, 0.0679)
+model_trunnion = Vector3(0, 0.0753, -0.3797)
+model_muzzle = 0.7316
 max_hp = 1500
 forward_speed = 18.06
 reverse_speed = 8.0
