@@ -1,8 +1,9 @@
 class_name MeshyModel
 extends RefCounted
 ## Tank visuals from an artist model (Daniel's Meshy AI GLBs), split into hull / turret / barrel
-## by tools/split_tank_glb.py. Used when TankData.model_hull is set; every other tank keeps its
-## code-built model. Gameplay stays in code: hitboxes (ArmorZone plates), the collision box and
+## by tools/split_tank_glb.py. Used when TankData.model_hull is set and the "Tank models" setting
+## is Detailed (GameSettings); otherwise the tank shows its code-built model (every tank has one).
+## Gameplay stays in code: hitboxes (ArmorZone plates), the collision box and
 ## the turret / gun pivots come from TankData as before, the model is only scaled onto them.
 ##
 ## One StandardMaterial3D per tank (albedo + ORM + normal map, no custom shader, no shadows)
@@ -66,8 +67,8 @@ static func material(d: TankData, team: int) -> StandardMaterial3D:
 	return m
 
 
-## Builds the model into the hull, turret and gun visual nodes and moves the gun pivot and the
-## muzzle to the model's trunnion and barrel tip. Returns the materials Tank recolours:
+## Builds the model into the hull, turret and gun visual nodes (never touches gameplay nodes:
+## the gun pivot and muzzle stay the code model's). Returns the materials Tank recolours:
 ## {body, trim, accent, meshes} (meshes: the instances, already added to the tree).
 static func build(tank: Tank, hull: Node3D, turret: Node3D, gun: Node3D) -> Dictionary:
 	var d := tank.data
@@ -81,12 +82,19 @@ static func build(tank: Tank, hull: Node3D, turret: Node3D, gun: Node3D) -> Dict
 	var ring := d.model_turret_ring * s + off
 	var tpos := ring - tank.turret.position
 	meshes.append(_mi(turret, mesh_from(d.model_turret), tpos, s, mat))
-	# Gun: pivot at the model's trunnion, barrel glb origin = trunnion.
+	# Gun: the gameplay gun pivot and muzzle stay where the code model has them (both settings
+	# shoot from the same point, so online host and clients agree). The barrel model hangs on
+	# the gun at the model's trunnion (a few cm off the gameplay pivot, so it pitches with the
+	# gun and recoils with GunVisual) and the muzzle flash moves to the drawn barrel's tip.
 	if d.model_barrel != "" and ResourceLoader.exists(d.model_barrel):
-		tank.gun.position = tpos + d.model_trunnion * s
-		meshes.append(_mi(gun, mesh_from(d.model_barrel), Vector3.ZERO, s, mat))
-	if d.model_muzzle > 0.0:
-		tank.muzzle.position = Vector3(0, 0, -d.model_muzzle * s - 0.1) + d.muzzle_offset
+		var bpos := tpos + d.model_trunnion * s - tank.gun.position
+		meshes.append(_mi(gun, mesh_from(d.model_barrel), bpos, s, mat))
+		if d.model_muzzle > 0.0:
+			var fx := Marker3D.new()
+			fx.name = "FxMuzzle"
+			fx.position = bpos + Vector3(0, 0, -d.model_muzzle * s - 0.1) + d.muzzle_offset
+			gun.add_child(fx)
+			tank.fx_muzzle = fx
 
 	# Team colour light strips on both hull sides + rear lights (cheap: 2 materials, merged).
 	var trim := MeshUtil.material(Tank.TEAM_COLORS[tank.team], 3.5, 0.3, 0.0)

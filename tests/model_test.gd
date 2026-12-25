@@ -6,6 +6,10 @@ extends Node3D
 ##     with SHOT=match (red + blue side by side, turrets turned) -> user://strongarm_model_match.png
 ##          SHOT=split (hull / turret / barrel lifted apart)       -> user://strongarm_split.png
 ##          PERF=model|code (10 Strongarms in view, frame time + draw calls)
+##          SHOT=settings (garage with SETTINGS open) -> user://model_setting.png
+##   MATCH=1: a running offline match (player Strongarm): pause screen SETTINGS button, switch
+##     to Classic and back mid-match (visuals rebuilt, gameplay nodes kept), match keeps going.
+##     With a display + SHOT_PATH=<png> it also saves the pause screen with SETTINGS open.
 var _pass := 0
 var _fail := 0
 
@@ -20,7 +24,11 @@ func _check(ok: bool, what: String) -> void:
 
 
 func _ready() -> void:
-	if OS.get_environment("SHOT") != "":
+	if OS.get_environment("MATCH") != "":
+		await _match_switch()
+	elif OS.get_environment("SHOT") == "settings":
+		await _settings_shot()
+	elif OS.get_environment("SHOT") != "":
 		await _shot(OS.get_environment("SHOT"))
 	elif OS.get_environment("PERF") != "":
 		await _perf(OS.get_environment("PERF"))
@@ -56,6 +64,7 @@ func _tests() -> void:
 	add_child(floor_body)
 	var sd: TankData = load("res://data/tanks/strongarm.tres")
 	_check(MeshyModel.available(sd), "strongarm has a model")
+	GameSettings.set_tank_models(GameSettings.MODELS_DETAILED, false) # whatever this machine saved
 	var blue := _make(sd, 0, Vector3(0, 0, 0))
 	var red := _make(sd, 1, Vector3(12, 0, 0))
 	await get_tree().physics_frame
@@ -88,13 +97,13 @@ func _tests() -> void:
 	_check(not tur_m.global_basis.is_equal_approx(tur_before), "turret model turns with the turret")
 	var tdir := -tur_m.global_basis.z.normalized()
 	_check(absf(tdir.angle_to(-blue.turret.global_basis.z)) < 0.01, "turret model faces where the turret aims")
-	# Muzzle at the barrel tip.
+	# Muzzle flash at the drawn barrel tip (the gameplay muzzle stays the code model's).
 	var gab := gun_m.get_aabb()
 	var tip_local := Vector3(0, (gab.position.y + gab.end.y) * 0.5, gab.position.z) * gun_m.scale.x + gun_m.position
 	var tip: Vector3 = (blue.gun.get_node("GunVisual") as Node3D).global_transform * tip_local
-	var md := blue.muzzle.global_position.distance_to(tip)
-	print("muzzle to barrel tip ", md)
-	_check(md < 0.35, "muzzle sits at the barrel tip (%.2f m)" % md)
+	var md := blue.fx_muzzle_position().distance_to(tip)
+	print("fx muzzle to barrel tip ", md)
+	_check(blue.fx_muzzle != null and md < 0.35, "muzzle flash sits at the barrel tip (%.2f m)" % md)
 	var gdir := blue.get_gun_direction()
 	_check(absf(gdir.angle_to(-blue.gun.global_basis.z)) < 0.01, "gun direction follows the gun")
 	# Gun pitches the barrel model.
@@ -137,7 +146,223 @@ func _tests() -> void:
 		await get_tree().physics_frame
 		_check(not MeshyModel.available(od) and o.visual.get_node_or_null("Model") == null and _geoms(o) > 3, "%s keeps its code model" % id)
 		o.queue_free()
+	await _setting_tests(sd)
 	print("MODEL TEST %d PASS %d FAIL" % [_pass, _fail])
+
+
+## "Tank models" setting (GameSettings): Detailed (Meshy) vs Classic, live switching,
+## persistence, gameplay identical in both.
+func _setting_tests(sd: TankData) -> void:
+	var start := GameSettings.tank_models()
+	_check(start == GameSettings.MODELS_DETAILED or OS.get_environment("TANK_MODELS") != "" or FileAccess.file_exists(GameSettings.PATH), "default is Detailed")
+	GameSettings.set_tank_models(GameSettings.MODELS_DETAILED, false)
+	var det := _make(sd, 0, Vector3(0, 0, -40))
+	GameSettings.set_tank_models(GameSettings.MODELS_CLASSIC, false)
+	var cla := _make(sd, 0, Vector3(0, 0, -40))
+	await get_tree().physics_frame
+	for t: Tank in [det, cla]:
+		t.set_physics_process(false)
+		t.global_transform = Transform3D(Basis(Vector3.UP, 0.4), Vector3(0, 0, -40))
+		t.turret.rotation.y = 0.9
+		t.gun.rotation.x = 0.12
+	await get_tree().process_frame
+	# det was built Detailed, then the switch to Classic rebuilt it live: build a fresh Detailed one.
+	_check(cla.visual.get_node_or_null("Model") == null and _geoms(cla) > 3, "Classic: Strongarm builds the code model")
+	_check(cla.fx_muzzle == null and not cla._meshy, "Classic: no Meshy parts")
+	_check(det.visual.get_node_or_null("Model") == null, "switching to Classic rebuilt a live Detailed tank to the code model")
+	GameSettings.set_tank_models(GameSettings.MODELS_DETAILED, false)
+	await get_tree().process_frame
+	_check(det.visual.get_node_or_null("Model") != null and cla.visual.get_node_or_null("Model") != null, "switching to Detailed rebuilt both to the Meshy model")
+	GameSettings.set_tank_models(GameSettings.MODELS_CLASSIC, false)
+	var c2 := _make(sd, 1, Vector3(0, 0, -40))
+	c2.set_physics_process(false)
+	c2.global_transform = det.global_transform
+	c2.turret.rotation.y = 0.9
+	c2.gun.rotation.x = 0.12
+	await get_tree().process_frame
+	_check(not c2._meshy, "built a Classic one")
+	# Gameplay values of the Classic build (c2 itself switches look below).
+	var c_gun := c2.gun.position
+	var c_muz := c2.muzzle.global_position
+	var c_dir := c2.get_gun_direction()
+	var c_sight := c2.get_sight_position()
+	GameSettings.set_tank_models(GameSettings.MODELS_DETAILED, false)
+	var d2 := _make(sd, 1, Vector3(0, 0, -40))
+	d2.set_physics_process(false)
+	d2.global_transform = det.global_transform
+	d2.turret.rotation.y = 0.9
+	d2.gun.rotation.x = 0.12
+	await get_tree().process_frame
+	_check(d2._meshy, "built a Detailed one")
+	# Gameplay identical between the two looks.
+	_check(d2.gun.position.is_equal_approx(c_gun), "gun pivot identical (%s vs %s)" % [d2.gun.position, c_gun])
+	_check(d2.muzzle.global_position.distance_to(c_muz) < 0.001, "gameplay muzzle identical (%s vs %s)" % [d2.muzzle.global_position, c_muz])
+	_check(c2.muzzle.global_position.distance_to(c_muz) < 0.001, "gameplay muzzle unchanged when a live tank switches look")
+	_check(d2.get_gun_direction().angle_to(c_dir) < 0.0001, "gun direction identical")
+	_check(d2.get_sight_position().distance_to(c_sight) < 0.001, "gunner sight identical")
+	_check(d2.armor_zones.size() == c2.armor_zones.size(), "same ArmorZones")
+	var same_zones := true
+	for i in d2.armor_zones.size():
+		var a := d2.armor_zones[i]
+		var b := c2.armor_zones[i]
+		if a.zone_name != b.zone_name or a.global_position.distance_to(b.global_position) > 0.001 or not is_equal_approx(a.thickness, b.thickness):
+			same_zones = false
+	_check(same_zones, "ArmorZones at the same places with the same armour")
+	# Live switch keeps gameplay state.
+	var t := d2
+	t.hp = 900
+	var zone_ids: Array = []
+	for z in t.armor_zones:
+		zone_ids.append(z.get_instance_id())
+	var mpos := t.muzzle.global_position
+	var old_visual := t.visual
+	var wasp: TankData = load("res://data/tanks/wasp.tres")
+	var w := _make(wasp, 0, Vector3(30, 0, -40))
+	await get_tree().physics_frame
+	var w_visual := w.visual
+	GameSettings.set_tank_models(GameSettings.MODELS_CLASSIC, false)
+	await get_tree().process_frame
+	_check(t.visual != old_visual and not is_instance_valid(old_visual) or old_visual.is_queued_for_deletion() or old_visual.get_parent() == null, "old visuals removed")
+	_check(t.visual.get_node_or_null("Model") == null and t.turret.get_node_or_null("TurretVisual/Model") == null and t.gun.get_node_or_null("GunVisual/Model") == null, "live switch: code model on hull, turret and gun")
+	_check(t.hp == 900 and absf(t.turret.rotation.y - 0.9) < 0.001 and absf(t.gun.rotation.x - 0.12) < 0.001, "live switch keeps HP and turret / gun aim")
+	var ids_now: Array = []
+	for z in t.armor_zones:
+		ids_now.append(z.get_instance_id())
+	_check(ids_now == zone_ids and is_instance_valid(t.armor_zones[0]), "live switch keeps the same ArmorZones")
+	_check(t.muzzle.global_position.distance_to(mpos) < 0.001, "live switch: gameplay muzzle unchanged")
+	_check(t.turret.get_node_or_null("TurretVisual") != null and t.turret.get_children().filter(func(n: Node) -> bool: return n.name == "TurretVisual").size() == 1, "one TurretVisual after the switch")
+	_check(t._visual_meshes.size() > 3 and t._body_mat != null and t._trim_mat.emission.is_equal_approx(Tank.TEAM_COLORS[1]), "team colours after the switch")
+	_check(w.visual == w_visual, "tanks without a Meshy model aren't rebuilt")
+	# A wreck stays a wreck; the player's own-view layers come back.
+	t.set_own_view_layers()
+	t.alive = false
+	t.wreck_visual()
+	GameSettings.set_tank_models(GameSettings.MODELS_DETAILED, false)
+	await get_tree().process_frame
+	var hm := t.visual.get_node_or_null("Model") as MeshInstance3D
+	_check(hm != null and (hm.material_override as StandardMaterial3D).albedo_color.v < 0.5, "wreck stays dark after switching")
+	_check(hm != null and hm.layers == Tank.VIS_LAYER_OWN, "own-view layers re-applied after switching")
+	# A frozen garage-style tank (process disabled) switches too.
+	var g := _make(sd, 0, Vector3(-30, 0, -40))
+	g.process_mode = Node.PROCESS_MODE_DISABLED
+	GameSettings.set_tank_models(GameSettings.MODELS_CLASSIC, false)
+	await get_tree().process_frame
+	_check(g.visual.get_node_or_null("Model") == null, "garage tank (process disabled) switches live")
+	# Pictures follow the setting.
+	_check(GameSettings.art_key("strongarm", "res://textures/loading", "jpg") == "strongarm_classic", "Classic: classic loading art")
+	_check(GameSettings.art_key("strongarm", "res://textures/cards", "png") == "strongarm_classic", "Classic: classic Progression card")
+	_check(GameSettings.art_key("wasp", "res://textures/cards", "png") == "wasp", "tanks without classic art keep theirs")
+	GameSettings.set_tank_models(GameSettings.MODELS_DETAILED, false)
+	_check(GameSettings.art_key("strongarm", "res://textures/loading", "jpg") == "strongarm", "Detailed: the Meshy loading art")
+	# Persistence: saved in user://settings.cfg and read back.
+	var had := FileAccess.file_exists(GameSettings.PATH)
+	var keep := FileAccess.get_file_as_string(GameSettings.PATH) if had else ""
+	GameSettings.set_tank_models(GameSettings.MODELS_CLASSIC)
+	var cf := ConfigFile.new()
+	_check(cf.load(GameSettings.PATH) == OK and cf.get_value("graphics", "tank_models", "") == "classic", "saved to settings.cfg")
+	GameSettings.reload()
+	_check(GameSettings.tank_models() == GameSettings.MODELS_CLASSIC or OS.get_environment("TANK_MODELS") != "", "read back after a restart")
+	var fresh := _make(sd, 0, Vector3(-30, 0, 40))
+	_check(fresh.visual.get_node_or_null("Model") == null, "a new tank after restart follows the saved Classic")
+	if had:
+		var f := FileAccess.open(GameSettings.PATH, FileAccess.WRITE)
+		f.store_string(keep)
+		f.close()
+	else:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(GameSettings.PATH))
+	GameSettings.reload()
+	print("setting restored to ", GameSettings.tank_models())
+
+
+func _match_switch() -> void:
+	GameSettings.set_tank_models(GameSettings.MODELS_DETAILED, false)
+	GameConfig.tank_path = "res://data/tanks/strongarm.tres"
+	GameConfig.show_loading = false
+	GameConfig.play_online = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var main: Node = load("res://scenes/main.tscn").instantiate()
+	get_tree().root.add_child.call_deferred(main)
+	for i in 40:
+		await get_tree().process_frame
+	var player: Tank = main.get("player")
+	var hud: Hud = main.get("hud")
+	_check(player != null and player._meshy, "match: player Strongarm in the Detailed look")
+	var strong: Array = get_tree().get_nodes_in_group("tanks").filter(func(t: Node) -> bool: return (t as Tank).has_model_choice())
+	print("strongarms in the match: ", strong.size())
+	_check(hud != null and hud._settings_btn.visible, "pause screen shows SETTINGS (mouse released)")
+	if hud == null or player == null:
+		return
+	var zones: Array = []
+	for z in player.armor_zones:
+		zones.append(z.get_instance_id())
+	var muz := player.muzzle.position
+	hud._settings_btn.pressed.emit()
+	await get_tree().process_frame
+	_check(SettingsPanel.is_open() and SettingsPanel.current.get_parent() == hud, "SETTINGS opens over the match")
+	SettingsPanel.current.choose(GameSettings.MODELS_CLASSIC)
+	await get_tree().process_frame
+	var all_classic := true
+	for t in strong:
+		if is_instance_valid(t) and ((t as Tank)._meshy or (t as Tank).visual.get_node_or_null("Model") != null):
+			all_classic = false
+	_check(all_classic, "every Strongarm in the match switched to Classic live")
+	var ids: Array = []
+	for z in player.armor_zones:
+		ids.append(z.get_instance_id())
+	_check(ids == zones and player.muzzle.position.is_equal_approx(muz), "player keeps ArmorZones and muzzle")
+	if OS.get_environment("SHOT_PATH") != "":
+		for i in 6:
+			await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png(OS.get_environment("SHOT_PATH"))
+		print("SAVED ", OS.get_environment("SHOT_PATH"))
+	SettingsPanel.current.close()
+	await get_tree().process_frame
+	# The match keeps running: tanks move, bots fire, nobody breaks.
+	var tanks_now: Array = get_tree().get_nodes_in_group("tanks")
+	var pos0: Array = tanks_now.map(func(t: Node) -> Vector3: return (t as Node3D).global_position)
+	var shots := [0]
+	Events.shot_fired.connect(func(_t: Node) -> void: shots[0] += 1)
+	await get_tree().create_timer(4.0).timeout
+	GameSettings.set_tank_models(GameSettings.MODELS_DETAILED, false)
+	await get_tree().create_timer(2.0).timeout
+	_check(player.visual.get_node_or_null("Model") != null, "back to Detailed mid-match")
+	var moved := 0
+	for i in tanks_now.size():
+		if is_instance_valid(tanks_now[i]) and (tanks_now[i] as Node3D).global_position.distance_to(pos0[i]) > 2.0:
+			moved += 1
+	print("paused=%s shots=%d tanks moved=%d/%d" % [get_tree().paused, shots[0], moved, tanks_now.size()])
+	_check(moved >= 5, "match kept running (bots driving)")
+	GameSettings.reload()
+	main.queue_free()
+
+
+func _settings_shot() -> void:
+	var had := FileAccess.file_exists(GameSettings.PATH)
+	var keep := FileAccess.get_file_as_string(GameSettings.PATH) if had else ""
+	GameSettings.set_tank_models(GameSettings.MODELS_DETAILED, false)
+	GameConfig.tank_path = "res://data/tanks/strongarm.tres"
+	var menu: Node = load("res://scenes/menu.tscn").instantiate()
+	add_child(menu)
+	for i in 30:
+		await get_tree().process_frame
+	(menu as MainMenu).open_settings()
+	for i in 4:
+		await get_tree().process_frame
+	SettingsPanel.current.choose(OS.get_environment("CHOICE") if OS.get_environment("CHOICE") != "" else GameSettings.MODELS_DETAILED)
+	if OS.get_environment("NOPANEL") == "1":
+		SettingsPanel.current.close()
+	for i in 20:
+		await get_tree().process_frame
+	var path := OS.get_environment("SHOT_PATH") if OS.get_environment("SHOT_PATH") != "" else "user://model_setting.png"
+	get_viewport().get_texture().get_image().save_png(path)
+	print("SAVED ", path)
+	if had:
+		var f := FileAccess.open(GameSettings.PATH, FileAccess.WRITE)
+		f.store_string(keep)
+		f.close()
+	else:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(GameSettings.PATH))
+	GameSettings.reload()
 
 
 func _geoms(n: Node) -> int:

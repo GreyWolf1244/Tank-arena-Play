@@ -85,7 +85,7 @@ func _ready() -> void:
 	_root.add_child(bg)
 
 	var id := _data.key() if _data != null else "strongarm"
-	var path := "res://textures/loading/%s.jpg" % id
+	var path := "res://textures/loading/%s.jpg" % GameSettings.art_key(id, "res://textures/loading", "jpg")
 	if not ResourceLoader.exists(path):
 		path = "res://textures/loading/strongarm.jpg"
 	_art = TextureRect.new()

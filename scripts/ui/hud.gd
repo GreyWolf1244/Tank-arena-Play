@@ -20,6 +20,7 @@ const CLOAK_UI := Color(0.72, 0.5, 1.0) ## Ghost: The Unseen
 const EMP_UI := Color(0.55, 0.82, 1.0) ## Relentless: EMP Heaven
 
 var _canvas: Control
+var _settings_btn: Button ## SETTINGS on the pause screen (mouse released / touch paused)
 var _font: Font
 var _hp_ghost := {} ## tank id -> [ghost frac, last frac, last hit time] for the health plates
 var _gun_point := Vector3.ZERO
@@ -73,6 +74,12 @@ func _ready() -> void:
 	_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_canvas.draw.connect(_on_draw)
 	add_child(_canvas)
+	# Pause screen: SETTINGS (Tank models), centred under the controls list (placed in _process).
+	_settings_btn = SettingsPanel.gear_button()
+	_settings_btn.size = Vector2(96, 84)
+	_settings_btn.visible = false
+	_settings_btn.pressed.connect(open_settings)
+	add_child(_settings_btn)
 	Events.shell_hit.connect(_on_shell_hit)
 	Events.tank_destroyed.connect(_on_tank_destroyed)
 	Events.tank_healed.connect(func(t: Node, amount: int, healer: Node) -> void:
@@ -87,7 +94,22 @@ func _process(delta: float) -> void:
 	_hit_flash = maxf(_hit_flash - delta * 2.5, 0.0)
 	if tank:
 		_gun_point = _trace_gun()
+	_settings_btn.visible = tank != null and cam != null and not GameInput.is_live() and (game == null or not game.over) \
+		and not (tank.kit != null and tank.kit.rain_intro())
+	if _settings_btn.visible:
+		var vs := _canvas.size
+		_settings_btn.position = Vector2(vs.x * 0.5 - 48.0, vs.y * 0.5 + (100.0 if GameInput.touch_mode else 222.0))
 	_canvas.queue_redraw()
+
+
+## Opens the SETTINGS overlay over the match (the match keeps running; it's just the look).
+func open_settings() -> SettingsPanel:
+	return SettingsPanel.open(self)
+
+
+## True when screen point `p` is on the pause screen's SETTINGS button (TouchControls asks).
+func settings_hit(p: Vector2) -> bool:
+	return _settings_btn != null and _settings_btn.visible and _settings_btn.get_global_rect().has_point(p)
 
 
 func _trace_gun() -> Vector3:

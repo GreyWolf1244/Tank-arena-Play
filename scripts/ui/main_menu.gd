@@ -104,6 +104,7 @@ var _alert_t := 0.0
 var _unlocking := false
 var _coll_keys: Array = [] ## owned keys the Collection page list was built for
 var _toast: Label
+var _settings_button: Button
 var _toast_t := -1.0
 const CRED_WAIT := 1.1 ## s after the garage appears (the loading screen slides off first)
 const CRED_COUNT := 1.3
@@ -253,6 +254,17 @@ func _build() -> void:
 
 	_build_info()
 	_build_credits()
+
+	# Settings gear, top right (Tank models: Detailed / Classic).
+	_settings_button = SettingsPanel.gear_button()
+	_settings_button.anchor_left = 1.0
+	_settings_button.anchor_right = 1.0
+	_settings_button.offset_left = -40 - 96
+	_settings_button.offset_right = -40
+	_settings_button.offset_top = 24
+	_settings_button.offset_bottom = 24 + 84
+	_settings_button.pressed.connect(open_settings)
+	add_child(_settings_button)
 
 	# Bottom right: GAME MODE, then PLAY.
 	var bottom := HBoxContainer.new()
@@ -893,6 +905,12 @@ func _set_rail(which: String) -> void:
 		(_rail_buttons[k] as Button).set_pressed_no_signal(k == which)
 
 
+## SETTINGS overlay over the garage (the tank on the pad switches look live behind it).
+func open_settings() -> SettingsPanel:
+	_close_mode_menu(false)
+	return SettingsPanel.open(self)
+
+
 func open_collection() -> void:
 	_set_panel("collection")
 
@@ -937,6 +955,8 @@ func _set_panel(which: String) -> void:
 		if is_instance_valid(_progression):
 			_progression.queue_free()
 		_progression = null
+	if _settings_button != null:
+		_settings_button.visible = which == ""
 	if which != "":
 		_garage.visible = false # both pages are their own screen: no 3D garage under them
 		_garage.process_mode = Node.PROCESS_MODE_DISABLED
@@ -1305,6 +1325,9 @@ func _notification(what: int) -> void:
 
 ## Closes the top-most thing over the garage. False when there was nothing to close.
 func back() -> bool:
+	if SettingsPanel.is_open():
+		SettingsPanel.current.close()
+		return true
 	if get_node_or_null("Online") != null:
 		return false # the lobby handles its own Esc
 	if _tag_popup != null:
@@ -1458,7 +1481,7 @@ func _overlay_panel(accent: Color) -> VBoxContainer:
 
 
 func _art(key: String, size: Vector2, focus := false) -> TextureRect:
-	var path := "res://textures/loading/%s.jpg" % key
+	var path := "res://textures/loading/%s.jpg" % GameSettings.art_key(key, "res://textures/loading", "jpg")
 	var r := TextureRect.new()
 	r.texture = load(path) if ResourceLoader.exists(path) else null
 	if focus and r.texture != null:

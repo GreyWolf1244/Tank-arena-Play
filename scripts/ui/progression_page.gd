@@ -679,7 +679,7 @@ func _soon_lane(w: float, lane_h: float, pic_w: float, n: int) -> Control:
 func _group_shot(pic: Control, keys: Array, states: Array, box: Vector2) -> void:
 	var texs: Array = []
 	for k in keys:
-		var path := "res://textures/cards/%s.png" % k
+		var path := "res://textures/cards/%s.png" % GameSettings.art_key(k, "res://textures/cards", "png")
 		texs.append(load(path) if ResourceLoader.exists(path) else null)
 	var n := keys.size()
 	var ov := 0.26 if n > 1 else 0.0

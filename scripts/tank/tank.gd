@@ -83,7 +83,13 @@ var reload_mult := 1.0
 
 var turret: Node3D
 var gun: Node3D
-var muzzle: Marker3D
+var muzzle: Marker3D ## gameplay muzzle (shells spawn here): the same in both model settings
+## Where the muzzle flash and gun sound play: the drawn barrel's tip (a Meshy model's barrel can
+## be shorter than the gameplay barrel). Null = the gameplay muzzle.
+var fx_muzzle: Marker3D
+var _meshy := false ## visuals built from the Meshy model (GameSettings "Detailed" + a model)
+var _own_view := false ## set_own_view_layers was called (re-applied after a visual rebuild)
+var _ghost_on := false
 var visual: Node3D
 
 var _visual_meshes: Array[MeshInstance3D] = []
@@ -189,6 +195,9 @@ func _ready() -> void:
 	floor_constant_speed = true
 	floor_max_angle = deg_to_rad(40.0)
 	_build()
+	# "Tank models" setting: real tanks with a Meshy model switch look live (not holograms).
+	if has_model_choice() and get_script() != null and (get_script() as Script).get_global_name() == &"Tank":
+		Events.tank_models_changed.connect(_on_tank_models_changed)
 	hp = data.max_hp
 	ammo = data.magazine_size
 	dispersion = deg_to_rad(data.base_dispersion)
@@ -769,7 +778,7 @@ func pierce_fx() -> void:
 	if not is_inside_tree():
 		return
 	var fwd := -gun.global_basis.z
-	var mp := muzzle.global_position
+	var mp := fx_muzzle_position()
 	Effects.flash(get_parent(), mp + fwd * 1.6, Color(1.0, 0.35, 0.2, 0.95), 4.6, 0.3)
 	Effects.flash(get_parent(), mp + fwd * 0.5, Color(1.0, 0.9, 0.8), 2.6, 0.14)
 	Effects.flash(get_parent(), mp + fwd * 4.0, Color(1.0, 0.3, 0.15, 0.6), 3.0, 0.35)
@@ -788,45 +797,45 @@ func shot_fx() -> void:
 		_last_shot_fx_ms = now
 	var heavy := data.model == "vehement"
 	dispersion = maxf(dispersion, deg_to_rad(data.base_dispersion) * 3.0)
-	Effects.flash(get_parent(), muzzle.global_position, Color(1.0, 0.85, 0.5), 1.2, 0.12)
+	Effects.flash(get_parent(), fx_muzzle_position(), Color(1.0, 0.85, 0.5), 1.2, 0.12)
 	if heavy:
 		# The biggest gun in the game: a fat fireball, a dust ring and a deep, layered boom.
 		var fwd := -gun.global_basis.z
-		Effects.flash(get_parent(), muzzle.global_position + fwd * 1.2, Color(1.0, 0.6, 0.2, 0.9), 3.6, 0.22)
-		Effects.flash(get_parent(), muzzle.global_position + fwd * 0.4, Color(1.0, 0.95, 0.75), 2.0, 0.1)
+		Effects.flash(get_parent(), fx_muzzle_position() + fwd * 1.2, Color(1.0, 0.6, 0.2, 0.9), 3.6, 0.22)
+		Effects.flash(get_parent(), fx_muzzle_position() + fwd * 0.4, Color(1.0, 0.95, 0.75), 2.0, 0.1)
 		Effects.flash(get_parent(), global_position + Vector3(0, 0.4, 0) + fwd * 4.0, Color(0.75, 0.68, 0.56, 0.35), 7.0, 0.5)
-		Sfx.play_at(get_parent(), Sfx.CANNON, muzzle.global_position, 6.0 if is_player else 3.0, 0.72, 30.0, 360.0)
-		Sfx.play_at(get_parent(), Sfx.EXPLOSION, muzzle.global_position, 0.0 if is_player else -3.0, 0.55, 24.0, 300.0)
+		Sfx.play_at(get_parent(), Sfx.CANNON, fx_muzzle_position(), 6.0 if is_player else 3.0, 0.72, 30.0, 360.0)
+		Sfx.play_at(get_parent(), Sfx.EXPLOSION, fx_muzzle_position(), 0.0 if is_player else -3.0, 0.55, 24.0, 300.0)
 	elif data.model == "hamr":
-		Sfx.play_at(get_parent(), Sfx.CANNON_LIGHT, muzzle.global_position, 1.0 if is_player else -1.0, 0.8, 18.0)
+		Sfx.play_at(get_parent(), Sfx.CANNON_LIGHT, fx_muzzle_position(), 1.0 if is_player else -1.0, 0.8, 18.0)
 		spin_drum()
 	elif data.model == "ripoff":
 		# Minigun: 0.08 s a round. One sound every other round keeps the web audio voices down.
 		_mg_shot += 1
 		if _mg_shot % 2 == 0:
-			Sfx.play_at(get_parent(), Sfx.CHAINGUN, muzzle.global_position, 0.0 if is_player else -3.0, randf_range(1.15, 1.3), 16.0, 220.0)
+			Sfx.play_at(get_parent(), Sfx.CHAINGUN, fx_muzzle_position(), 0.0 if is_player else -3.0, randf_range(1.15, 1.3), 16.0, 220.0)
 		_barrel_spin = maxf(_barrel_spin, 30.0)
 		_spun_up = true
 	elif data.model == "scatter":
 		# Shotgun: a wide flash cloud round the fat muzzle and a deep double boom.
 		var fwd := -gun.global_basis.z
-		Effects.flash(get_parent(), muzzle.global_position + fwd * 0.8, Color(1.0, 0.75, 0.35, 0.9), 2.8, 0.16)
-		Effects.flash(get_parent(), muzzle.global_position + fwd * 2.2, Color(1.0, 0.6, 0.25, 0.6), 2.2, 0.2)
-		Effects.flash(get_parent(), muzzle.global_position + fwd * 0.3, Color(1.0, 0.95, 0.8), 1.6, 0.08)
-		Sfx.play_at(get_parent(), Sfx.CANNON, muzzle.global_position, 4.0 if is_player else 2.0, 0.82, 26.0, 300.0)
-		Sfx.play_at(get_parent(), Sfx.CANNON_LIGHT, muzzle.global_position, 0.0 if is_player else -3.0, 0.7, 16.0, 200.0)
+		Effects.flash(get_parent(), fx_muzzle_position() + fwd * 0.8, Color(1.0, 0.75, 0.35, 0.9), 2.8, 0.16)
+		Effects.flash(get_parent(), fx_muzzle_position() + fwd * 2.2, Color(1.0, 0.6, 0.25, 0.6), 2.2, 0.2)
+		Effects.flash(get_parent(), fx_muzzle_position() + fwd * 0.3, Color(1.0, 0.95, 0.8), 1.6, 0.08)
+		Sfx.play_at(get_parent(), Sfx.CANNON, fx_muzzle_position(), 4.0 if is_player else 2.0, 0.82, 26.0, 300.0)
+		Sfx.play_at(get_parent(), Sfx.CANNON_LIGHT, fx_muzzle_position(), 0.0 if is_player else -3.0, 0.7, 16.0, 200.0)
 	elif data.model == "mirage":
 		# Chain gun, 0.3 s a round: an autocannon thump per round and a flash at each of the
 		# two muzzle ports.
 		var fwd := -gun.global_basis.z
 		var rgt := gun.global_basis.x
 		for px: float in [-0.14, 0.14]:
-			Effects.flash(get_parent(), muzzle.global_position + rgt * px + fwd * 0.25, Color(1.0, 0.8, 0.45), 0.8, 0.07)
-		Sfx.play_at(get_parent(), Sfx.CHAINGUN, muzzle.global_position, 1.0 if is_player else -2.0, randf_range(0.86, 0.94), 18.0, 240.0)
+			Effects.flash(get_parent(), fx_muzzle_position() + rgt * px + fwd * 0.25, Color(1.0, 0.8, 0.45), 0.8, 0.07)
+		Sfx.play_at(get_parent(), Sfx.CHAINGUN, fx_muzzle_position(), 1.0 if is_player else -2.0, randf_range(0.86, 0.94), 18.0, 240.0)
 	elif data.role == "Light" or data.role == "Flanker":
-		Sfx.play_at(get_parent(), Sfx.CANNON_LIGHT, muzzle.global_position, 2.0 if is_player else 0.0, 1.0, 20.0)
+		Sfx.play_at(get_parent(), Sfx.CANNON_LIGHT, fx_muzzle_position(), 2.0 if is_player else 0.0, 1.0, 20.0)
 	else:
-		Sfx.play_at(get_parent(), Sfx.CANNON, muzzle.global_position, 3.0 if is_player else 1.0, 1.0, 22.0)
+		Sfx.play_at(get_parent(), Sfx.CANNON, fx_muzzle_position(), 3.0 if is_player else 1.0, 1.0, 22.0)
 	if data.model != "ripoff":
 		_kick_gun()
 	fired.emit()
@@ -1154,6 +1163,57 @@ func get_muzzle_position() -> Vector3:
 	return muzzle.global_position
 
 
+## Muzzle flash / gun sound position: the drawn barrel's tip (gameplay uses get_muzzle_position).
+func fx_muzzle_position() -> Vector3:
+	if fx_muzzle != null and is_instance_valid(fx_muzzle) and fx_muzzle.is_inside_tree():
+		return fx_muzzle.global_position
+	return muzzle.global_position
+
+
+## True when this tank can show either look (it has a Meshy model besides its code model).
+func has_model_choice() -> bool:
+	return MeshyModel.available(data)
+
+
+## Frees the tank's visual nodes and builds them again for the current "Tank models" setting.
+## Gameplay is untouched: collision, ArmorZones, turret / gun pivots and their aim, the muzzle,
+## HP, the kit. Re-applies wreck, ghost, own-view and cloak state.
+func rebuild_visuals() -> void:
+	if visual == null or turret == null or gun == null:
+		return
+	fx_muzzle = null
+	var old: Array = [visual, turret.get_node_or_null("TurretVisual"), gun.get_node_or_null("GunVisual")]
+	for p in extra_parts:
+		old.append(p)
+	for n in old:
+		if n != null and is_instance_valid(n):
+			var nd := n as Node
+			if nd.get_parent() != null:
+				nd.get_parent().remove_child(nd)
+			nd.queue_free()
+	extra_parts.clear()
+	_visual_meshes.clear()
+	_orig_mats.clear()
+	_cloak_copies.clear()
+	_cloak_look = -1
+	_paint_mat = null
+	_track_mat = null
+	_build_visuals()
+	if not alive:
+		wreck_visual()
+	if _ghost_on:
+		set_ghost(true)
+	if _own_view:
+		set_own_view_layers()
+	if _cloaked:
+		_update_cloak(0.0)
+
+
+func _on_tank_models_changed(_value: String) -> void:
+	if GameSettings.use_meshy(data) != _meshy:
+		rebuild_visuals()
+
+
 func get_gun_direction() -> Vector3:
 	return -gun.global_basis.z
 
@@ -1166,13 +1226,14 @@ func get_center() -> Vector3:
 func set_glow(mult: float) -> void:
 	if _trim_mat == null or not alive:
 		return
-	var e := (3.5 if data.model != "" else 3.0) * mult
+	var e := (3.5 if data.model != "" or _meshy else 3.0) * mult
 	if not is_equal_approx(_trim_mat.emission_energy_multiplier, e):
 		_trim_mat.emission_energy_multiplier = e
 
 
 ## Phase effect: shells pass through and the tank turns see-through.
 func set_ghost(on: bool) -> void:
+	_ghost_on = on
 	for z in armor_zones:
 		z.collision_layer = 0 if on else LAYER_ARMOR
 	for mi in _visual_meshes:
@@ -1272,6 +1333,7 @@ func _cloak_copy(m: Material) -> Material:
 
 ## Hides this tank from the first-person sight camera (used for the player's own tank).
 func set_own_view_layers() -> void:
+	_own_view = true
 	for mi in _visual_meshes:
 		mi.layers = VIS_LAYER_OWN
 
@@ -1296,7 +1358,6 @@ func _build() -> void:
 	var y0 := GROUND_CLEARANCE
 	var y1 := y0 + s.y
 	var hz := s.z * 0.5
-	var detailed := data.model != "" or data.model_hull != ""
 
 	var col := CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -1305,20 +1366,10 @@ func _build() -> void:
 	col.position = Vector3(0, y1 * 0.5, 0)
 	add_child(col)
 
-	visual = Node3D.new()
-	visual.name = "Visual"
-	add_child(visual)
-
-	# Hull side profile (z, y): low nose, sloped glacis, flat deck, vertical rear.
+	# Gameplay first (armour, turret, gun pivot, muzzle): identical whatever the model setting,
+	# so online host and clients agree. The look is built after by _build_visuals().
 	var run := s.y * 0.7
 	var ym := y0 + s.y * 0.5
-	if not detailed:
-		_body_mat = MeshUtil.material(data.body_color, 0.0, 0.35, 0.35)
-		_dark_mat = MeshUtil.material(Color(0.07, 0.08, 0.11), 0.0, 0.7, 0.2)
-		_trim_mat = MeshUtil.material(TEAM_COLORS[team], 3.0)
-		_accent_mat = MeshUtil.material(Color(1.0, 1.0, 0.95), 4.0)
-		_placeholder_hull(s, y0, y1, hz, run, ym)
-
 	# Hull armor. Profile edges: 0 lower front, 1 glacis, 2 roof, 3 rear, 4 bottom (none).
 	var armor_profile := PackedVector2Array([
 		Vector2(-hz, 0.05), Vector2(-hz, ym), Vector2(-hz + run, y1),
@@ -1334,22 +1385,9 @@ func _build() -> void:
 	turret.name = "Turret"
 	turret.position = Vector3(0, y1, data.turret_offset_z)
 	add_child(turret)
-	var tvis := Node3D.new()
-	tvis.name = "TurretVisual"
-	turret.add_child(tvis)
 	var thz := ts.z * 0.5
 	var slope := ts.y * 0.45
-	var turret_profile := PackedVector2Array([
-		Vector2(-thz, 0.0), Vector2(-thz + slope, ts.y), Vector2(thz - 0.15, ts.y),
-		Vector2(thz, ts.y * 0.45), Vector2(thz, 0.0),
-	])
-	if not detailed:
-		_add_mesh(tvis, MeshUtil.extrude_profile(turret_profile, ts.x), Vector3.ZERO, _body_mat)
-		for side: float in [-1.0, 1.0]:
-			_add_box(tvis, Vector3(0.05, 0.08, ts.z * 0.7), Vector3(side * (ts.x * 0.5 + 0.01), ts.y * 0.6, 0.1), _trim_mat)
-		_add_box(tvis, Vector3(ts.x * 0.35, 0.18, 0.35), Vector3(ts.x * 0.18, ts.y + 0.09, 0.15), _dark_mat) # commander sight
-		_add_box(tvis, Vector3(0.12, 0.08, 0.12), Vector3(ts.x * 0.18, ts.y + 0.22, 0.0), _accent_mat)
-	_armor_from_profile(turret, turret_profile, ts.x, [
+	_armor_from_profile(turret, _turret_profile(), ts.x, [
 		["turret_front", data.armor_turret_front], ["turret_roof", data.armor_turret_roof],
 		["turret_rear", data.armor_turret_rear], ["turret_rear", data.armor_turret_rear], ["", 0.0],
 	], data.armor_turret_side, "turret_side")
@@ -1359,20 +1397,71 @@ func _build() -> void:
 	gun.name = "Gun"
 	gun.position = data.gun_pivot if data.gun_pivot != Vector3.ZERO else Vector3(0, ts.y * 0.45, -thz + slope * 0.4)
 	turret.add_child(gun)
-	var gvis := Node3D.new()
-	gvis.name = "GunVisual"
-	gun.add_child(gvis)
-	if not detailed:
-		_placeholder_gun(gvis, ts)
 	muzzle = Marker3D.new()
 	muzzle.name = "Muzzle"
 	muzzle.position = Vector3(0, 0, -data.barrel_length - 0.2) + data.muzzle_offset
 	gun.add_child(muzzle)
 
+	_build_visuals()
+
+
+func _turret_profile() -> PackedVector2Array:
+	var ts := data.turret_size
+	var thz := ts.z * 0.5
+	var slope := ts.y * 0.45
+	return PackedVector2Array([
+		Vector2(-thz, 0.0), Vector2(-thz + slope, ts.y), Vector2(thz - 0.15, ts.y),
+		Vector2(thz, ts.y * 0.45), Vector2(thz, 0.0),
+	])
+
+
+## The tank's look: hull Visual, TurretVisual, GunVisual and the model on them (Meshy model when
+## the "Tank models" setting is Detailed and the tank has one, else its code-built model).
+## Only visual nodes: rebuild_visuals() frees and rebuilds them while the tank plays on.
+func _build_visuals() -> void:
+	var s := data.hull_size
+	var ts := data.turret_size
+	var y0 := GROUND_CLEARANCE
+	var y1 := y0 + s.y
+	var hz := s.z * 0.5
+	var run := s.y * 0.7
+	var ym := y0 + s.y * 0.5
+	_meshy = GameSettings.use_meshy(data)
+	var detailed := data.model != "" or _meshy
+
+	visual = Node3D.new()
+	visual.name = "Visual"
+	add_child(visual)
+	move_child(visual, mini(1, get_child_count() - 1))
+	if not detailed:
+		_body_mat = MeshUtil.material(data.body_color, 0.0, 0.35, 0.35)
+		_dark_mat = MeshUtil.material(Color(0.07, 0.08, 0.11), 0.0, 0.7, 0.2)
+		_trim_mat = MeshUtil.material(TEAM_COLORS[team], 3.0)
+		_accent_mat = MeshUtil.material(Color(1.0, 1.0, 0.95), 4.0)
+		_placeholder_hull(s, y0, y1, hz, run, ym)
+
+	var tvis := Node3D.new()
+	tvis.name = "TurretVisual"
+	turret.add_child(tvis)
+	turret.move_child(tvis, 0)
+	if not detailed:
+		_add_mesh(tvis, MeshUtil.extrude_profile(_turret_profile(), ts.x), Vector3.ZERO, _body_mat)
+		for side: float in [-1.0, 1.0]:
+			_add_box(tvis, Vector3(0.05, 0.08, ts.z * 0.7), Vector3(side * (ts.x * 0.5 + 0.01), ts.y * 0.6, 0.1), _trim_mat)
+		_add_box(tvis, Vector3(ts.x * 0.35, 0.18, 0.35), Vector3(ts.x * 0.18, ts.y + 0.09, 0.15), _dark_mat) # commander sight
+		_add_box(tvis, Vector3(0.12, 0.08, 0.12), Vector3(ts.x * 0.18, ts.y + 0.22, 0.0), _accent_mat)
+
+	var gvis := Node3D.new()
+	gvis.name = "GunVisual"
+	gun.add_child(gvis)
+	gun.move_child(gvis, 0)
+	if not detailed:
+		_placeholder_gun(gvis, ts)
+
 	var model_meshes: Array = []
 	if detailed:
 		var mats: Dictionary = {}
-		if MeshyModel.available(data):
+		if _meshy:
 			mats = MeshyModel.build(self, visual, tvis, gvis)
 			model_meshes = mats.meshes
 		else:
@@ -1479,7 +1568,7 @@ func _placeholder_gun(gvis: Node3D, ts: Vector3) -> void:
 
 
 func _apply_colors() -> void:
-	if MeshyModel.available(data):
+	if _meshy:
 		_body_mat.albedo_color = Color(1, 1, 1) # artist texture as painted
 	else:
 		_body_mat.albedo_color = data.body_color if data.model == "" else Color(0.88, 0.88, 0.88)

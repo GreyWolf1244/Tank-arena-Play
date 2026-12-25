@@ -77,8 +77,13 @@ func _input(event: InputEvent) -> void:
 func _on_down(i: int, p: Vector2) -> void:
 	if game != null and game.over:
 		return
+	if SettingsPanel.is_open():
+		return # the SETTINGS overlay takes the tap (as the emulated mouse click)
 	var btn := _hit_button(p)
 	if not GameInput.touch_live:
+		var hud: Variant = main.get("hud") if main != null else null
+		if hud is Hud and (hud as Hud).settings_hit(p):
+			return # the SETTINGS button opens the overlay instead of deploying
 		if btn == "menu":
 			if main and main.has_method("back_to_menu"):
 				main.back_to_menu()

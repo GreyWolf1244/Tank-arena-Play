@@ -104,6 +104,9 @@ func _ready() -> void:
 		_check(ok, "%s icon is Daniel's badge, background keyed out" % k)
 	_check(menu._shop_badge.get_parent() == menu._rail_buttons.shop and menu._shop_badge.visible and menu._shop_badge.text == "1", "SHOP count badge still on the icon (%s)" % menu._shop_badge.text)
 
+	# ---- SETTINGS: gear top right, Tank models Detailed / Classic, live on the pad
+	await _settings_checks()
+
 	# ---- collection: its own page
 	(menu._rail_buttons.collection as Button).pressed.emit()
 	await _frames(4)
@@ -494,6 +497,55 @@ func _ready() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Credits.file))
 	print("GARAGE UI TEST DONE: %s (%d failed)" % ["ALL PASS" if fails == 0 else "FAILURES", fails])
 	get_tree().quit(1 if fails > 0 else 0)
+
+
+func _settings_checks() -> void:
+	var had := FileAccess.file_exists(GameSettings.PATH)
+	var keep := FileAccess.get_file_as_string(GameSettings.PATH) if had else ""
+	GameSettings.set_tank_models(GameSettings.MODELS_DETAILED, false)
+	var gear := menu.get_node_or_null("SettingsButton") as Button
+	_check(gear != null and gear.is_visible_in_tree() and gear.get_global_rect().position.x > 1000.0, "SETTINGS gear top right")
+	if gear == null:
+		return
+	menu._select_tank(menu._index_of("res://data/tanks/strongarm.tres"))
+	await _frames(3)
+	var pad: Tank = menu._garage.tank
+	_check(pad != null and pad.visual.get_node_or_null("Model") != null, "Strongarm on the pad in the Detailed look")
+	await _click(gear.get_global_rect().get_center())
+	await _frames(3)
+	_check(SettingsPanel.is_open(), "gear opens SETTINGS")
+	var sp := SettingsPanel.current
+	var classic := sp.find_child("Opt_classic", true, false) as Button if sp != null else null
+	var detailed := sp.find_child("Opt_detailed", true, false) as Button if sp != null else null
+	_check(detailed != null and detailed.button_pressed and classic != null and not classic.button_pressed, "Detailed (Meshy) selected by default")
+	if classic != null:
+		await _click(classic.get_global_rect().get_center())
+		await _frames(3)
+	_check(GameSettings.tank_models() == GameSettings.MODELS_CLASSIC and classic.button_pressed, "click Classic selects it")
+	_check(is_instance_valid(pad) and menu._garage.tank == pad and pad.visual.get_node_or_null("Model") == null, "pad tank switched to the Classic look live")
+	var cf := ConfigFile.new()
+	_check(cf.load(GameSettings.PATH) == OK and cf.get_value("graphics", "tank_models", "") == "classic", "choice saved")
+	await _esc()
+	_check(not SettingsPanel.is_open() and menu._panel == "" and menu._garage.visible, "Esc closes SETTINGS only")
+	menu.open_settings()
+	await _frames(2)
+	var d2 := SettingsPanel.current.find_child("Opt_detailed", true, false) as Button
+	await _click(d2.get_global_rect().get_center())
+	await _frames(3)
+	_check(pad.visual.get_node_or_null("Model") != null, "back to Detailed live")
+	var close := SettingsPanel.current.find_child("Close", true, false) as Button
+	await _click(close.get_global_rect().get_center())
+	await _frames(3)
+	_check(not SettingsPanel.is_open(), "CLOSE closes it")
+	if had:
+		var f := FileAccess.open(GameSettings.PATH, FileAccess.WRITE)
+		f.store_string(keep)
+		f.close()
+	else:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(GameSettings.PATH))
+	GameSettings.reload()
+	menu._select_tank(menu._index_of("res://data/tanks/wasp.tres"))
+	await _frames(3)
 
 
 func select_offline() -> void:
