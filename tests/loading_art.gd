@@ -51,7 +51,7 @@ func _stage(id: String) -> void:
 	await get_tree().process_frame
 	var m := tank.muzzle.global_transform
 	var fwd := -m.basis.z.normalized()
-	var mp := m.origin
+	var mp := tank.fx_muzzle_position() # the drawn barrel tip (Meshy models: shorter than the gameplay muzzle)
 	# Muzzle flash: hot core, stretched fireball, side jets, light.
 	_glow_sphere(mp + fwd * 0.5, Vector3(0.75, 0.75, 1.6), m.basis, Color(1.0, 0.95, 0.7), 6.0)
 	_glow_sphere(mp + fwd * 1.3, Vector3(1.4, 1.4, 2.6), m.basis, Color(1.0, 0.55, 0.15), 3.5, 0.85)

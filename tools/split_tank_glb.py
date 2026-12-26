@@ -26,7 +26,8 @@ Prints the TankData values to paste into data/tanks/<id>.tres.
 Usage:
   python3 tools/split_tank_glb.py SRC.glb OUT_DIR --forward=-x --ring-y=0.03 \
       --turret-x-max=0.58 --turret-z-half=0.30 --gun-cut-x=-0.27 --gun-z-half=0.13 \
-      --gun-y-min=0.035 [--trunnion-back=0.05] [--preview=split.png] [--keep2048=DIR]
+      --gun-y-min=0.035 [--ring-x=X] [--team-red=swap|keep] [--trunnion-back=0.05]
+      [--preview=split.png] [--keep2048=DIR]
 
 Needs: pip install trimesh numpy scipy pillow (matplotlib for --preview).
 """
@@ -208,7 +209,12 @@ def main():
     ap.add_argument("--gun-cut-x", type=float, default=None)
     ap.add_argument("--gun-z-half", type=float, default=0.13)
     ap.add_argument("--gun-y-min", type=float, default=None)
+    ap.add_argument("--ring-x", type=float, default=None, help="turret turn centre on the forward axis (source units); default the middle of the ring cut outline")
     ap.add_argument("--trunnion-back", type=float, default=0.05, help="pivot this far behind the gun cut")
+    ap.add_argument("--team-red", choices=["swap", "keep"], default="swap",
+                    help="swap: write albedo_red.jpg (blue paint hue-swapped to red, for team-painted tanks like "
+                         "Strongarm); keep: the tank's own paint on both teams (team shows in the light strips), "
+                         "no albedo_red.jpg, leave model_albedo_red empty")
     ap.add_argument("--tex", type=int, default=1024)
     ap.add_argument("--preview", default="")
     ap.add_argument("--keep2048", default="")
@@ -236,9 +242,18 @@ def main():
     side_axis = 2 if fwd_axis == 0 else 0
     C = V0[F0].mean(1)
     in_col = (C[:, fwd_axis] <= a.turret_x_max) & (np.abs(C[:, side_axis]) <= a.turret_z_half)
-    col_faces = [list(f) for f in F0[in_col]]
-    other = [list(f) for f in F0[~in_col]]
+    # Gun faces wholly in front of the mantlet cut (barrel, muzzle brake, a gun housing) skip the
+    # ring cut: a barrel or housing that dips below the ring plane must not leave slivers on the hull.
+    pre_gun = np.zeros(len(F0), bool)
+    if a.gun_cut_x is not None:
+        gy0 = a.gun_y_min if a.gun_y_min is not None else a.ring_y
+        sgn = -1.0 if a.forward.startswith("-") else 1.0
+        ahead = (V0[F0][:, :, fwd_axis] - a.gun_cut_x) * sgn
+        pre_gun = (ahead.min(1) >= 0) & (np.abs(C[:, side_axis]) <= a.gun_z_half) & (C[:, 1] >= gy0)
+    col_faces = [list(f) for f in F0[in_col & ~pre_gun]]
+    other = [list(f) for f in F0[~in_col & ~pre_gun]]
     turret_f, hull_low, ring_ids = cut_faces(soup, col_faces, np.array([0, a.ring_y, 0.0]), np.array([0, 1.0, 0]))
+    turret_f += [list(f) for f in F0[pre_gun]]
     hull_f = other + hull_low
 
     barrel_f = []
@@ -266,6 +281,11 @@ def main():
     ring_c = np.array([(ring_pts[:, 0].min() + ring_pts[:, 0].max()) / 2, a.ring_y,
                        (ring_pts[:, 2].min() + ring_pts[:, 2].max()) / 2])
     ring_c[side_axis] = 0.0
+    if a.ring_x is not None:
+        # The turret's turn centre on the forward axis (default: middle of the cut outline). Long
+        # turrets with a rear bustle turn about a point ahead of their middle; set it so the model
+        # ring lands on TankData.turret_offset_z and the hull stays centred on the hitbox.
+        ring_c[fwd_axis] = a.ring_x
     hull_f += cap(soup, ring_ids, ring_p, eyv, cuv, ef, ex, inset=1.0, push=-0.004)   # hull deck plate (slightly under)
     turret_f += cap(soup, ring_ids, ring_p, -eyv, cuv, ef, ex, inset=0.97, push=-0.001)  # turret floor
     trunnion = None
@@ -301,6 +321,7 @@ def main():
         "model_scale_hint_len": float(hb_max[2] - hb_min[2]),
         "model_hull_size": [float(x) for x in (hb_max - hb_min)],
         "model_turret_ring": [round(float(x), 4) for x in ring_g],
+        "ring_source": [round(float(x), 4) for x in ring_c],
         "tris": {"hull": len(hull_f), "turret": len(turret_f), "barrel": len(barrel_f)},
     }
     if barrel_f:
@@ -313,7 +334,8 @@ def main():
     sz = (a.tex, a.tex)
     alb = mat.baseColorTexture.convert("RGB")
     alb.resize(sz, Image.LANCZOS).save(os.path.join(a.out, "albedo_blue.jpg"), quality=88)
-    red_variant(alb.resize(sz, Image.LANCZOS)).save(os.path.join(a.out, "albedo_red.jpg"), quality=88)
+    if a.team_red == "swap":
+        red_variant(alb.resize(sz, Image.LANCZOS)).save(os.path.join(a.out, "albedo_red.jpg"), quality=88)
     if mat.metallicRoughnessTexture is not None:
         mat.metallicRoughnessTexture.convert("RGB").resize(sz, Image.LANCZOS).save(os.path.join(a.out, "orm.jpg"), quality=90)
     if mat.normalTexture is not None:
@@ -321,7 +343,8 @@ def main():
     if a.keep2048:
         os.makedirs(a.keep2048, exist_ok=True)
         alb.save(os.path.join(a.keep2048, "albedo_blue_2048.jpg"), quality=92)
-        red_variant(alb).save(os.path.join(a.keep2048, "albedo_red_2048.jpg"), quality=92)
+        if a.team_red == "swap":
+            red_variant(alb).save(os.path.join(a.keep2048, "albedo_red_2048.jpg"), quality=92)
         if mat.metallicRoughnessTexture is not None:
             mat.metallicRoughnessTexture.save(os.path.join(a.keep2048, "orm_2048.png"))
         if mat.normalTexture is not None:

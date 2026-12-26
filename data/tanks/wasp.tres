@@ -1,6 +1,9 @@
-[gd_resource type="Resource" script_class="TankData" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="TankData" load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://scripts/tank/tank_data.gd" id="1_data"]
+[ext_resource type="Texture2D" path="res://models/wasp/albedo_blue.jpg" id="2_ab"]
+[ext_resource type="Texture2D" path="res://models/wasp/orm.jpg" id="4_orm"]
+[ext_resource type="Texture2D" path="res://models/wasp/normal.png" id="5_nrm"]
 
 [resource]
 script = ExtResource("1_data")
@@ -17,6 +20,17 @@ barrel_radius = 0.12
 body_color = Color(0.98, 0.75, 0.1, 1)
 model = "wasp"
 gun_pivot = Vector3(0, 0.48, -1.1)
+model_hull = "res://models/wasp/hull.glb"
+model_turret = "res://models/wasp/turret.glb"
+model_barrel = "res://models/wasp/barrel.glb"
+model_albedo = ExtResource("2_ab")
+model_orm = ExtResource("4_orm")
+model_normal = ExtResource("5_nrm")
+model_scale = 3.772
+model_hull_box = Vector3(0.8148, 0.4615, 1.4315)
+model_turret_ring = Vector3(0, 0.4463, 0.0795)
+model_trunnion = Vector3(0, 0.1363, -0.4277)
+model_muzzle = 0.8439
 max_hp = 1300
 forward_speed = 19.44
 reverse_speed = 10.0

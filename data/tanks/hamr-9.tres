@@ -1,6 +1,9 @@
-[gd_resource type="Resource" script_class="TankData" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="TankData" load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://scripts/tank/tank_data.gd" id="1_data"]
+[ext_resource type="Texture2D" path="res://models/hamr-9/albedo_blue.jpg" id="2_ab"]
+[ext_resource type="Texture2D" path="res://models/hamr-9/orm.jpg" id="4_orm"]
+[ext_resource type="Texture2D" path="res://models/hamr-9/normal.png" id="5_nrm"]
 
 [resource]
 script = ExtResource("1_data")
@@ -18,6 +21,18 @@ body_color = Color(0.86, 0.2, 0.1, 1)
 model = "hamr"
 gun_pivot = Vector3(0, 0.5, -1.7)
 muzzle_offset = Vector3(0, 0.32, 0)
+model_hull = "res://models/hamr-9/hull.glb"
+model_turret = "res://models/hamr-9/turret.glb"
+model_barrel = "res://models/hamr-9/barrel.glb"
+model_albedo = ExtResource("2_ab")
+model_orm = ExtResource("4_orm")
+model_normal = ExtResource("5_nrm")
+model_scale = 4.004
+model_hull_box = Vector3(0.9492, 0.4398, 1.7982)
+model_turret_ring = Vector3(0, 0.4232, 0.1)
+model_trunnion = Vector3(0, 0.1254, -0.3742)
+model_muzzle = 0.7324
+model_drum = true
 max_hp = 1600
 forward_speed = 13.89
 reverse_speed = 7.0

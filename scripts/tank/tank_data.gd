@@ -44,6 +44,7 @@ extends Resource
 @export var model_turret_ring := Vector3.ZERO ## turret ring centre in hull-model space
 @export var model_trunnion := Vector3.ZERO ## gun pivot in turret-model space
 @export var model_muzzle := 0.0 ## barrel length from the trunnion to the tip, model units
+@export var model_drum := false ## barrel model turns on a "Drum" about its own axis after each shot (Tank.spin_drum; HAMR-9's rotary barrels)
 @export var model_strip_height := 0.4 ## team light strips: height on the hull side (share of hull height)
 @export var model_strip_inset := 1.0 ## team light strips: share of the half width
 

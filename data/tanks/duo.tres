@@ -1,6 +1,9 @@
-[gd_resource type="Resource" script_class="TankData" load_steps=2 format=3]
+[gd_resource type="Resource" script_class="TankData" load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://scripts/tank/tank_data.gd" id="1_data"]
+[ext_resource type="Texture2D" path="res://models/duo/albedo_blue.jpg" id="2_ab"]
+[ext_resource type="Texture2D" path="res://models/duo/orm.jpg" id="4_orm"]
+[ext_resource type="Texture2D" path="res://models/duo/normal.png" id="5_nrm"]
 
 [resource]
 script = ExtResource("1_data")
@@ -17,6 +20,17 @@ barrel_radius = 0.19
 body_color = Color(0.14, 0.32, 0.88, 1)
 model = "duo"
 gun_pivot = Vector3(0, 0.46, -1.75)
+model_hull = "res://models/duo/hull.glb"
+model_turret = "res://models/duo/turret.glb"
+model_barrel = "res://models/duo/barrel.glb"
+model_albedo = ExtResource("2_ab")
+model_orm = ExtResource("4_orm")
+model_normal = ExtResource("5_nrm")
+model_scale = 4.149
+model_hull_box = Vector3(0.8498, 0.3772, 1.6871)
+model_turret_ring = Vector3(0, 0.3756, 0.0723)
+model_trunnion = Vector3(0, 0.0439, -0.3997)
+model_muzzle = 0.7312
 max_hp = 1600
 forward_speed = 18.06
 reverse_speed = 8.0

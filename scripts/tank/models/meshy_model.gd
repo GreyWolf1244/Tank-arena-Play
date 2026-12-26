@@ -88,12 +88,27 @@ static func build(tank: Tank, hull: Node3D, turret: Node3D, gun: Node3D) -> Dict
 	# gun and recoils with GunVisual) and the muzzle flash moves to the drawn barrel's tip.
 	if d.model_barrel != "" and ResourceLoader.exists(d.model_barrel):
 		var bpos := tpos + d.model_trunnion * s - tank.gun.position
-		meshes.append(_mi(gun, mesh_from(d.model_barrel), bpos, s, mat))
+		# ModelGun sits at the model trunnion; Tank keeps it there as the gun pitches about the
+		# gameplay pivot (Tank._sync_model_gun), so the drawn barrel turns about its own trunnion.
+		var mg := Node3D.new()
+		mg.name = "ModelGun"
+		mg.position = bpos
+		gun.add_child(mg)
+		tank.set_model_gun(mg, bpos)
+		var holder: Node3D = mg
+		if d.model_drum:
+			# Rotary barrels (HAMR-9): Tank.spin_drum turns this half a turn after each shot.
+			var drum := Node3D.new()
+			drum.name = "Drum"
+			mg.add_child(drum)
+			holder = drum
+		meshes.append(_mi(holder, mesh_from(d.model_barrel), Vector3.ZERO, s, mat))
 		if d.model_muzzle > 0.0:
+			# Flash at the drawn tip (the code model's muzzle_offset belongs to its own barrels).
 			var fx := Marker3D.new()
 			fx.name = "FxMuzzle"
-			fx.position = bpos + Vector3(0, 0, -d.model_muzzle * s - 0.1) + d.muzzle_offset
-			gun.add_child(fx)
+			fx.position = Vector3(0, 0, -d.model_muzzle * s - 0.1)
+			mg.add_child(fx)
 			tank.fx_muzzle = fx
 
 	# Team colour light strips on both hull sides + rear lights (cheap: 2 materials, merged).

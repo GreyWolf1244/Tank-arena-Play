@@ -87,6 +87,8 @@ var muzzle: Marker3D ## gameplay muzzle (shells spawn here): the same in both mo
 ## Where the muzzle flash and gun sound play: the drawn barrel's tip (a Meshy model's barrel can
 ## be shorter than the gameplay barrel). Null = the gameplay muzzle.
 var fx_muzzle: Marker3D
+var _model_gun: Node3D ## Meshy barrel holder (ModelGun), kept on the model trunnion as the gun pitches
+var _model_gun_base := Vector3.ZERO
 var _meshy := false ## visuals built from the Meshy model (GameSettings "Detailed" + a model)
 var _own_view := false ## set_own_view_layers was called (re-applied after a visual rebuild)
 var _ghost_on := false
@@ -216,6 +218,8 @@ func _ready() -> void:
 # ---------------------------------------------------------------- per frame
 
 func _physics_process(delta: float) -> void:
+	if _model_gun != null:
+		_sync_model_gun()
 	if _track_mat != null and absf(current_speed) > 0.05:
 		_track_scroll = fmod(_track_scroll + current_speed * delta * _track_mat.uv1_scale.z, 1.0)
 		_track_mat.uv1_offset = Vector3(0, -_track_scroll, -_track_scroll)
@@ -860,9 +864,27 @@ func _update_barrels(delta: float) -> void:
 	_barrels.rotation.z += _barrel_spin * delta
 
 
+## Meshy barrel: the gun pitches about the gameplay pivot (the code model's, identical in both
+## looks); this keeps the drawn barrel turning about its own trunnion instead.
+func set_model_gun(node: Node3D, base: Vector3) -> void:
+	_model_gun = node
+	_model_gun_base = base
+	_sync_model_gun()
+
+
+func _sync_model_gun() -> void:
+	if not is_instance_valid(_model_gun):
+		_model_gun = null
+		return
+	_model_gun.position = _model_gun_base.rotated(Vector3.RIGHT, -gun.rotation.x)
+
+
 ## Rotary drum (HAMR-9): a quick half turn brings the next barrel to the top after a shot.
+## The code model's drum is GunVisual/Drum, the Meshy model's GunVisual/ModelGun/Drum.
 func spin_drum() -> void:
 	var drum := gun.get_node_or_null("GunVisual/Drum") as Node3D
+	if drum == null:
+		drum = gun.get_node_or_null("GunVisual/ModelGun/Drum") as Node3D
 	if drum == null:
 		return
 	var tw := drum.create_tween()
@@ -1182,6 +1204,7 @@ func rebuild_visuals() -> void:
 	if visual == null or turret == null or gun == null:
 		return
 	fx_muzzle = null
+	_model_gun = null
 	var old: Array = [visual, turret.get_node_or_null("TurretVisual"), gun.get_node_or_null("GunVisual")]
 	for p in extra_parts:
 		old.append(p)
