@@ -3,8 +3,11 @@ extends RefCounted
 ## Player settings kept on this device (user://settings.cfg), apart from progress.
 ##
 ## Tank models (Daniel, 2026-12-25): "detailed" = the Meshy AI model where a tank has one,
-## "classic" = the code-built model. Default detailed (Hark's pick: the Meshy model is fewer
-## draw calls). A tank without a Meshy model always shows its code model. Purely a local look:
+## "classic" = the code-built model. Default CLASSIC (Daniel, 2026-12-26; a7ea014 had defaulted to
+## detailed as Hark's pick). A missing key reads as classic. No migration is needed: the old code
+## only wrote the key when the player pressed a button that changed it (pressing the selected
+## default saved nothing), so a saved "detailed" is always a deliberate choice and stays.
+## A tank without a Meshy model always shows its code model. Purely a local look:
 ## gameplay (hitboxes, gun pivot, muzzle) is the same either way and nothing goes over the net,
 ## so in an online match each player sees their own choice.
 ## Tests: TANK_MODELS=classic|detailed overrides the saved choice (and isn't saved).
@@ -13,10 +16,11 @@ const PATH := "user://settings.cfg"
 const MODELS_DETAILED := "detailed"
 const MODELS_CLASSIC := "classic"
 ## [value, label] in menu order.
-const MODEL_CHOICES: Array = [[MODELS_DETAILED, "Detailed (Meshy)"], [MODELS_CLASSIC, "Classic"]]
+const MODELS_DEFAULT := MODELS_CLASSIC
+const MODEL_CHOICES: Array = [[MODELS_CLASSIC, "Classic"], [MODELS_DETAILED, "Detailed (Meshy)"]]
 
 static var _loaded := false
-static var _tank_models := MODELS_DETAILED
+static var _tank_models := MODELS_DEFAULT
 
 
 static func tank_models() -> String:
@@ -62,10 +66,10 @@ static func _load() -> void:
 	if _loaded:
 		return
 	_loaded = true
-	_tank_models = MODELS_DETAILED
+	_tank_models = MODELS_DEFAULT
 	var cf := ConfigFile.new()
 	if cf.load(PATH) == OK:
-		var v := str(cf.get_value("graphics", "tank_models", MODELS_DETAILED))
+		var v := str(cf.get_value("graphics", "tank_models", MODELS_DEFAULT))
 		if v == MODELS_DETAILED or v == MODELS_CLASSIC:
 			_tank_models = v
 	var env := OS.get_environment("TANK_MODELS")

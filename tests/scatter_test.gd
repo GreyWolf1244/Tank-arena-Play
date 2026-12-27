@@ -122,9 +122,9 @@ func _run() -> void:
 	var k := Sc.kit
 	_check(k.id == "scatter" and k.active_name == "Hit the nail on the head" and k.passive_name == "Explosive ammo",
 		"kit: '%s' / '%s'" % [k.active_name, k.passive_name])
-	_check(d.display_name == "Scatter" and d.role == "Suppressor" and d.tier == "legendary" and d.max_hp == 1800 and d.shell_damage == 150 \
+	_check(d.display_name == "Scatter" and d.role == "Suppressor" and d.tier == "mythic" and d.max_hp == 1800 and d.shell_damage == 150 \
 		and d.pellets == 5 and is_equal_approx(d.reload_time, 3.0) and d.magazine_size == 1 and roundi(d.forward_speed * 3.6) == 60,
-		"data: Scatter, Suppressor, legendary, 1800 HP, 150 x %d, 3 s reload, %d km/h" % [d.pellets, roundi(d.forward_speed * 3.6)])
+		"data: Scatter, Suppressor, mythic, 1800 HP, 150 x %d, 3 s reload, %d km/h" % [d.pellets, roundi(d.forward_speed * 3.6)])
 	_check(d.quote == "Need that? Sorry, pal. New sheriff in town.", "quote: %s" % d.quote)
 	_check(GameConfig.TANKS.has("res://data/tanks/scatter.tres") and GameConfig.PLAYER_NUMBERS["scatter"] == 0,
 		"in the garage list; player number slot 0 (07)")

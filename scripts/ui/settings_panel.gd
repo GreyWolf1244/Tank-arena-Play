@@ -2,7 +2,7 @@ class_name SettingsPanel
 extends Control
 ## SETTINGS overlay (Daniel, 2026-12-25): opened from the garage's gear button (top right) and
 ## from the match's pause screen (Esc / the II button). One setting so far:
-##   TANK MODELS  Detailed (Meshy) | Classic   (GameSettings, saved in user://settings.cfg)
+##   TANK MODELS  Classic (default) | Detailed (Meshy)   (GameSettings, saved in user://settings.cfg)
 ## A change applies at once: every tank with a Meshy model rebuilds its look in place (garage
 ## pad, the running match, cinematics); loading art and Progression cards follow next time
 ## they're shown. Esc, CLOSE or a click on the dark veil closes it.
@@ -12,8 +12,8 @@ signal closed
 const CYAN := Color(0.3, 0.9, 1.0)
 const PANEL := Color(0.08, 0.11, 0.18, 0.96)
 const HINTS := {
-	GameSettings.MODELS_DETAILED: "The 3D-modelled look, on tanks that have one (Strongarm so far).",
-	GameSettings.MODELS_CLASSIC: "The original built-in look on every tank.",
+	GameSettings.MODELS_DETAILED: "The 3D-modelled look, on tanks that have one (Strongarm, Wasp, Duo and HAMR-9 so far).",
+	GameSettings.MODELS_CLASSIC: "The original built-in look on every tank (default).",
 }
 
 ## The open panel (null when closed): TouchControls leaves touches to it while it's up.

@@ -317,7 +317,20 @@ func _setting_global(sd: TankData) -> void:
 	else:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(GameSettings.PATH))
 	GameSettings.reload()
-	_check(GameSettings.tank_models() == GameSettings.MODELS_DETAILED or had or OS.get_environment("TANK_MODELS") != "", "default is Detailed")
+	_check(GameSettings.tank_models() == GameSettings.MODELS_CLASSIC or had or OS.get_environment("TANK_MODELS") != "", "default is Classic")
+	# A settings.cfg without the key (or with other keys only) reads as Classic too.
+	var cf2 := ConfigFile.new()
+	cf2.set_value("graphics", "other", 1)
+	cf2.save(GameSettings.PATH)
+	GameSettings.reload()
+	_check(GameSettings.tank_models() == GameSettings.MODELS_CLASSIC or OS.get_environment("TANK_MODELS") != "", "missing tank_models key reads as Classic")
+	if had:
+		var f2 := FileAccess.open(GameSettings.PATH, FileAccess.WRITE)
+		f2.store_string(keep)
+		f2.close()
+	else:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(GameSettings.PATH))
+	GameSettings.reload()
 	print("setting restored to ", GameSettings.tank_models())
 
 

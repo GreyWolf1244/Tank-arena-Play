@@ -13,7 +13,7 @@ const COLOR := {
 	"rare": Color("3d8bff"),
 	"epic": Color("b13dff"),
 	"legendary": Color("ff9f1c"),
-	"mythic": Color("ff3b4e"), # defined for later, no tank uses it yet
+	"mythic": Color("ff3b4e"), # Paradox, Scatter (Daniel 2026-12-26)
 }
 const NAME := {"rare": "RARE", "epic": "EPIC", "legendary": "LEGENDARY", "mythic": "MYTHIC"}
 const BADGE := {

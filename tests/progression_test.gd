@@ -199,7 +199,7 @@ func _ready() -> void:
 			_check(clb[clb.size() - 1].kind == "branch" and Progression.status("scatter") == "offer", "Scatter offered on the split card")
 			_check(absf(Progression.track_progress(clb) - float(clb.size() - 1)) < 0.001, "track at the start of the split card (%.2f of %d)" % [Progression.track_progress(clb), clb.size()])
 			_check(not Progression.pick(Progression.BRANCH_SOON) and Progression.status(Progression.BRANCH_SOON) == "locked" and not Progression.owns(Progression.BRANCH_SOON), "COMING SOON can't be picked or owned")
-			_check(Progression.xp_cost("scatter") == 7000 and Progression.shop_price("scatter") == 14000, "Scatter: Legendary 7000 XP / 14000 credits")
+			_check(Progression.xp_cost("scatter") == 10000 and Progression.shop_price("scatter") == 20000 and Progression.tier_of("scatter") == "mythic", "Scatter: Mythic 10000 XP / 20000 credits")
 		elif scatter_seen_at < 0 and not Progression.tree_exhausted(st):
 			for k in st.offer:
 				if k == "scatter":
@@ -331,8 +331,10 @@ func _ready() -> void:
 	_check(Progression.lock_reason("demolisher").contains("13/13"), "Demolisher lock text: %s" % Progression.lock_reason("demolisher"))
 	_check(Progression.shop() == ["duo", "lockdown"] and Progression.status("duo") == "shop", "shop tanks stay buyable, not required")
 	_check(Progression.pick("scatter") and Progression.target() == "scatter", "pick Scatter: researching it")
-	Progression.add_xp(7000)
-	_check(Progression.status("scatter") == "ready" and Progression.unlock_ready() == "scatter" and Progression.owns("scatter"), "Scatter ready at 7000, unlocked by hand")
+	Progression.add_xp(9999)
+	_check(Progression.status("scatter") == "research", "9999 XP: Scatter (Mythic) still researching")
+	Progression.add_xp(1)
+	_check(Progression.status("scatter") == "ready" and Progression.unlock_ready() == "scatter" and Progression.owns("scatter"), "Scatter ready at 10000, unlocked by hand")
 	_check(Progression.pending_offer() == ["titan"] and Progression.target() == "", "after Scatter: the Titan offered (lane A) %s" % [Progression.pending_offer()])
 	_check(Progression.pick("titan") and Progression.target() == "titan" and Progression.status("titan") == "research", "pick the Titan: researching it")
 	_check(Progression.status("demolisher") == "shop" and "demolisher" in Progression.shop(), "the branch not picked (Demolisher) went to the shop")
@@ -389,7 +391,7 @@ func _ready() -> void:
 	_check(Progression.status("demolisher") == "ready" and Progression.unlock_ready() == "demolisher" and Progression.owns("demolisher"), "Demolisher ready at 7000, unlocked by hand")
 	_check(Progression.pending_offer() == ["ram"] and Progression.status("ram") == "offer", "Demolisher owned: the Ram offered next %s" % [Progression.pending_offer()])
 	Credits._save_total(Progression.shop_price("scatter"))
-	_check(Progression.buy("scatter") and Progression.owns("scatter") and Credits.total() == 0, "Scatter bought from the shop for 14000")
+	_check(Progression.buy("scatter") and Progression.owns("scatter") and Credits.total() == 0, "Scatter bought from the shop for 20000")
 	_reset()
 
 	# Dev override.

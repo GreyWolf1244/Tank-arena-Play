@@ -48,7 +48,7 @@ const REQUIRES := {"vehement": ["hamr-9", "commander"]}
 ## A branch tank is offered once the regular offers run out (Daniel, 2026-12-11; tree_exhausted):
 ## every tree tank is owned or was skipped into the shop (or can't be offered any more), with none
 ## pending as an offer or the research target. Shop tanks don't have to be bought first. Cost and price follow its tier like every other tank
-## (Scatter is Legendary: 7000 XP / 14000 credits; Hark's pick).
+## (Scatter is Mythic since Daniel 2026-12-26: 10000 XP / 20000 credits; it was Legendary before).
 ## BRANCH[0] fills lane A of the split card, BRANCH[1] lane B; with only one tank here lane B is
 ## the locked COMING SOON slot (BRANCH_SOON).
 ## Daniel, 2026-12-17: the Demolisher is branch B and Paradox is bumped back behind it: Paradox
@@ -67,7 +67,7 @@ const LANE_A_MORE := ["titan", "mimic"]
 const BRANCH_SOON := "coming_soon"
 
 ## Research cost in XP and shop price in credits, by tier (Hark's picks).
-## Mythic (Paradox, the first): 10000 XP / 20000 credits (Hark's picks, 2026-12-15).
+## Mythic (Paradox, the first; Scatter since 2026-12-26): 10000 XP / 20000 credits (Hark's picks, 2026-12-15).
 const XP_COST := {"rare": 800, "epic": 3000, "legendary": 7000, "mythic": 10000}
 const SHOP_PRICE := {"rare": 1600, "epic": 6000, "legendary": 14000, "mythic": 20000}
 const XP_TO_CREDITS := 0.5
@@ -97,7 +97,7 @@ const BLURB := {
 	"relentless_tank": "Heavy modern. EMP blast and a roof chain gun.",
 	"enforcer": "Medium. Tread clamp and electric shells that stun.",
 	"ripoff": "Minigun light. Steers a 1000-damage missile.",
-	"scatter": "Shotgun suppressor. Five pellets a shot, four diving rockets.",
+	"scatter": "Mythic shotgun suppressor. Five pellets a shot, four diving rockets.",
 	"titan": "Superheavy. Folds out walls: front and sides untouchable, allies shielded; every hit taken speeds up its reload.",
 	"ram": "Ramming heavy. Thrusters for a burst of speed; boosted rams explode for extra damage.",
 	"mimic": "Adaptive assault. Copies the class of the last tank that hit it; each use lasts longer.",

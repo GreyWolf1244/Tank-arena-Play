@@ -517,7 +517,7 @@ func _settings_checks() -> void:
 	var sp := SettingsPanel.current
 	var classic := sp.find_child("Opt_classic", true, false) as Button if sp != null else null
 	var detailed := sp.find_child("Opt_detailed", true, false) as Button if sp != null else null
-	_check(detailed != null and detailed.button_pressed and classic != null and not classic.button_pressed, "Detailed (Meshy) selected by default")
+	_check(detailed != null and detailed.button_pressed and classic != null and not classic.button_pressed, "Detailed (Meshy) selected (the test sets it; the default is Classic)")
 	if classic != null:
 		await _click(classic.get_global_rect().get_center())
 		await _frames(3)
